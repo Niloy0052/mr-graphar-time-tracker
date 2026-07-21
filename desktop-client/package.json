@@ -1,0 +1,36 @@
+{
+  "name": "mr-graphar-desktop",
+  "version": "1.0.0",
+  "author": "MR Graphar",
+  "private": true,
+  "type": "module",
+  "description": "Consent-based MR Graphar work screenshot companion for Windows and macOS",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node tests/capture-policy.test.mjs",
+    "dist:mac": "electron-builder --mac dmg zip --x64 --arm64",
+    "dist:win": "electron-builder --win nsis portable"
+  },
+  "devDependencies": {
+    "electron": "^43.1.1",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.mrgraphar.workmonitor",
+    "productName": "MR Graphar Work Monitor",
+    "asar": true,
+    "files": ["src/**/*", "assets/**/*", "package.json"],
+    "directories": { "output": "dist" },
+    "mac": {
+      "category": "public.app-category.business",
+      "icon": "assets/mr-graphar-logo.png",
+      "hardenedRuntime": true,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "extendInfo": { "NSScreenCaptureUsageDescription": "MR Graphar captures work screens only while you are checked in and actively working." }
+    },
+    "win": { "icon": "assets/mr-graphar-logo.png", "target": ["nsis", "portable"] },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "createDesktopShortcut": true, "createStartMenuShortcut": true }
+  }
+}

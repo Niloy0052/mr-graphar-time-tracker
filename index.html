@@ -9,7 +9,7 @@
     <meta http-equiv="Expires" content="0" />
     <title>MR GRAPHAR | Employee Time Tracker</title>
     <link rel="icon" type="image/png" href="assets/mr-graphar-logo.png" />
-    <link rel="stylesheet" href="styles.css?v=20260721-02" />
+    <link rel="stylesheet" href="styles.css?v=20260721-03" />
   </head>
   <body class="booting">
     <div class="app-loading" id="appLoading" role="status" aria-live="polite">
@@ -64,6 +64,9 @@
           </button>
           <button class="nav-item" data-view="workreports">
             <span class="nav-symbol"><i data-lucide="clipboard-list"></i></span><span>Work Reports</span>
+          </button>
+          <button class="nav-item admin-only" data-view="captures">
+            <span class="nav-symbol"><i data-lucide="monitor-dot"></i></span><span>Screenshots</span>
           </button>
           <button class="nav-item admin-only" data-view="leave">
             <span class="nav-symbol"><i data-lucide="calendar-minus-2"></i></span><span>Leave Register</span>
@@ -249,6 +252,20 @@
             <div class="work-report-list" id="workReportList"></div>
           </section>
 
+          <section class="view" id="capturesView">
+            <div class="screenshot-heading">
+              <div><p class="eyebrow">CONSENT-BASED WORK MONITORING</p><h2>Work Screenshots</h2><p>Automatic desktop captures received only while an employee is checked in and actively working.</p></div>
+              <div class="capture-retention-badge"><i data-lucide="shield-check"></i><div><strong>Private · 30 days</strong><small>Files expire automatically</small></div></div>
+            </div>
+            <div class="toolbar panel-flat screenshot-toolbar">
+              <label class="field compact-field"><span>Date</span><input type="date" id="captureDate" /></label>
+              <label class="field compact-field"><span>Employee</span><select id="captureMember"><option value="">All employees</option></select></label>
+              <button class="secondary-button" id="refreshCaptures"><i data-lucide="refresh-cw"></i> Refresh</button>
+            </div>
+            <div class="screenshot-summary" id="captureSummary"></div>
+            <div class="screenshot-grid" id="captureGrid"><div class="screenshot-loading"><i data-lucide="loader-circle"></i><span>Loading private screenshots…</span></div></div>
+          </section>
+
           <section class="view" id="leaveView">
             <div class="leave-heading"><div><p class="eyebrow">EMPLOYEE AVAILABILITY</p><h2>Leave Register</h2><p>Record who is on leave, the type of leave, and the reason.</p></div></div>
             <form class="panel leave-form" id="leaveForm">
@@ -389,6 +406,6 @@
 
     <div class="toast" id="toast" role="status"></div>
     <script src="lucide.min.js?v=20260720-25"></script>
-    <script src="app.js?v=20260721-26"></script>
+    <script src="app.js?v=20260721-27"></script>
   </body>
 </html>

@@ -1,0 +1,22 @@
+<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'none'"><title>MR Graphar Work Monitor</title><link rel="stylesheet" href="styles.css"></head>
+<body>
+  <header class="brand"><img src="../assets/mr-graphar-logo.png" alt="MR Graphar"><div><strong>MR GRAPHAR</strong><span>Work Monitor</span></div><button id="openWeb" class="icon-button" title="Open Time Tracker">↗</button></header>
+  <main>
+    <section id="loginView" class="card login-card">
+      <p class="eyebrow">DESKTOP COMPANION</p><h1>Connect your work account</h1><p class="intro">This visible app captures work screens only while you are checked in and actively working.</p>
+      <form id="loginForm"><label>Employee account<input id="account" placeholder="E01" maxlength="3" required></label><label>Password<input id="password" type="password" autocomplete="current-password" required></label>
+        <label class="consent"><input id="consent" type="checkbox" required><span>I understand that my full desktop screen will be captured automatically during active work and shown privately to the company administrator for up to 30 days.</span></label>
+        <p id="loginError" class="error"></p><button class="primary" type="submit">Connect & Allow Monitoring</button>
+      </form>
+    </section>
+    <section id="monitorView" hidden>
+      <div class="employee"><div class="avatar">MG</div><div><strong id="memberName">Employee</strong><span id="memberId">E01</span></div><button id="logout" class="text-button">Sign out</button></div>
+      <section class="card status-card"><div class="status-line"><span id="statusDot" class="status-dot"></span><div><small>TRACKER STATUS</small><strong id="statusText">Checking…</strong></div><label class="switch"><input id="monitorToggle" type="checkbox" checked><span></span></label></div>
+        <div class="capture-metrics"><article><span>Next screenshot</span><strong id="nextCapture">Paused</strong></article><article><span>Last screenshot</span><strong id="lastCapture">No capture yet</strong></article></div>
+        <button id="captureNow" class="primary">Capture Now</button><p id="actionMessage" class="action-message">Screenshots run automatically while status is Monitoring Active.</p><p id="serverError" class="error"></p>
+      </section>
+      <section id="permissionWarning" class="permission" hidden><strong>Screen Recording permission is required</strong><p>Open macOS Privacy & Security, allow MR Graphar, then reopen this app.</p><button id="openPermission">Open Screen Recording Settings</button></section>
+      <section class="privacy"><span>● Visible monitoring</span><span>🔒 Private upload</span><span>30-day retention</span></section>
+    </section>
+  </main><footer>Closing this window keeps monitoring visible in the system tray.</footer><script src="renderer.js"></script>
+</body></html>

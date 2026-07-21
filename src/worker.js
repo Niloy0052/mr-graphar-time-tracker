@@ -2,6 +2,7 @@ import { applyAttendanceAutomationResponse, applyDueAttendanceAutomation, getAtt
 
 const COOKIE_NAME = "mr_graphar_session";
 const SESSION_SECONDS = 60 * 60 * 12;
+const DESKTOP_SESSION_SECONDS = 60 * 60 * 24 * 30;
 const PASSWORD_ITERATIONS = 100000;
 const CHECK_IN_CUTOFF = "10:20";
 const EMPLOYEES = ["Niloy", "Shipto", "Ornob", "Tanmoy", "Nondo", "Srabonti", "Sanjida", "Roudra"];
@@ -41,6 +42,7 @@ async function handleApi(request, env, url) {
     return json({ session: sessionView(auth), state: await loadState(env, auth) });
   }
   if (url.pathname === "/api/login" && request.method === "POST") return login(request, env);
+  if (url.pathname === "/api/desktop/login" && request.method === "POST") return desktopLogin(request, env);
   if (url.pathname === "/api/logout" && request.method === "POST") return logout(request, env);
 
   const auth = await authenticate(request, env);
@@ -49,6 +51,12 @@ async function handleApi(request, env, url) {
   if (url.pathname === "/api/state" && request.method === "PUT") return saveState(request, env, auth);
   if (url.pathname === "/api/automation" && request.method === "GET") return getAutomationStatus(env, auth);
   if (url.pathname === "/api/automation/respond" && request.method === "POST") return respondToAutomation(request, env, auth);
+  if (url.pathname === "/api/desktop/status" && request.method === "GET") return desktopStatus(env, auth);
+  if (url.pathname === "/api/desktop/captures" && request.method === "POST") return uploadDesktopCapture(request, env, auth);
+  if (url.pathname === "/api/desktop/logout" && request.method === "POST") return desktopLogout(request, env, auth);
+  if (url.pathname === "/api/admin/captures" && request.method === "GET") return listVerifications(env, auth, url);
+  const captureImageMatch = url.pathname.match(/^\/api\/admin\/captures\/(\d+)\/image$/);
+  if (captureImageMatch && request.method === "GET") return verificationImage(env, auth, Number(captureImageMatch[1]));
   if (url.pathname === "/api/workflow" && request.method === "GET") return json(await loadWorkflow(env, auth));
   if (url.pathname === "/api/requests" && request.method === "POST") return createWorkflowRequest(request, env, auth);
   if (url.pathname === "/api/admin/schedule" && request.method === "POST") return createScheduleItem(request, env, auth);
@@ -142,10 +150,47 @@ async function login(request, env) {
   return json({ session: sessionView(auth), state: await loadState(env, auth) }, 200, { "Set-Cookie": sessionCookie(token) });
 }
 
+async function desktopLogin(request, env) {
+  const body = await readJson(request);
+  const account = cleanString(body.account, 20);
+  const password = String(body.password || "");
+  const deviceName = cleanString(body.deviceName, 100);
+  const platform = cleanString(body.platform, 30);
+  if (!body.consent) return json({ error: "Monitoring consent must be accepted on this device." }, 400);
+  if (!account || !password || !deviceName) return json({ error: "Account, password, and device name are required." }, 400);
+  const user = await env.DB.prepare("SELECT * FROM users WHERE account_id = ? AND role = 'employee' AND active = 1").bind(account).first();
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  if (user?.locked_until && Number(user.locked_until) > nowSeconds) return json({ error: "Too many attempts. Please wait 15 minutes and try again." }, 429);
+  const valid = Boolean(user?.password_hash) && await verifyPassword(password, user.password_salt, user.password_hash, user.password_iterations);
+  if (!valid) {
+    if (user) {
+      const attempts = Number(user.failed_attempts || 0) + 1;
+      await env.DB.prepare("UPDATE users SET failed_attempts = ?, locked_until = ? WHERE id = ?").bind(attempts >= 5 ? 0 : attempts, attempts >= 5 ? nowSeconds + 900 : null, user.id).run();
+    }
+    return json({ error: "The employee account or password is incorrect." }, 401);
+  }
+  const token = randomToken(32);
+  const now = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare("UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = ?").bind(user.id),
+    env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(nowSeconds),
+    env.DB.prepare("INSERT INTO sessions (token_hash, user_id, expires_at, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?)").bind(await sha256(token), user.id, nowSeconds + DESKTOP_SESSION_SECONDS, now, now),
+    env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'desktop_login', ?, ?)").bind(user.id, `${deviceName}:${platform}`, now),
+  ]);
+  return json({ token, member: { id: user.employee_id, name: user.display_name }, intervalMinutes: captureInterval(env) });
+}
+
 async function logout(request, env) {
   const token = getCookie(request, COOKIE_NAME);
   if (token) await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await sha256(token)).run();
   return json({ ok: true }, 200, { "Set-Cookie": clearCookie() });
+}
+
+async function desktopLogout(request, env, auth) {
+  const token = bearerToken(request);
+  if (token) await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await sha256(token)).run();
+  await env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'desktop_logout', ?, ?)").bind(auth.userId, auth.employeeId, new Date().toISOString()).run();
+  return json({ ok: true });
 }
 
 async function saveState(request, env, auth) {
@@ -217,6 +262,67 @@ async function loadWorkflow(env, auth) {
   const settings = await env.DB.prepare("SELECT weekly_off_days FROM settings WHERE id = 1").first();
   return { requests: requestRows.results, holidays: scheduleRows.results, weeklyOffDays: String(settings?.weekly_off_days || "5").split(",").filter(Boolean) };
 }
+
+async function desktopStatus(env, auth) {
+  if (!auth.employeeId) throw new HttpError(403, "Employee access is required.");
+  await runAttendanceAutomation(env);
+  const now = dhakaDateTime();
+  const stored = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(now.date, auth.employeeId).first();
+  const entry = stored?.data_json ? JSON.parse(stored.data_json) : null;
+  return json({
+    active: entryIsActivelyWorking(entry),
+    status: desktopTrackingStatus(entry),
+    member: { id: auth.employeeId, name: auth.name },
+    intervalMinutes: captureInterval(env),
+    serverTime: new Date().toISOString(),
+  });
+}
+
+async function uploadDesktopCapture(request, env, auth) {
+  if (!auth.employeeId) throw new HttpError(403, "Employee access is required.");
+  if (!env.WORK_CAPTURES) throw new HttpError(503, "Private screenshot storage is not connected.");
+  const contentLength = Number(request.headers.get("content-length") || 0);
+  if (contentLength > 4_000_000) throw new HttpError(413, "The screenshot is too large.");
+  let form;
+  try { form = await request.formData(); } catch { throw new HttpError(400, "Invalid screenshot upload."); }
+  const file = form.get("capture");
+  const deviceId = cleanString(form.get("deviceId"), 100);
+  const screenName = cleanString(form.get("screenName"), 100) || "Screen";
+  const recordedAt = new Date(String(form.get("recordedAt") || ""));
+  if (!(file instanceof File) || file.type !== "image/jpeg") throw new HttpError(400, "The desktop app must upload a JPEG screenshot.");
+  if (!deviceId || file.size < 10_000 || file.size > 3_500_000) throw new HttpError(400, "Screenshot or device information is invalid.");
+  if (Number.isNaN(recordedAt.getTime()) || Math.abs(Date.now() - recordedAt.getTime()) > 10 * 60 * 1000) throw new HttpError(400, "Screenshot time is invalid.");
+  const dhaka = dhakaDateTime(recordedAt);
+  const stored = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(dhaka.date, auth.employeeId).first();
+  const entry = stored?.data_json ? JSON.parse(stored.data_json) : null;
+  if (!entryIsActivelyWorking(entry)) throw new HttpError(409, "Tracking is paused. Screenshot was not stored.");
+  const latest = await env.DB.prepare("SELECT requested_at FROM work_verifications WHERE employee_id = ? AND device_id = ? AND status = 'completed' ORDER BY id DESC LIMIT 1").bind(auth.employeeId, deviceId).first();
+  if (latest?.requested_at && recordedAt.getTime() - new Date(latest.requested_at).getTime() < 4 * 60 * 1000) throw new HttpError(429, "Please wait before sending another screenshot.");
+  const now = new Date().toISOString();
+  const objectKey = `desktop/${dhaka.date}/${auth.employeeId}/${Date.now()}-${randomToken(12)}.jpg`;
+  await env.WORK_CAPTURES.put(objectKey, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
+  try {
+    const result = await env.DB.prepare(`INSERT INTO work_verifications
+      (employee_id, device_id, status, requested_at, due_at, resolved_at, object_key, app_name, content_type, size_bytes, recorded_date, created_at)
+      VALUES (?, ?, 'completed', ?, ?, ?, ?, ?, 'image/jpeg', ?, ?, ?)`).bind(auth.employeeId, deviceId, recordedAt.toISOString(), recordedAt.toISOString(), now, objectKey, screenName, file.size, dhaka.date, now).run();
+    await env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'desktop_capture', ?, ?)").bind(auth.userId, `${auth.employeeId}:${result.meta.last_row_id}`, now).run();
+    return json({ ok: true, captureId: Number(result.meta.last_row_id), recordedAt: recordedAt.toISOString() });
+  } catch (error) {
+    await env.WORK_CAPTURES.delete(objectKey).catch(() => {});
+    throw error;
+  }
+}
+
+function desktopTrackingStatus(entry) {
+  if (!entry?.morningIn) return "Not Checked In";
+  if (entry.finalOut) return "Checked Out";
+  if (entry.lunchOut && !entry.afternoonIn) return "Lunch Break";
+  const breaks = [...(entry.breaks || []), ...(entry.personalBreaks || [])];
+  if (breaks.some((item) => item?.start && !item?.end)) return "Personal Out";
+  return entryIsActivelyWorking(entry) ? "Monitoring Active" : "Tracking Paused";
+}
+
+function captureInterval(env) { return Math.min(60, Math.max(5, Number(env.CAPTURE_INTERVAL_MINUTES || 20))); }
 
 async function saveActivity(request, env, auth) {
   if (!auth.employeeId) throw new HttpError(403, "Employee access is required.");
@@ -652,13 +758,19 @@ async function changeOwnPassword(request, env, auth) {
 }
 
 async function authenticate(request, env) {
-  const token = getCookie(request, COOKIE_NAME);
+  const token = bearerToken(request) || getCookie(request, COOKIE_NAME);
   if (!token) return null;
   const tokenHash = await sha256(token);
   const now = Math.floor(Date.now() / 1000);
   const user = await env.DB.prepare(`SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
     WHERE s.token_hash = ? AND s.expires_at > ? AND u.active = 1`).bind(tokenHash, now).first();
   return user ? userAuth(user) : null;
+}
+
+function bearerToken(request) {
+  const header = request.headers.get("Authorization") || "";
+  const match = header.match(/^Bearer\s+([A-Za-z0-9_-]{20,})$/i);
+  return match?.[1] || "";
 }
 
 function userAuth(user) { return { userId: user.id, role: user.role, employeeId: user.employee_id || null, name: user.display_name }; }

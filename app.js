@@ -100,7 +100,7 @@ function renderRequestNotification(announce = false) {
   knownPendingRequestIds = currentIds;
   requestNotificationsReady = true;
 }
-const pageTitles = { checkin: "Time Clock", reports: "Monthly Timesheet", lateoverview: "Late Overview", overall: "Overall Insights", workreports: "Daily Work Reports", leave: "Leave Register", schedule: "Office Schedule", team: "Team Members", account: "My Account", requests: "Requests", overview: "Today's Office", attendance: "Daily Report" };
+const pageTitles = { checkin: "Time Clock", reports: "Monthly Timesheet", lateoverview: "Late Overview", overall: "Overall Insights", workreports: "Daily Work Reports", captures: "Work Screenshots", leave: "Leave Register", schedule: "Office Schedule", team: "Team Members", account: "My Account", requests: "Requests", overview: "Today's Office", attendance: "Daily Report" };
 let selectedSelfMemberId = null;
 const avatarInitials = (name) => name.trim().split(/\s+/).slice(0, 2).map((p) => p[0] || "").join("").toUpperCase();
 const entryKey = (date, memberId) => `${date}_${memberId}`;
@@ -804,14 +804,61 @@ function renderTeam() {
   el("teamGrid").innerHTML = state.members.map((member) => `<article class="team-card">${avatar(member)}<div class="team-account-fields"><label><span>Employee name</span><input data-member-name="${member.id}" value="${escapeHtml(member.name)}" aria-label="${member.id} name"/></label><label><span>New login password</span><input type="password" minlength="8" data-member-password="${member.id}" value="" placeholder="Enter a new password" autocomplete="new-password" aria-label="${member.id} new password"/></label><div class="member-id">Account ID: ${member.id}</div></div><span class="active-indicator" title="Active"></span></article>`).join("");
 }
 
+let captureLoadToken = 0;
+function populateCaptureMembers() {
+  const select = el("captureMember");
+  if (!select) return;
+  const selected = select.value;
+  select.innerHTML = `<option value="">All employees</option>${state.members.map((member) => `<option value="${member.id}">${member.id} · ${escapeHtml(member.name)}</option>`).join("")}`;
+  if ([...select.options].some((option) => option.value === selected)) select.value = selected;
+}
+
+async function renderCaptures() {
+  if (!el("captureGrid") || !isAdmin()) return;
+  populateCaptureMembers();
+  const token = ++captureLoadToken;
+  el("captureGrid").innerHTML = `<div class="screenshot-loading"><i data-lucide="loader-circle"></i><span>Loading private screenshots…</span></div>`;
+  refreshIcons();
+  if (!API_MODE) {
+    el("captureSummary").innerHTML = "";
+    el("captureGrid").innerHTML = `<div class="screenshot-empty"><i data-lucide="monitor-off"></i><strong>Desktop screenshots require the live secure server</strong></div>`;
+    refreshIcons();
+    return;
+  }
+  try {
+    const date = el("captureDate").value || localDate();
+    const employee = el("captureMember").value;
+    const result = await apiFetch(`/api/admin/captures?date=${encodeURIComponent(date)}&employee=${encodeURIComponent(employee)}&status=completed`);
+    if (token !== captureLoadToken) return;
+    const records = result.records || [];
+    const employeeCount = new Set(records.map((item) => item.employee_id)).size;
+    const totalBytes = records.reduce((sum, item) => sum + Number(item.size_bytes || 0), 0);
+    el("captureSummary").innerHTML = [
+      ["Screenshots", records.length], ["Employees", employeeCount],
+      ["Storage", totalBytes >= 1_000_000 ? `${(totalBytes / 1_000_000).toFixed(1)} MB` : `${Math.round(totalBytes / 1000)} KB`], ["Retention", "30 days"],
+    ].map(([label, value]) => `<article><span>${label}</span><strong>${value}</strong></article>`).join("");
+    el("captureGrid").innerHTML = records.length ? records.map((item) => {
+      const captured = new Date(item.requested_at);
+      const time = Number.isNaN(captured.getTime()) ? "Unknown time" : captured.toLocaleTimeString("en-US", { timeZone: TIME_ZONE, hour: "2-digit", minute: "2-digit" });
+      const imageUrl = `/api/admin/captures/${item.id}/image`;
+      return `<article class="screenshot-card"><a href="${imageUrl}" target="_blank" rel="noopener"><img loading="lazy" src="${imageUrl}" alt="Work screenshot from ${escapeHtml(item.employee_name || item.employee_id)} at ${time}" /></a><div class="screenshot-card-body"><div><strong>${escapeHtml(item.employee_name || item.employee_id)}</strong><small>${time} · ${escapeHtml(item.app_name || "Desktop Screen")}</small></div><span class="status-badge status-completed">Saved</span></div></article>`;
+    }).join("") : `<div class="screenshot-empty"><i data-lucide="image-off"></i><strong>No screenshots for this selection</strong><span>Captures appear here after the desktop app records active work.</span></div>`;
+    refreshIcons();
+  } catch (error) {
+    if (token !== captureLoadToken) return;
+    el("captureGrid").innerHTML = `<div class="screenshot-empty"><i data-lucide="triangle-alert"></i><strong>Could not load screenshots</strong><span>${escapeHtml(error.message)}</span></div>`;
+    refreshIcons();
+  }
+}
+
 function populateMemberSelect() { el("entryMember").innerHTML = state.members.map((m) => `<option value="${m.id}">${m.id} · ${m.name}</option>`).join(""); }
 
-function renderAll() { renderSelfCheckin(); renderStats(); renderOverviewMembers(); renderCoverage(); renderActivities(); renderAttendance(); renderReports(); renderLateOverview(); renderOverall(); renderWorkReports(); renderLeave(); renderSchedule(); renderTeam(); renderRequests(); renderRequestNotification(); populateMemberSelect(); refreshIcons(); }
+function renderAll() { renderSelfCheckin(); renderStats(); renderOverviewMembers(); renderCoverage(); renderActivities(); renderAttendance(); renderReports(); renderLateOverview(); renderOverall(); renderWorkReports(); renderLeave(); renderSchedule(); renderTeam(); renderRequests(); renderRequestNotification(); populateMemberSelect(); populateCaptureMembers(); refreshIcons(); }
 
 function switchView(view) {
   if (isAdmin() && view === "checkin") view = "overview";
   if (isAdmin() && view === "account") view = "overview";
-  if (!isAdmin() && ["overview", "attendance", "lateoverview", "overall", "leave", "schedule", "team"].includes(view)) view = "checkin";
+  if (!isAdmin() && ["overview", "attendance", "lateoverview", "overall", "captures", "leave", "schedule", "team"].includes(view)) view = "checkin";
   document.querySelectorAll(".view").forEach((node) => node.classList.toggle("active", node.id === `${view}View`));
   document.querySelectorAll(".nav-item").forEach((node) => node.classList.toggle("active", node.dataset.view === view));
   el("pageTitle").textContent = pageTitles[view];
@@ -825,6 +872,7 @@ function switchView(view) {
   if (view === "schedule") renderSchedule();
   if (view === "attendance") renderAttendance();
   if (view === "requests") renderRequests();
+  if (view === "captures") renderCaptures();
   refreshIcons();
   if (view === "team") renderTeam();
   if (view === "checkin") renderSelfCheckin();
@@ -918,6 +966,8 @@ function bindEvents() {
     applySession();
   });
   ["attendanceDate", "memberSearch", "statusFilter"].forEach((id) => el(id).addEventListener("input", renderAttendance));
+  ["captureDate", "captureMember"].forEach((id) => el(id).addEventListener("change", renderCaptures));
+  el("refreshCaptures").addEventListener("click", renderCaptures);
   el("reportMonth").addEventListener("change", renderReports);
   el("lateOverviewMonth").addEventListener("change", renderLateOverview);
   ["workReportDate", "workReportMember", "workReportStatus"].forEach((id) => el(id).addEventListener("change", renderWorkReports));
@@ -1214,6 +1264,7 @@ async function refreshServerData() {
     else if (activeView === "lateoverviewView") renderLateOverview();
     else if (activeView === "overallView") renderOverall();
     else if (activeView === "requestsView") renderRequests();
+    else if (activeView === "capturesView") renderCaptures();
     refreshIcons();
     await pollAttendanceAutomation();
   } catch (error) {
@@ -1244,6 +1295,7 @@ async function initializeApp() {
   el("reportMonth").value = currentMonth();
   el("lateOverviewMonth").value = currentMonth();
   el("workReportDate").value = localDate();
+  el("captureDate").value = localDate();
   el("leaveFrom").value = localDate();
   el("leaveTo").value = localDate();
   el("officeHolidayFrom").value = localDate();

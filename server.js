@@ -3,11 +3,14 @@ import { Readable } from "node:stream";
 import worker from "./src/worker.js";
 import { createMysqlD1 } from "./src/mysql-d1.js";
 import { createStaticAssets } from "./src/static-assets.js";
+import { createCaptureStore } from "./src/capture-store.js";
 
 const DB = createMysqlD1(process.env);
 const env = {
   DB,
   ASSETS: createStaticAssets(),
+  WORK_CAPTURES: createCaptureStore(process.env),
+  CAPTURE_INTERVAL_MINUTES: Number(process.env.CAPTURE_INTERVAL_MINUTES || 20),
   BOOTSTRAP_ADMIN_PASSWORD: process.env.BOOTSTRAP_ADMIN_PASSWORD || "",
 };
 
