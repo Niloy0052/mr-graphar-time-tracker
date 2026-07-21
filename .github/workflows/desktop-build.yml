@@ -1,0 +1,51 @@
+name: Build Desktop Monitor
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "desktop-client/**"
+      - ".github/workflows/desktop-build.yml"
+  push:
+    branches: [main]
+    paths:
+      - "desktop-client/**"
+      - ".github/workflows/desktop-build.yml"
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            command: dist:mac
+            artifact: mr-graphar-monitor-macos
+          - os: windows-latest
+            command: dist:win
+            artifact: mr-graphar-monitor-windows
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: desktop-client
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop-client/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run ${{ matrix.command }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            desktop-client/dist/*.dmg
+            desktop-client/dist/*.zip
+            desktop-client/dist/*.exe
+          if-no-files-found: error
+          retention-days: 30

@@ -1,0 +1,211 @@
+import { app, BrowserWindow, Menu, Notification, Tray, desktopCapturer, ipcMain, nativeImage, powerMonitor, safeStorage, screen, shell, systemPreferences } from "electron";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { captureDelay, shouldCapture, STATUS_INTERVAL_MS } from "./capture-policy.js";
+
+const APP_URL = process.env.MR_GRAPHAR_URL || "https://office.mrgraphar.com";
+const here = path.dirname(fileURLToPath(import.meta.url));
+const assetPath = path.resolve(here, "../assets/mr-graphar-logo.png");
+let mainWindow;
+let tray;
+let quitting = false;
+let screenLocked = false;
+let statusTimer;
+let captureTimer;
+let config = { token: "", deviceId: "", member: null, monitoringEnabled: true, consentAt: "" };
+let runtime = { status: "Signed Out", active: false, nextCaptureAt: null, lastCaptureAt: null, error: "", permission: "unknown", intervalMinutes: 20 };
+
+app.whenReady().then(async () => {
+  await loadConfig();
+  createWindow();
+  createTray();
+  registerPowerEvents();
+  updatePermission();
+  await syncStatus();
+  statusTimer = setInterval(syncStatus, STATUS_INTERVAL_MS);
+});
+
+app.on("window-all-closed", () => {
+  if (process.platform !== "darwin" && !config.token) app.quit();
+});
+app.on("before-quit", () => { quitting = true; clearInterval(statusTimer); clearTimeout(captureTimer); });
+app.on("activate", () => showWindow());
+
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 480, height: 720, minWidth: 420, minHeight: 640, show: false,
+    title: "MR Graphar Work Monitor", icon: assetPath,
+    webPreferences: { preload: path.join(here, "preload.cjs"), contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  mainWindow.removeMenu();
+  mainWindow.loadFile(path.join(here, "index.html"));
+  mainWindow.once("ready-to-show", () => mainWindow.show());
+  mainWindow.on("close", (event) => {
+    if (!quitting && config.token) { event.preventDefault(); mainWindow.hide(); }
+  });
+}
+
+function createTray() {
+  const icon = nativeImage.createFromPath(assetPath).resize({ width: 18, height: 18 });
+  if (process.platform === "darwin") icon.setTemplateImage(true);
+  tray = new Tray(icon);
+  tray.setToolTip("MR Graphar Work Monitor");
+  tray.on("click", showWindow);
+  updateTray();
+}
+
+function updateTray() {
+  if (!tray) return;
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: `Status: ${runtime.status}`, enabled: false },
+    { label: "Open MR Graphar Monitor", click: showWindow },
+    { label: "Open Time Tracker", click: () => shell.openExternal(APP_URL) },
+    { type: "separator" },
+    { label: "Quit Monitoring App", click: () => { quitting = true; app.quit(); } },
+  ]));
+  tray.setToolTip(`MR Graphar · ${runtime.status}`);
+}
+
+function showWindow() { if (mainWindow) { mainWindow.show(); mainWindow.focus(); } }
+
+function registerPowerEvents() {
+  powerMonitor.on("lock-screen", () => { screenLocked = true; pauseCapture("Screen Locked"); });
+  powerMonitor.on("suspend", () => { screenLocked = true; pauseCapture("Computer Sleeping"); });
+  powerMonitor.on("unlock-screen", () => { screenLocked = false; syncStatus(); });
+  powerMonitor.on("resume", () => { screenLocked = false; syncStatus(); });
+}
+
+ipcMain.handle("monitor:get-state", async () => publicState());
+ipcMain.handle("monitor:login", async (_event, credentials) => {
+  const payload = await api("/api/desktop/login", { method: "POST", auth: false, json: { ...credentials, deviceName: computerName(), platform: process.platform, consent: Boolean(credentials.consent) } });
+  config.token = payload.token;
+  config.member = payload.member;
+  config.monitoringEnabled = true;
+  config.consentAt = new Date().toISOString();
+  runtime.intervalMinutes = payload.intervalMinutes || 20;
+  await saveConfig();
+  app.setLoginItemSettings({ openAtLogin: true, openAsHidden: true });
+  await syncStatus();
+  return publicState();
+});
+ipcMain.handle("monitor:logout", async () => {
+  await api("/api/desktop/logout", { method: "POST" }).catch(() => {});
+  config.token = ""; config.member = null; config.consentAt = "";
+  await saveConfig();
+  pauseCapture("Signed Out");
+  return publicState();
+});
+ipcMain.handle("monitor:toggle", async (_event, enabled) => {
+  config.monitoringEnabled = Boolean(enabled);
+  await saveConfig();
+  await syncStatus();
+  return publicState();
+});
+ipcMain.handle("monitor:capture-now", async () => captureNow(true));
+ipcMain.handle("monitor:open-web", () => shell.openExternal(APP_URL));
+ipcMain.handle("monitor:open-permission", () => {
+  if (process.platform === "darwin") return shell.openExternal("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture");
+  return false;
+});
+
+async function syncStatus() {
+  if (!config.token) { pauseCapture("Signed Out"); return publicState(); }
+  try {
+    const value = await api("/api/desktop/status");
+    runtime.active = Boolean(value.active);
+    runtime.status = value.status;
+    runtime.intervalMinutes = value.intervalMinutes || 20;
+    runtime.error = "";
+    if (shouldCapture({ authenticated: true, monitoringEnabled: config.monitoringEnabled, screenLocked, serverActive: runtime.active })) scheduleCapture();
+    else clearScheduledCapture();
+  } catch (error) {
+    runtime.active = false;
+    runtime.status = error.status === 401 ? "Session Expired" : "Connection Offline";
+    runtime.error = error.message;
+    if (error.status === 401) { config.token = ""; config.member = null; await saveConfig(); }
+    clearScheduledCapture();
+  }
+  broadcast();
+  return publicState();
+}
+
+function scheduleCapture() {
+  if (captureTimer) return;
+  const delay = captureDelay(runtime.intervalMinutes);
+  runtime.nextCaptureAt = new Date(Date.now() + delay).toISOString();
+  captureTimer = setTimeout(async () => {
+    captureTimer = null; runtime.nextCaptureAt = null;
+    await captureNow(false).catch((error) => {
+      runtime.error = error.message;
+      broadcast();
+    });
+    await syncStatus();
+  }, delay);
+}
+
+function clearScheduledCapture() { clearTimeout(captureTimer); captureTimer = null; runtime.nextCaptureAt = null; }
+function pauseCapture(status) { runtime.active = false; runtime.status = status; clearScheduledCapture(); broadcast(); }
+
+async function captureNow(manual) {
+  await syncStatus();
+  if (!shouldCapture({ authenticated: Boolean(config.token), monitoringEnabled: config.monitoringEnabled, screenLocked, serverActive: runtime.active })) throw new Error(`Screenshot paused: ${runtime.status}`);
+  updatePermission();
+  if (process.platform === "darwin" && runtime.permission !== "granted") throw new Error("Allow Screen Recording in macOS Privacy & Security, then reopen the app.");
+  const displays = screen.getAllDisplays();
+  const sources = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 1920, height: 1080 }, fetchWindowIcons: false });
+  if (!sources.length) throw new Error("No screen is available for capture.");
+  const recordedAt = new Date();
+  let uploaded = 0;
+  for (const [index, source] of sources.entries()) {
+    const jpeg = source.thumbnail.toJPEG(68);
+    if (jpeg.byteLength < 10_000) continue;
+    const form = new FormData();
+    form.append("capture", new Blob([jpeg], { type: "image/jpeg" }), `screen-${index + 1}.jpg`);
+    form.append("deviceId", `${config.deviceId}:${source.display_id || displays[index]?.id || index}`);
+    form.append("screenName", sources.length > 1 ? `Display ${index + 1}` : "Desktop Screen");
+    form.append("recordedAt", recordedAt.toISOString());
+    await api("/api/desktop/captures", { method: "POST", body: form });
+    uploaded += 1;
+  }
+  runtime.lastCaptureAt = recordedAt.toISOString();
+  runtime.error = "";
+  broadcast();
+  if (Notification.isSupported()) new Notification({ title: "MR Graphar screenshot saved", body: `${uploaded} work screen${uploaded === 1 ? "" : "s"} securely uploaded.`, silent: !manual }).show();
+  return { ok: true, uploaded, state: publicState() };
+}
+
+async function api(endpoint, options = {}) {
+  const headers = new Headers(options.headers || {});
+  if (options.auth !== false && config.token) headers.set("Authorization", `Bearer ${config.token}`);
+  let body = options.body;
+  if (options.json) { headers.set("Content-Type", "application/json"); body = JSON.stringify(options.json); }
+  const response = await fetch(`${APP_URL}${endpoint}`, { method: options.method || "GET", headers, body });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) { const error = new Error(payload.error || "The server could not complete this request."); error.status = response.status; throw error; }
+  return payload;
+}
+
+function updatePermission() {
+  runtime.permission = process.platform === "darwin" ? systemPreferences.getMediaAccessStatus("screen") : "granted";
+}
+function publicState() { return { authenticated: Boolean(config.token), member: config.member, monitoringEnabled: config.monitoringEnabled, consentAt: config.consentAt, ...runtime, screenLocked, appUrl: APP_URL }; }
+function broadcast() { updateTray(); if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("monitor:state", publicState()); }
+function computerName() { return `${process.env.COMPUTERNAME || process.env.HOSTNAME || "Office Computer"}`.slice(0, 100); }
+
+async function loadConfig() {
+  const file = configFile();
+  try {
+    const stored = JSON.parse(await readFile(file, "utf8"));
+    config = { ...config, ...stored, token: decryptToken(stored.token || "") };
+  } catch {}
+  if (!config.deviceId) { config.deviceId = randomUUID(); await saveConfig(); }
+}
+async function saveConfig() {
+  await mkdir(path.dirname(configFile()), { recursive: true });
+  await writeFile(configFile(), JSON.stringify({ ...config, token: encryptToken(config.token) }), { mode: 0o600 });
+}
+function configFile() { return path.join(app.getPath("userData"), "monitor-config.json"); }
+function encryptToken(token) { return token && safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(token).toString("base64") : ""; }
+function decryptToken(token) { try { return token && safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(Buffer.from(token, "base64")) : ""; } catch { return ""; } }

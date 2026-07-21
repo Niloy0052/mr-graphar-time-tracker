@@ -22,4 +22,8 @@ npm run build
 npm start
 ```
 
-The Activity Monitor and Jibble screenshot navigation are removed. Activity and screenshot API routes are disabled.
+## Desktop work screenshots
+
+The optional `desktop-client/` app provides visible, consent-based screenshots on Windows and macOS. Captures are accepted only while the server confirms that an employee is checked in and actively working. Lunch, Personal Out, Check Out, screen lock, sleep, and network loss pause capture automatically.
+
+Private files are stored outside the public web directory in a persistent folder under the server account home (or `CAPTURE_STORAGE_PATH`) and are deleted after 30 days. Admins review them through the **Screenshots** section. Set `CAPTURE_INTERVAL_MINUTES=20` in Hostinger to change the interval (allowed range: 5–60 minutes).

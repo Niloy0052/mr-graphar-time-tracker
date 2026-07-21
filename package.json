@@ -11,6 +11,7 @@
     "build": "node scripts/build.mjs",
     "start": "node server.js",
     "test:attendance": "node scripts/test-attendance-automation.mjs",
+    "test:captures": "node scripts/test-capture-store.mjs",
     "data:convert": "node scripts/convert-d1-export.mjs"
   },
   "dependencies": {
