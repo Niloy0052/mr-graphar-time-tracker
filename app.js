@@ -69,6 +69,9 @@ if (!API_MODE) {
 let workflow = { requests: [], holidays: [], weeklyOffDays: ["5"] };
 let knownPendingRequestIds = new Set();
 let requestNotificationsReady = false;
+let attendanceAutomationPrompt = null;
+let attendanceAutomationBusy = false;
+let attendanceAutomationCountdownTimer = null;
 
 const el = (id) => document.getElementById(id);
 function refreshIcons() {
@@ -303,6 +306,72 @@ function showToast(message) {
   toast.classList.add("show");
   clearTimeout(showToast.timer);
   showToast.timer = setTimeout(() => toast.classList.remove("show"), 2200);
+}
+
+function closeAttendanceAutomation() {
+  attendanceAutomationPrompt = null;
+  clearInterval(attendanceAutomationCountdownTimer);
+  attendanceAutomationCountdownTimer = null;
+  const dialog = el("attendanceAutomationDialog");
+  if (dialog?.open) dialog.close();
+}
+
+function updateAttendanceAutomationCountdown() {
+  if (!attendanceAutomationPrompt) return;
+  const seconds = Math.max(0, Math.ceil((new Date(attendanceAutomationPrompt.dueAt).getTime() - Date.now()) / 1000));
+  el("attendanceAutomationCountdown").textContent = `${pad(Math.floor(seconds / 60))}:${pad(seconds % 60)}`;
+}
+
+function showAttendanceAutomation(prompt) {
+  attendanceAutomationPrompt = prompt;
+  el("attendanceAutomationTitle").textContent = prompt.title;
+  el("attendanceAutomationMessage").textContent = prompt.message;
+  const lunch = prompt.kind === "lunch";
+  el("attendanceAutomationContinue").querySelector("span").textContent = lunch ? "Continue Working" : "Continue Overtime";
+  el("attendanceAutomationStop").querySelector("span").textContent = lunch ? "Start Lunch" : "Check Out Now";
+  el("attendanceAutomationStop").querySelector("svg")?.setAttribute("data-lucide", lunch ? "pause" : "log-out");
+  const dialog = el("attendanceAutomationDialog");
+  if (!dialog.open) dialog.showModal();
+  clearInterval(attendanceAutomationCountdownTimer);
+  updateAttendanceAutomationCountdown();
+  attendanceAutomationCountdownTimer = setInterval(updateAttendanceAutomationCountdown, 1000);
+  refreshIcons();
+}
+
+async function pollAttendanceAutomation() {
+  if (!API_MODE || !session || isAdmin() || attendanceAutomationBusy || document.hidden) return;
+  attendanceAutomationBusy = true;
+  try {
+    const result = await apiFetch("/api/automation");
+    if (result.prompt) showAttendanceAutomation(result.prompt);
+    else closeAttendanceAutomation();
+  } catch (error) {
+    if (error.message !== "Please log in again.") console.warn("Automatic time control refresh skipped", error.message);
+  } finally {
+    attendanceAutomationBusy = false;
+  }
+}
+
+async function respondToAttendanceAutomation(action) {
+  if (!attendanceAutomationPrompt || attendanceAutomationBusy) return;
+  attendanceAutomationBusy = true;
+  const buttons = [el("attendanceAutomationContinue"), el("attendanceAutomationStop")];
+  buttons.forEach((button) => button.disabled = true);
+  try {
+    const result = await apiFetch("/api/automation/respond", { method: "POST", body: JSON.stringify({ kind: attendanceAutomationPrompt.kind, action }) });
+    if (result.state) state = result.state;
+    const message = action === "continue" ? "Tracker extended for 30 minutes" : attendanceAutomationPrompt.kind === "lunch" ? "Lunch break started" : "Checked out successfully";
+    closeAttendanceAutomation();
+    renderAll();
+    showToast(message);
+  } catch (error) {
+    showToast(error.message);
+    closeAttendanceAutomation();
+    await refreshServerData();
+  } finally {
+    buttons.forEach((button) => button.disabled = false);
+    attendanceAutomationBusy = false;
+  }
 }
 
 function todaysEntries(date = localDate()) { return state.members.map((member) => ({ member, entry: getEntry(date, member.id) })); }
@@ -797,7 +866,7 @@ function applySession() {
   const loggedIn = Boolean(session);
   el("loginScreen").hidden = loggedIn;
   el("appShell").hidden = !loggedIn;
-  if (!loggedIn) return;
+  if (!loggedIn) { closeAttendanceAutomation(); return; }
   const member = memberById(session.memberId);
   selectedSelfMemberId = member?.id || null;
   el("sessionName").textContent = isAdmin() ? "Office Admin" : member?.name || "Employee";
@@ -809,9 +878,13 @@ function applySession() {
   el("addEntryButton").hidden = !isAdmin();
   renderAll();
   switchView(isAdmin() ? "overview" : "checkin");
+  if (!isAdmin()) setTimeout(pollAttendanceAutomation, 0);
 }
 
 function bindEvents() {
+  el("attendanceAutomationDialog").addEventListener("cancel", (event) => event.preventDefault());
+  el("attendanceAutomationContinue").addEventListener("click", () => respondToAttendanceAutomation("continue"));
+  el("attendanceAutomationStop").addEventListener("click", () => respondToAttendanceAutomation("stop"));
   document.querySelectorAll(".nav-item[data-view]").forEach((button) => button.addEventListener("click", () => switchView(button.dataset.view)));
   document.querySelectorAll("[data-go]").forEach((button) => button.addEventListener("click", () => switchView(button.dataset.go)));
   el("addEntryButton").addEventListener("click", () => openEntry());
@@ -1142,6 +1215,7 @@ async function refreshServerData() {
     else if (activeView === "overallView") renderOverall();
     else if (activeView === "requestsView") renderRequests();
     refreshIcons();
+    await pollAttendanceAutomation();
   } catch (error) {
     console.warn("Live dashboard refresh skipped", error.message);
   } finally {
@@ -1200,6 +1274,7 @@ async function initializeApp() {
   updateClock();
   setInterval(updateClock, 1000);
   setInterval(refreshServerData, 10000);
+  setInterval(pollAttendanceAutomation, 10000);
 }
 
 initializeApp();

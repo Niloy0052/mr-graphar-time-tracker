@@ -1,3 +1,5 @@
+import { applyAttendanceAutomationResponse, applyDueAttendanceAutomation, getAttendanceAutomationPrompt, sanitizeAutomation } from "./attendance-automation.js";
+
 const COOKIE_NAME = "mr_graphar_session";
 const SESSION_SECONDS = 60 * 60 * 12;
 const PASSWORD_ITERATIONS = 100000;
@@ -19,6 +21,9 @@ export default {
     }
   },
   async scheduled(_event, env, ctx) {
+    ctx.waitUntil(runAttendanceAutomation(env));
+  },
+  async cleanup(_event, env, ctx) {
     ctx.waitUntil(cleanupStoredData(env));
   },
 };
@@ -42,6 +47,8 @@ async function handleApi(request, env, url) {
   if (!auth) return json({ error: "Please log in again." }, 401, { "Set-Cookie": clearCookie() });
 
   if (url.pathname === "/api/state" && request.method === "PUT") return saveState(request, env, auth);
+  if (url.pathname === "/api/automation" && request.method === "GET") return getAutomationStatus(env, auth);
+  if (url.pathname === "/api/automation/respond" && request.method === "POST") return respondToAutomation(request, env, auth);
   if (url.pathname === "/api/workflow" && request.method === "GET") return json(await loadWorkflow(env, auth));
   if (url.pathname === "/api/requests" && request.method === "POST") return createWorkflowRequest(request, env, auth);
   if (url.pathname === "/api/admin/schedule" && request.method === "POST") return createScheduleItem(request, env, auth);
@@ -172,6 +179,11 @@ async function saveState(request, env, auth) {
   for (const rawEntry of allowedEntries) {
     if (auth.role === "employee" && rawEntry.date !== dhakaNow.date) continue;
     const entry = sanitizeEntry(rawEntry);
+    if (auth.role === "employee" && existingTodayEntry) {
+      entry.automation = sanitizeAutomation(existingTodayEntry.automation);
+      if (existingTodayEntry.automation?.autoLunchAt && !entry.lunchOut) entry.lunchOut = existingTodayEntry.lunchOut;
+      if (existingTodayEntry.automation?.autoCheckoutAt && !entry.finalOut) entry.finalOut = existingTodayEntry.finalOut;
+    }
     if (auth.role === "employee" && entry.date === dhakaNow.date && entry.morningIn && !existingTodayEntry?.morningIn) {
       const officeDay = await resolveOfficeDay(env, dhakaNow.date);
       if (officeDay.closed) throw new HttpError(403, `${officeDay.name}. Time tracking is closed today.`);
@@ -254,6 +266,65 @@ async function cleanupStoredData(env) {
   if (env.WORK_CAPTURES && old.results.length) await Promise.all(old.results.map((row) => env.WORK_CAPTURES.delete(row.object_key)));
   await env.DB.prepare("DELETE FROM work_verifications WHERE datetime(requested_at) < datetime('now', '-30 days')").run();
 }
+
+async function runAttendanceAutomation(env) {
+  const now = automationNow();
+  const rows = await env.DB.prepare("SELECT member_id, data_json FROM entries WHERE date = ?").bind(now.date).all();
+  for (const row of rows.results) {
+    const before = JSON.parse(row.data_json);
+    const result = applyDueAttendanceAutomation(before, now);
+    if (!result) continue;
+    await persistAutomatedEntry(env, row.member_id, now.date, before, result);
+  }
+}
+
+async function getAutomationStatus(env, auth) {
+  if (!auth.employeeId) return json({ prompt: null });
+  await runAttendanceAutomation(env);
+  const now = automationNow();
+  const row = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(now.date, auth.employeeId).first();
+  const entry = row?.data_json ? JSON.parse(row.data_json) : null;
+  const prompt = getAttendanceAutomationPrompt(entry, now);
+  return json({ prompt: prompt ? { ...prompt, dueAt: dhakaIso(now.date, prompt.deadline) } : null });
+}
+
+async function respondToAutomation(request, env, auth) {
+  if (!auth.employeeId) throw new HttpError(403, "Employee access is required.");
+  const body = await readJson(request);
+  const kind = cleanString(body.kind, 20);
+  const action = cleanString(body.action, 20);
+  if (!["lunch", "checkout"].includes(kind) || !["continue", "stop"].includes(action)) throw new HttpError(400, "Invalid reminder response.");
+  await runAttendanceAutomation(env);
+  const now = automationNow();
+  const row = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(now.date, auth.employeeId).first();
+  if (!row?.data_json) throw new HttpError(409, "Your tracker is not currently running.");
+  const before = JSON.parse(row.data_json);
+  let result;
+  try { result = applyAttendanceAutomationResponse(before, now, kind, action); }
+  catch (error) { throw new HttpError(409, error.message); }
+  await persistAutomatedEntry(env, auth.employeeId, now.date, before, result, auth.userId);
+  return json({ ok: true, state: await loadState(env, auth) });
+}
+
+async function persistAutomatedEntry(env, employeeId, date, before, result, userId = null) {
+  const updated = { ...sanitizeEntry(result.entry), updatedAt: new Date().toISOString() };
+  const now = new Date().toISOString();
+  const write = await env.DB.prepare("UPDATE entries SET data_json = ?, updated_at = ? WHERE date = ? AND member_id = ? AND data_json = ?")
+    .bind(JSON.stringify(updated), now, date, employeeId, JSON.stringify(before)).run();
+  if (!Number(write.meta?.changes || 0)) return false;
+  await env.DB.batch([
+    historyStatement(env, employeeId, date, result.action, before, updated, result.reason, userId, now),
+    env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'attendance_automation', ?, ?)").bind(userId, `${employeeId}:${result.action}`, now),
+  ]);
+  return true;
+}
+
+function automationNow(date = new Date()) {
+  const value = dhakaDateTime(date);
+  return { ...value, iso: date.toISOString() };
+}
+
+function dhakaIso(date, time) { return new Date(`${date}T${time}:00+06:00`).toISOString(); }
 
 function verificationIntervalSeconds() {
   const bytes = crypto.getRandomValues(new Uint8Array(1));
@@ -631,6 +702,7 @@ function sanitizeEntry(entry, includeUndo = true) {
   ["work", "notes", "leaveReason", "leaveType", "workStatus", "attendance", "reportSubmittedAt", "updatedAt"].forEach((key) => safe[key] = cleanString(safe[key], key === "work" ? 5000 : 300));
   safe.breaks = sanitizeBreaks(safe.breaks);
   safe.personalBreaks = sanitizeBreaks(safe.personalBreaks);
+  safe.automation = sanitizeAutomation(safe.automation);
   delete safe.pin;
   delete safe.adminPassword;
   delete safe.changeReason;

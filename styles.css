@@ -547,6 +547,70 @@ textarea:focus {
 
 @keyframes spin { to { transform: rotate(360deg); } }
 
+.attendance-automation-dialog {
+  width: min(470px, calc(100vw - 32px));
+  padding: 0;
+  border: 0;
+  border-radius: 22px;
+  color: var(--text);
+  background: transparent;
+  box-shadow: 0 30px 90px rgba(7, 35, 70, .28);
+}
+.attendance-automation-dialog::backdrop {
+  background: rgba(7, 28, 54, .62);
+  backdrop-filter: blur(5px);
+}
+.attendance-automation-card {
+  position: relative;
+  overflow: hidden;
+  padding: 34px;
+  text-align: center;
+  background: linear-gradient(155deg, #fff 0%, #f4f9ff 72%, #eefaf3 100%);
+  border: 1px solid rgba(255, 255, 255, .75);
+}
+.attendance-automation-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 5px;
+  background: var(--brand-gradient);
+}
+.attendance-automation-icon {
+  display: grid;
+  place-items: center;
+  width: 62px;
+  height: 62px;
+  margin: 0 auto 18px;
+  border-radius: 18px;
+  color: #fff;
+  background: var(--brand-gradient);
+  box-shadow: 0 14px 28px rgba(8, 124, 255, .22);
+}
+.attendance-automation-icon svg { width: 30px; height: 30px; }
+.attendance-automation-card h2 { margin: 6px 0 10px; font-size: 25px; }
+.attendance-automation-card > p:not(.eyebrow):not(.attendance-automation-note) { margin: 0 auto; max-width: 370px; color: var(--muted); line-height: 1.65; }
+.attendance-automation-countdown {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 24px 0 13px;
+  padding: 14px 17px;
+  border: 1px solid rgba(8, 124, 255, .15);
+  border-radius: 13px;
+  background: rgba(255, 255, 255, .78);
+  color: var(--muted);
+}
+.attendance-automation-countdown strong { color: #087cff; font-size: 22px; font-variant-numeric: tabular-nums; }
+.attendance-automation-note { display: flex; align-items: center; justify-content: center; gap: 7px; margin: 0 0 24px; color: #5b7288; font-size: 12px; }
+.attendance-automation-note svg { width: 15px; color: #22b85b; }
+.attendance-automation-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.attendance-automation-actions button { justify-content: center; min-height: 47px; }
+
+@media (max-width: 520px) {
+  .attendance-automation-card { padding: 28px 20px 22px; }
+  .attendance-automation-actions { grid-template-columns: 1fr; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
