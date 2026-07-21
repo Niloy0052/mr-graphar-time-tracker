@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0080ff" />
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+    <meta http-equiv="Pragma" content="no-cache" />
+    <meta http-equiv="Expires" content="0" />
+    <title>MR GRAPHAR | Employee Time Tracker</title>
+    <link rel="icon" type="image/png" href="assets/mr-graphar-logo.png" />
+    <link rel="stylesheet" href="styles.css?v=20260720-22" />
+  </head>
+  <body class="booting">
+    <div class="app-loading" id="appLoading" role="status" aria-live="polite">
+      <img src="assets/mr-graphar-logo.png" alt="MR GRAPHAR" />
+      <strong>MR GRAPHAR</strong>
+      <span>Loading your secure workspace…</span>
+      <i aria-hidden="true"></i>
+    </div>
+    <section class="login-screen" id="loginScreen">
+      <div class="login-card">
+        <div class="login-brand"><img class="company-logo login-logo" src="assets/mr-graphar-logo.png" alt="MR GRAPHAR logo" /><div><strong>MR GRAPHAR</strong><small>Employee Time & Work Report</small></div></div>
+        <div class="login-copy"><p class="eyebrow">WELCOME BACK</p><h1>Sign in to your account</h1><p>Keep attendance, working hours, and daily reports together in one simple place.</p></div>
+        <form id="loginForm" class="login-form">
+          <label class="field"><span>Account</span><select id="loginAccount" required></select></label>
+          <label class="field"><span>PIN / Password</span><input id="loginPin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="Enter your PIN or password" required /></label>
+          <p class="login-hint" id="loginHint">Use the account credentials provided by your administrator.</p>
+          <p class="form-error" id="loginError" role="alert"></p>
+          <button class="primary-button login-button" type="submit"><i data-lucide="log-in"></i> Login</button>
+        </form>
+      </div>
+      <aside class="login-aside"><img class="aside-logo" src="assets/mr-graphar-logo.png" alt="" /><span>TIME → WORK → REPORT</span><blockquote>“Every workday, clearly tracked at a glance.”</blockquote><div><strong>8</strong><small>Employee accounts</small></div></aside>
+    </section>
+
+    <div class="app-shell" id="appShell" hidden>
+      <aside class="sidebar" id="sidebar">
+        <div class="brand">
+          <img class="company-logo sidebar-logo" src="assets/mr-graphar-logo.png" alt="MR GRAPHAR logo" />
+          <div>
+            <strong>MR GRAPHAR</strong>
+            <small>Office Time Tracker</small>
+          </div>
+        </div>
+
+        <nav class="nav-list" aria-label="Main navigation">
+          <button class="nav-item admin-only" data-view="overview">
+            <span class="nav-symbol"><i data-lucide="layout-dashboard"></i></span><span>Admin Dashboard</span>
+          </button>
+          <button class="nav-item employee-only active" data-view="checkin">
+            <span class="nav-symbol"><i data-lucide="clock-3"></i></span><span>Time Clock</span>
+          </button>
+          <button class="nav-item admin-only" data-view="attendance">
+            <span class="nav-symbol"><i data-lucide="calendar-check-2"></i></span><span>Daily Attendance</span>
+          </button>
+          <button class="nav-item" data-view="reports">
+            <span class="nav-symbol"><i data-lucide="calendar-days"></i></span><span>Monthly Timesheet</span>
+          </button>
+          <button class="nav-item admin-only" data-view="lateoverview">
+            <span class="nav-symbol"><i data-lucide="alarm-clock"></i></span><span>Late Overview</span>
+          </button>
+          <button class="nav-item admin-only" data-view="overall">
+            <span class="nav-symbol"><i data-lucide="chart-no-axes-combined"></i></span><span>Overall Insights</span>
+          </button>
+          <button class="nav-item" data-view="workreports">
+            <span class="nav-symbol"><i data-lucide="clipboard-list"></i></span><span>Work Reports</span>
+          </button>
+          <button class="nav-item admin-only" data-view="leave">
+            <span class="nav-symbol"><i data-lucide="calendar-minus-2"></i></span><span>Leave Register</span>
+          </button>
+          <button class="nav-item admin-only" data-view="schedule">
+            <span class="nav-symbol"><i data-lucide="calendar-clock"></i></span><span>Office Schedule</span>
+          </button>
+          <button class="nav-item admin-only" data-view="team">
+            <span class="nav-symbol"><i data-lucide="users"></i></span><span>Team Members</span>
+          </button>
+          <button class="nav-item requests-nav-item" data-view="requests">
+            <span class="nav-symbol"><i data-lucide="inbox"></i></span><span>Requests</span><span class="request-notification-badge" id="requestNotificationBadge" hidden>0</span>
+          </button>
+          <button class="nav-item employee-only" data-view="account">
+            <span class="nav-symbol"><i data-lucide="user-cog"></i></span><span>My Account</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-footer">
+          <div class="mini-profile">
+            <div class="avatar avatar-admin" id="sessionAvatar">AD</div>
+            <div><strong id="sessionName">Office Admin</strong><small id="sessionRole">Administrator</small></div>
+          </div>
+          <button class="icon-button" id="logoutButton" title="Logout" aria-label="Logout"><i data-lucide="log-out"></i></button>
+        </div>
+      </aside>
+
+      <main class="main-content">
+        <header class="topbar">
+          <div class="topbar-left">
+            <button class="icon-button menu-button" id="menuButton" aria-label="Open menu"><i data-lucide="menu"></i></button>
+            <div>
+              <p class="eyebrow" id="todayLabel"></p>
+              <h1 id="pageTitle">Time Clock</h1>
+            </div>
+          </div>
+          <div class="topbar-actions">
+            <div class="live-clock" title="Bangladesh Standard Time (UTC+6)"><span class="live-dot"></span><div><strong id="liveClock">--:--</strong><small>Bangladesh Time</small></div></div>
+            <button class="primary-button" id="addEntryButton" hidden><i data-lucide="plus"></i> Manual Entry</button>
+          </div>
+        </header>
+
+        <div class="page-wrap">
+          <section class="view active" id="checkinView">
+            <div class="checkin-layout simple-checkin-layout">
+              <section class="panel checkin-panel">
+                <div class="checkin-header">
+                  <div>
+                    <p class="eyebrow">SHARED OFFICE KIOSK</p>
+                    <h2>Track your workday</h2>
+                    <p>Select your profile, then use the time clock below.</p>
+                  </div>
+                  <div class="checkin-date"><span id="checkinDay"></span><strong id="checkinDate"></strong></div>
+                </div>
+                <label class="simple-member-select" id="selfMemberSelectWrap"><span>Your name</span><select id="selfMemberSelect"><option value="">Select your profile</option></select></label>
+                <div class="member-picker" id="memberPicker" hidden></div>
+                <div class="worker-station">
+                  <div class="worker-summary" id="selectedMemberCard"></div>
+                  <div class="next-action" id="nextActionCard"></div>
+                  <div class="punch-timeline" id="punchGrid"></div>
+                </div>
+                <div class="personal-report" id="personalReport" hidden>
+                  <div class="report-reminder" id="reportReminder" hidden><i data-lucide="bell-ring"></i><span>Your Daily Report is still pending. Submit it before finishing the day.</span></div>
+                  <div class="report-label"><strong>Daily work report</strong><small>Add a short summary of today's work</small></div>
+                  <label class="field"><span>What did you work on today?</span><textarea id="selfWorkReport" rows="5" placeholder="Write today's completed work, ongoing items, and any important notes"></textarea></label>
+                  <div class="personal-report-footer"><span class="report-submit-state" id="selfReportState">Not submitted</span><button class="primary-button" id="saveSelfReport"><i data-lucide="send"></i> Submit Daily Report</button></div>
+                </div>
+              </section>
+              <aside class="panel today-board" hidden><div class="panel-heading compact"><strong id="todayBoardCount">0/8</strong></div><div class="today-board-list" id="todayBoardList"></div></aside>
+            </div>
+          </section>
+
+          <section class="view" id="overviewView">
+            <div class="stats-grid" id="statsGrid"></div>
+
+            <div class="overview-grid">
+              <section class="panel attendance-panel">
+                <div class="panel-heading">
+                  <div><h2>Today's Live Team Status</h2><p id="attendanceSubtext">8 employees</p></div>
+                  <button class="text-button" data-go="attendance">View all <i data-lucide="arrow-right"></i></button>
+                </div>
+                <div class="member-list" id="overviewMemberList"></div>
+              </section>
+
+              <aside class="right-stack">
+                <section class="panel coverage-panel">
+                  <div class="panel-heading compact"><div><h2>Today's Coverage</h2><p>Attendance status</p></div></div>
+                  <div class="coverage-content">
+                    <div class="donut" id="coverageDonut"><div><strong id="coveragePercent">0%</strong><span>present</span></div></div>
+                    <div class="coverage-legend" id="coverageLegend"></div>
+                  </div>
+                </section>
+
+                <section class="panel activity-panel">
+                  <div class="panel-heading compact"><div><h2>Recent Updates</h2><p>Today's activity</p></div></div>
+                  <div class="activity-list" id="activityList"></div>
+                </section>
+
+                <section class="panel leave-today-panel">
+                  <div class="panel-heading compact"><div><h2>Today's Leave</h2><p>Who is away and why</p></div><button class="text-button" data-go="leave">Manage <i data-lucide="arrow-right"></i></button></div>
+                  <div class="today-leave-list" id="todayLeaveList"></div>
+                </section>
+              </aside>
+            </div>
+          </section>
+
+          <section class="view" id="attendanceView">
+            <div class="toolbar panel-flat">
+              <label class="field compact-field"><span>Date</span><input type="date" id="attendanceDate" /></label>
+              <label class="field compact-field search-field"><span>Search member</span><input type="search" id="memberSearch" placeholder="Name or ID" /></label>
+              <label class="field compact-field"><span>Status</span><select id="statusFilter"><option value="all">All</option><option>Present</option><option>Absent</option><option>Leave</option></select></label>
+            </div>
+            <section class="panel data-panel">
+              <div class="table-scroll">
+                <table class="data-table">
+                  <thead><tr><th>Employee</th><th>Check In</th><th>Check Out</th><th>Office Time</th><th>Lunch</th><th>Personal Out</th><th>Effective Work</th><th>Punctuality</th><th>Live Status</th><th>Report</th><th></th></tr></thead>
+                  <tbody id="attendanceTableBody"></tbody>
+                </table>
+              </div>
+            </section>
+          </section>
+
+          <section class="view" id="reportsView">
+            <div class="report-header panel-flat">
+              <label class="field compact-field"><span>Timesheet month</span><input type="month" id="reportMonth" /></label>
+              <button class="secondary-button" id="exportButton"><i data-lucide="download"></i> Export Month CSV</button>
+            </div>
+            <div class="report-stats" id="reportStats"></div>
+            <section class="panel data-panel annual-overview-panel">
+              <div class="panel-heading"><div><h2>Monthly Activity</h2><p>Tracked hours and attendance for every day</p></div></div>
+              <div class="month-strip" id="monthStrip"></div>
+            </section>
+            <section class="panel data-panel">
+              <div class="panel-heading"><div><h2>Monthly Timesheet</h2><p>Regular hours, overtime and attendance by member</p></div></div>
+              <div class="table-scroll">
+                <table class="data-table report-table">
+                  <thead><tr><th>Employee</th><th>Working Days</th><th>Leave</th><th>Work Hours</th><th>Lunch</th><th>Personal Out</th><th>Late Entry</th><th>Late Return</th><th>Early Leave</th><th>Overtime</th><th>Reports</th><th>Monthly Work Summary</th></tr></thead>
+                  <tbody id="reportTableBody"></tbody>
+                </table>
+              </div>
+            </section>
+          </section>
+
+          <section class="view" id="lateoverviewView">
+            <div class="overall-heading late-report-heading">
+              <div><p class="eyebrow">MONTHLY ATTENDANCE DISCIPLINE</p><h2>Late Attendance Overview</h2><p>See who arrived on time, who was late, and who arrived after that day's Check-In cutoff.</p></div>
+              <div class="late-report-actions"><label class="field compact-field"><span>Report month</span><input type="month" id="lateOverviewMonth" /></label><button class="secondary-button" id="exportLateOverview"><i data-lucide="download"></i> Export Late Report</button></div>
+            </div>
+            <div class="report-stats" id="lateOverviewStats"></div>
+            <section class="panel monthly-punctuality-panel">
+              <div class="panel-heading"><div><h2>Employee Punctuality</h2><p>Highest late count appears first</p></div></div>
+              <div class="monthly-punctuality-list" id="monthlyPunctualityList"></div>
+            </section>
+          </section>
+
+          <section class="view" id="overallView">
+            <div class="overall-heading">
+              <div><p class="eyebrow">ALL-TIME OFFICE SUMMARY</p><h2>Overall Insights</h2><p>See total attendance, worked hours and away time across every saved month.</p></div>
+              <button class="secondary-button" id="exportOverallButton"><i data-lucide="download"></i> Export Detailed Report</button>
+            </div>
+            <div class="report-stats" id="overallStats"></div>
+            <section class="panel data-panel">
+              <div class="panel-heading"><div><h2>Member Overall Summary</h2><p>All recorded attendance, hours and completed work</p></div></div>
+              <div class="table-scroll">
+                <table class="data-table report-table">
+                  <thead><tr><th>Member</th><th>Present</th><th>Absent</th><th>Leave</th><th>Late Entry</th><th>Late Return</th><th>Regular Hours</th><th>Away Hours</th><th>Overtime</th><th>Total Hours</th><th>Completed</th></tr></thead>
+                  <tbody id="overallTableBody"></tbody>
+                </table>
+              </div>
+            </section>
+          </section>
+
+          <section class="view" id="workreportsView">
+            <div class="report-reader-heading">
+              <div><p class="eyebrow">DAILY ACTIVITY LOG</p><h2>Work Reports</h2><p>Read what each team member worked on and how their time was used.</p></div>
+            </div>
+            <div class="toolbar panel-flat work-report-toolbar">
+              <label class="field compact-field"><span>Date</span><input type="date" id="workReportDate" /></label>
+              <label class="field compact-field"><span>Member</span><select id="workReportMember"><option value="all">All members</option></select></label>
+              <label class="field compact-field"><span>Report status</span><select id="workReportStatus"><option value="all">All reports</option><option>Submitted</option><option>Pending</option></select></label>
+            </div>
+            <div class="work-report-summary" id="workReportSummary"></div>
+            <div class="work-report-list" id="workReportList"></div>
+          </section>
+
+          <section class="view" id="leaveView">
+            <div class="leave-heading"><div><p class="eyebrow">EMPLOYEE AVAILABILITY</p><h2>Leave Register</h2><p>Record who is on leave, the type of leave, and the reason.</p></div></div>
+            <form class="panel leave-form" id="leaveForm">
+              <label class="field"><span>Employee</span><select id="leaveEmployee" required></select></label>
+              <label class="field"><span>From date</span><input type="date" id="leaveFrom" required /></label>
+              <label class="field"><span>To date</span><input type="date" id="leaveTo" required /></label>
+              <label class="field"><span>Leave type</span><select id="leaveType" required><option>Sick Leave</option><option>Casual Leave</option><option>Annual Leave</option><option>Emergency Leave</option><option>Unpaid Leave</option><option>Other</option></select></label>
+              <label class="field leave-reason-field"><span>Reason / Details</span><input type="text" id="leaveReason" maxlength="120" placeholder="Add a short reason" /></label>
+              <button class="primary-button" type="submit"><i data-lucide="calendar-check-2"></i> Save Leave</button>
+            </form>
+            <div class="leave-summary" id="leaveSummary"></div>
+            <section class="panel data-panel"><div class="table-scroll"><table class="data-table leave-table"><thead><tr><th>Employee</th><th>Date</th><th>Leave Type</th><th>Reason</th><th>Status</th><th></th></tr></thead><tbody id="leaveTableBody"></tbody></table></div></section>
+          </section>
+
+          <section class="view" id="scheduleView">
+            <div class="schedule-heading"><div><p class="eyebrow">OFFICE AVAILABILITY</p><h2>Office Schedule</h2><p>Friday is automatically closed. Add multi-day holidays or special opening hours for selected dates.</p></div></div>
+            <section class="panel weekly-off-panel"><div><strong>Friday Weekly Holiday</strong><small>Every Friday is excluded from working days, absence and late attendance.</small></div><span class="status-badge status-office-closed">Automatic</span></section>
+            <div class="schedule-form-grid">
+              <form class="panel schedule-form" id="officeHolidayForm">
+                <div class="workflow-form-title"><i data-lucide="calendar-off"></i><div><strong>Add Office Holiday</strong><small>Close the whole office for one or more days</small></div></div>
+                <div class="form-grid two-col"><label class="field"><span>From</span><input type="date" id="officeHolidayFrom" required /></label><label class="field"><span>To</span><input type="date" id="officeHolidayTo" required /></label></div>
+                <label class="field"><span>Holiday name / reason</span><input type="text" id="officeHolidayName" maxlength="100" placeholder="e.g. Eid Holiday" required /></label>
+                <button class="primary-button" type="submit"><i data-lucide="calendar-plus-2"></i> Save Office Holiday</button>
+              </form>
+              <form class="panel schedule-form" id="specialHoursForm">
+                <div class="workflow-form-title"><i data-lucide="clock-4"></i><div><strong>Add Special Office Hours</strong><small>Use a different opening time for one date</small></div></div>
+                <label class="field"><span>Date</span><input type="date" id="specialHoursDate" required /></label>
+                <label class="field"><span>Schedule name</span><input type="text" id="specialHoursName" maxlength="100" placeholder="e.g. Late Opening" required /></label>
+                <div class="form-grid three-col"><label class="field"><span>Office opens</span><input type="time" id="specialHoursStart" required /></label><label class="field"><span>Check-In closes</span><input type="time" id="specialHoursCutoff" required /></label><label class="field"><span>Office closes</span><input type="time" id="specialHoursEnd" required /></label></div>
+                <button class="primary-button" type="submit"><i data-lucide="save"></i> Save Special Hours</button>
+              </form>
+            </div>
+            <section class="panel schedule-list-panel"><div class="panel-heading"><div><h2>Saved Schedule Changes</h2><p>Holiday and special-hours dates</p></div></div><div class="calendar-list" id="officeScheduleList"></div></section>
+          </section>
+
+          <section class="view" id="teamView">
+            <div class="team-intro">
+              <div><h2>Office Team & Accounts</h2><p>Set each employee's real name and individual password.</p></div>
+              <div class="settings-row"><div class="normal-hours"><span>Normal daily hours</span><input type="number" id="normalHours" min="1" max="24" step="0.5" /><b>hours</b></div><div class="normal-hours"><span>Office start</span><input type="time" id="officeStart" /></div><div class="normal-hours"><span>Office end</span><input type="time" id="officeEnd" /></div></div>
+            </div>
+            <section class="panel attendance-policy"><i data-lucide="clock-alert"></i><div><strong>Attendance timing rules</strong><p>Office starts at 10:00 AM. Check In after 10:00 AM is Late; employee Check In closes at 10:20 AM. Lunch is 2:00 PM–3:00 PM, and returning after 3:00 PM is marked Late Return.</p></div></section>
+            <section class="panel admin-security-panel">
+              <div><p class="eyebrow">ADMIN SECURITY</p><h3>Change Admin Password</h3><p>Use at least 8 characters and keep it private.</p></div>
+              <label class="field"><span>Admin password</span><input type="password" id="adminPasswordInput" minlength="8" autocomplete="new-password" /></label>
+              <button class="primary-button" id="saveAdminPassword" type="button"><i data-lucide="shield-check"></i> Update Password</button>
+            </section>
+            <div class="team-grid" id="teamGrid"></div>
+          </section>
+
+          <section class="view" id="accountView">
+            <div class="account-heading"><p class="eyebrow">ACCOUNT SECURITY</p><h2>Change Your Password</h2><p>Use your current password to create a new private login password.</p></div>
+            <form class="panel account-password-card" id="employeePasswordForm">
+              <div class="account-security-icon"><i data-lucide="shield-check"></i></div>
+              <label class="field"><span>Current password</span><input type="password" id="currentEmployeePassword" autocomplete="current-password" required /></label>
+              <label class="field"><span>New password</span><input type="password" id="newEmployeePassword" minlength="8" maxlength="128" autocomplete="new-password" required /></label>
+              <label class="field"><span>Confirm new password</span><input type="password" id="confirmEmployeePassword" minlength="8" maxlength="128" autocomplete="new-password" required /></label>
+              <button class="primary-button" type="submit"><i data-lucide="key-round"></i> Update My Password</button>
+              <p class="password-guidance">Use at least 8 characters. Keep your password private and do not share it with coworkers.</p>
+            </form>
+          </section>
+
+          <section class="view" id="requestsView">
+            <div class="workflow-heading"><p class="eyebrow">ATTENDANCE & LEAVE WORKFLOW</p><h2 id="requestsHeading">My Requests</h2><p id="requestsIntro">Request a correction, late check-in, or leave. Your administrator will review it.</p></div>
+            <div class="employee-only workflow-form-grid">
+              <form class="panel workflow-form" id="correctionRequestForm">
+                <div class="workflow-form-title"><i data-lucide="clock-arrow-up"></i><div><strong>Attendance Correction</strong><small>Fix an incorrect time record</small></div></div>
+                <label class="field"><span>Date</span><input type="date" id="correctionDate" required /></label>
+                <label class="field"><span>Time record</span><select id="correctionType"><option value="morningIn">Check In</option><option value="lunchOut">Lunch Start</option><option value="afternoonIn">Lunch End</option><option value="finalOut">Check Out</option></select></label>
+                <label class="field"><span>Correct time</span><input type="time" id="correctionTime" required /></label>
+                <label class="field"><span>Reason</span><textarea id="correctionReason" rows="3" maxlength="500" required></textarea></label>
+                <button class="primary-button" type="submit"><i data-lucide="send"></i> Send Correction Request</button>
+              </form>
+              <form class="panel workflow-form" id="leaveRequestForm">
+                <div class="workflow-form-title"><i data-lucide="calendar-plus-2"></i><div><strong>Request Leave</strong><small>Send leave dates for approval</small></div></div>
+                <div class="form-grid two-col"><label class="field"><span>From</span><input type="date" id="leaveRequestFrom" required /></label><label class="field"><span>To</span><input type="date" id="leaveRequestTo" required /></label></div>
+                <label class="field"><span>Leave type</span><select id="leaveRequestType"><option>Sick Leave</option><option>Casual Leave</option><option>Annual Leave</option><option>Emergency Leave</option><option>Unpaid Leave</option><option>Other</option></select></label>
+                <label class="field"><span>Reason</span><textarea id="leaveRequestReason" rows="3" maxlength="500" required></textarea></label>
+                <button class="primary-button" type="submit"><i data-lucide="send"></i> Send Leave Request</button>
+              </form>
+            </div>
+            <section class="panel request-list-panel"><div class="panel-heading"><div><h2 id="requestListTitle">Request History</h2><p>Pending and reviewed requests</p></div></div><div class="request-list" id="workflowRequestList"></div></section>
+          </section>
+
+        </div>
+      </main>
+    </div>
+
+    <div class="drawer-backdrop" id="drawerBackdrop"></div>
+
+    <dialog class="entry-dialog" id="entryDialog">
+      <form method="dialog" id="entryForm">
+        <div class="dialog-header">
+          <div><p class="eyebrow">Daily entry</p><h2>Time & Work Report</h2></div>
+          <button type="button" class="icon-button" id="closeDialogButton" aria-label="Close"><i data-lucide="x"></i></button>
+        </div>
+        <div class="dialog-body">
+          <div class="form-grid two-col">
+            <label class="field"><span>Date</span><input required type="date" id="entryDate" /></label>
+            <label class="field"><span>Member</span><select required id="entryMember"></select></label>
+          </div>
+          <div class="section-label">Time punches</div>
+          <div class="form-grid four-col">
+            <label class="field"><span>Morning In</span><input type="time" id="morningIn" /></label>
+            <label class="field"><span>Lunch Out</span><input type="time" id="lunchOut" /></label>
+            <label class="field"><span>Afternoon In</span><input type="time" id="afternoonIn" /></label>
+            <label class="field"><span>Final Out</span><input type="time" id="finalOut" /></label>
+          </div>
+          <div class="hours-preview"><span>Calculated work time</span><strong id="hoursPreview">0.00 hours</strong></div>
+          <div class="form-grid two-col">
+            <label class="field"><span>Attendance</span><select id="entryAttendance"><option>Present</option><option>Absent</option><option>Leave</option></select></label>
+            <label class="field"><span>Work status</span><select id="entryWorkStatus"><option>Completed</option><option>In Progress</option><option>Blocked</option><option>No Work</option></select></label>
+          </div>
+          <label class="field"><span>What did they work on?</span><textarea id="entryWork" rows="3" placeholder="Write a short work summary"></textarea></label>
+          <label class="field"><span>Notes / Problem</span><textarea id="entryNotes" rows="2" placeholder="Add a note or blocker if needed"></textarea></label>
+          <label class="field"><span>Change reason</span><input type="text" id="entryChangeReason" maxlength="180" placeholder="Required when changing an existing record" /></label>
+        </div>
+        <div class="dialog-footer">
+          <button type="button" class="danger-text-button" id="deleteEntryButton"><i data-lucide="trash-2"></i> Delete Entry</button>
+          <div><button type="button" class="secondary-button check-in-now-button" id="adminCheckInNow"><i data-lucide="log-in"></i> Check In Now</button><button type="button" class="secondary-button" id="cancelDialogButton"><i data-lucide="x"></i> Cancel</button><button class="primary-button" type="submit"><i data-lucide="save"></i> Save Entry</button></div>
+        </div>
+      </form>
+    </dialog>
+
+    <div class="toast" id="toast" role="status"></div>
+    <script src="lucide.min.js?v=20260720-25"></script>
+    <script src="app.js?v=20260720-25"></script>
+  </body>
+</html>

@@ -1,0 +1,55 @@
+import { createServer } from "node:http";
+import { Readable } from "node:stream";
+import worker from "./src/worker.js";
+import { createMysqlD1 } from "./src/mysql-d1.js";
+import { createStaticAssets } from "./src/static-assets.js";
+
+const DB = createMysqlD1(process.env);
+const env = {
+  DB,
+  ASSETS: createStaticAssets(),
+  BOOTSTRAP_ADMIN_PASSWORD: process.env.BOOTSTRAP_ADMIN_PASSWORD || "",
+};
+
+const server = createServer(async (incoming, outgoing) => {
+  try {
+    if (incoming.url === "/healthz") {
+      outgoing.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      outgoing.end(JSON.stringify({ ok: true }));
+      return;
+    }
+
+    const request = toWebRequest(incoming);
+    const response = await worker.fetch(request, env);
+    outgoing.statusCode = response.status;
+    outgoing.statusMessage = response.statusText;
+    response.headers.forEach((value, key) => outgoing.setHeader(key, value));
+    if (!response.body || incoming.method === "HEAD") {
+      outgoing.end();
+      return;
+    }
+    Readable.fromWeb(response.body).pipe(outgoing);
+  } catch (error) {
+    console.error("Request failed", error);
+    if (!outgoing.headersSent) outgoing.writeHead(500, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+    outgoing.end(JSON.stringify({ error: "The service could not complete this request." }));
+  }
+});
+
+function toWebRequest(incoming) {
+  const forwardedProtocol = String(incoming.headers["x-forwarded-proto"] || "").split(",")[0].trim();
+  const protocol = forwardedProtocol || (incoming.socket.encrypted ? "https" : "http");
+  const host = incoming.headers.host || "localhost";
+  const init = { method: incoming.method, headers: incoming.headers };
+  if (!['GET', 'HEAD'].includes(incoming.method || 'GET')) {
+    init.body = Readable.toWeb(incoming);
+    init.duplex = "half";
+  }
+  return new Request(`${protocol}://${host}${incoming.url || "/"}`, init);
+}
+
+const port = Number(process.env.PORT || 3000);
+server.listen(port, "0.0.0.0", () => console.log(`MR GRAPHAR Tracker listening on port ${port}`));
+
+const cleanupTimer = setInterval(() => worker.scheduled?.({}, env, { waitUntil: (promise) => promise.catch(console.error) }), 6 * 60 * 60 * 1000);
+cleanupTimer.unref();

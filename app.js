@@ -1,0 +1,1205 @@
+const STORAGE_KEY = "shomoy-office-tracker-v5";
+const LEGACY_STORAGE_KEY = "shomoy-office-tracker-v4";
+const SESSION_KEY = "shomoy-session-v1";
+const TEST_RECORDS_RESET_KEY = "shomoy-test-records-reset-20260719-v1";
+const TIME_ZONE = "Asia/Dhaka";
+const API_MODE = location.protocol === "https:" && location.hostname !== "localhost" && location.hostname !== "127.0.0.1";
+const CHECK_IN_CUTOFF = "10:20";
+const LUNCH_START_TIME = "14:00";
+const LUNCH_RETURN_DEADLINE = "15:00";
+const COLORS = ["#0080ff", "#32cd32", "#006fdc", "#22b82a", "#3499ff", "#189b21", "#0064c8", "#51d751", "#228dde", "#26ad2c"];
+const DEFAULT_EMPLOYEE_NAMES = ["Niloy", "Shipto", "Ornob", "Tanmoy", "Nondo", "Srabonti", "Sanjida", "Roudra"];
+
+const pad = (value) => String(value).padStart(2, "0");
+function dhakaParts(date = new Date()) {
+  return Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
+    timeZone: TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+  }).formatToParts(date).filter((part) => part.type !== "literal").map((part) => [part.type, part.value]));
+}
+const localDate = (date = new Date()) => { const parts = dhakaParts(date); return `${parts.year}-${parts.month}-${parts.day}`; };
+const currentMonth = () => localDate().slice(0, 7);
+const clone = (value) => JSON.parse(JSON.stringify(value));
+const formatDhakaTime = (date = new Date()) => date.toLocaleTimeString("en-US", { timeZone: TIME_ZONE, hour: "2-digit", minute: "2-digit" });
+const formatDhakaClock = (date = new Date()) => date.toLocaleTimeString("en-US", { timeZone: TIME_ZONE, hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const formatDhakaDate = (date = new Date(), options = {}) => date.toLocaleDateString("en-US", { timeZone: TIME_ZONE, ...options });
+function formatStoredDate(value) {
+  const [year, month, day] = value.split("-").map(Number);
+  return formatDhakaDate(new Date(Date.UTC(year, month - 1, day, 6)), { day: "2-digit", month: "short", year: "numeric" });
+}
+
+function defaultState() {
+  const members = Array.from({ length: 8 }, (_, i) => ({ id: `E${pad(i + 1)}`, name: DEFAULT_EMPLOYEE_NAMES[i], color: COLORS[i] }));
+  const entries = {};
+  return { members, entries, normalHours: 8, officeStart: "10:00", officeEnd: "17:00", weeklyOffDays: ["5"] };
+}
+
+let state;
+try {
+  if (API_MODE) throw new Error("Use server state");
+  const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY) || "{}");
+  state = { ...defaultState(), ...saved };
+  state.members = Array.from({ length: 8 }, (_, index) => {
+    const existing = state.members[index];
+    if (!existing) return defaultState().members[index];
+    const genericName = /^(Employee|Member)\s+\d+$/i.test(existing.name || "");
+    return { ...existing, id: `E${pad(index + 1)}`, name: genericName ? DEFAULT_EMPLOYEE_NAMES[index] : existing.name, pin: existing.pin || "1234", color: existing.color || COLORS[index] };
+  });
+  Object.values(state.entries || {}).forEach((entry) => {
+    if (/^M\d{2}$/.test(entry.memberId)) entry.memberId = entry.memberId.replace("M", "E");
+  });
+  state.entries = Object.values(state.entries || {}).reduce((entries, entry) => {
+    entries[`${entry.date}_${entry.memberId}`] = entry;
+    return entries;
+  }, {});
+}
+catch { state = defaultState(); }
+
+if (!API_MODE && localStorage.getItem(TEST_RECORDS_RESET_KEY) !== "done") {
+  state.entries = {};
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  localStorage.setItem(TEST_RECORDS_RESET_KEY, "done");
+}
+
+let session = null;
+if (!API_MODE) {
+  try { session = JSON.parse(sessionStorage.getItem(SESSION_KEY) || "null"); } catch { session = null; }
+}
+
+let workflow = { requests: [], holidays: [], weeklyOffDays: ["5"] };
+let knownPendingRequestIds = new Set();
+let requestNotificationsReady = false;
+
+const el = (id) => document.getElementById(id);
+function refreshIcons() {
+  if (window.lucide?.createIcons) window.lucide.createIcons();
+}
+function renderRequestNotification(announce = false) {
+  const pending = (workflow.requests || []).filter((item) => item.status === "Pending");
+  const currentIds = new Set(pending.map((item) => String(item.id)));
+  const newRequests = requestNotificationsReady ? pending.filter((item) => !knownPendingRequestIds.has(String(item.id))) : [];
+  const badge = el("requestNotificationBadge");
+  if (badge) {
+    badge.textContent = pending.length > 99 ? "99+" : String(pending.length);
+    badge.hidden = pending.length === 0;
+    badge.setAttribute("aria-label", `${pending.length} pending request${pending.length === 1 ? "" : "s"}`);
+    if (newRequests.length) {
+      badge.classList.remove("has-new");
+      void badge.offsetWidth;
+      badge.classList.add("has-new");
+    }
+  }
+  if (announce && newRequests.length) {
+    const latest = newRequests[0];
+    const sender = latest.employee_name || memberById(latest.employee_id)?.name || "An employee";
+    showToast(newRequests.length === 1 ? `New request from ${sender}` : `${newRequests.length} new employee requests`);
+  }
+  knownPendingRequestIds = currentIds;
+  requestNotificationsReady = true;
+}
+const pageTitles = { checkin: "Time Clock", reports: "Monthly Timesheet", lateoverview: "Late Overview", overall: "Overall Insights", workreports: "Daily Work Reports", leave: "Leave Register", schedule: "Office Schedule", team: "Team Members", account: "My Account", requests: "Requests", overview: "Today's Office", attendance: "Daily Report" };
+let selectedSelfMemberId = null;
+const avatarInitials = (name) => name.trim().split(/\s+/).slice(0, 2).map((p) => p[0] || "").join("").toUpperCase();
+const entryKey = (date, memberId) => `${date}_${memberId}`;
+const getEntry = (date, memberId) => state.entries[entryKey(date, memberId)] || { date, memberId, morningIn: "", lunchOut: "", afternoonIn: "", finalOut: "", attendance: "Pending", work: "", completedWork: "", ongoingWork: "", workStatus: "In Progress", notes: "", reportSubmittedAt: "", leaveType: "", leaveReason: "" };
+let saveQueue = Promise.resolve();
+async function apiFetch(path, options = {}) {
+  const response = await fetch(path, {
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+    ...options,
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload.error || "The server could not complete this request.");
+  return payload;
+}
+async function refreshWorkflowData() {
+  if (!session) return;
+  if (!API_MODE) { workflow = state.workflow || workflow; return; }
+  workflow = await apiFetch("/api/workflow");
+  workflow.requests = workflow.requests || [];
+  workflow.holidays = workflow.holidays || [];
+  state.weeklyOffDays = workflow.weeklyOffDays || ["5"];
+}
+async function reloadSecureData() {
+  if (API_MODE) {
+    const result = await apiFetch("/api/session");
+    if (result.session) { session = result.session; state = result.state; }
+    await refreshWorkflowData();
+  }
+  renderAll();
+}
+async function sendWorkflowRequest(payload) {
+  if (!API_MODE) {
+    workflow.requests.unshift({ id: Date.now(), employee_id: session?.memberId, employee_name: memberById(session?.memberId)?.name, status: "Pending", created_at: new Date().toISOString(), ...payload, date_from: payload.dateFrom, date_to: payload.dateTo || payload.dateFrom, request_type: payload.requestType || "", requested_time: payload.requestedTime || currentTimeValue(), leave_type: payload.leaveType || "" });
+    state.workflow = workflow; saveState(); renderAll(); return;
+  }
+  await apiFetch("/api/requests", { method: "POST", body: JSON.stringify(payload) });
+  await refreshWorkflowData();
+  renderAll();
+}
+function saveState() {
+  if (!API_MODE) { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); return; }
+  const snapshot = clone(state);
+  saveQueue = saveQueue.then(() => apiFetch("/api/state", { method: "PUT", body: JSON.stringify(snapshot) })).catch((error) => showToast(error.message));
+}
+const isAdmin = () => session?.role === "admin";
+const visibleMembers = () => isAdmin() ? state.members : state.members.filter((member) => member.id === session?.memberId);
+
+function timeDifference(start, end) {
+  if (!start || !end) return 0;
+  const [sh, sm] = start.split(":").map(Number);
+  const [eh, em] = end.split(":").map(Number);
+  let minutes = eh * 60 + em - (sh * 60 + sm);
+  if (minutes < 0) minutes += 1440;
+  return minutes / 60;
+}
+
+function lunchSession(entry) {
+  if (entry.lunchOut) return { start: entry.lunchOut, end: entry.afternoonIn || "", reason: "Lunch Break", type: "lunch" };
+  return (entry.breaks || []).find((item) => item.reason === "Lunch Break") || null;
+}
+
+function personalSessions(entry) {
+  const saved = Array.isArray(entry.personalBreaks) ? entry.personalBreaks : [];
+  const legacy = (entry.breaks || []).filter((item) => item.reason !== "Lunch Break");
+  return [...saved, ...legacy];
+}
+
+function entryBreaks(entry) {
+  const lunch = lunchSession(entry);
+  return [...(lunch ? [lunch] : []), ...personalSessions(entry)];
+}
+
+function breakHours(entry, includeActive = false) {
+  return entryBreaks(entry).reduce((sum, item) => {
+    const end = item.end || (includeActive && entry.date === localDate() ? currentTimeValue() : "");
+    return sum + timeDifference(item.start, end);
+  }, 0);
+}
+
+function lunchHours(entry, includeActive = false) {
+  const lunch = lunchSession(entry);
+  if (!lunch) return 0;
+  const end = lunch.end || (includeActive && entry.date === localDate() ? currentTimeValue() : "");
+  return timeDifference(lunch.start, end);
+}
+
+function personalHours(entry, includeActive = false) {
+  return personalSessions(entry).reduce((sum, item) => {
+    const end = item.end || (includeActive && entry.date === localDate() ? currentTimeValue() : "");
+    return sum + timeDifference(item.start, end);
+  }, 0);
+}
+
+function officeHours(entry, includeActive = false) {
+  if (!entry.morningIn || ["Absent", "Leave"].includes(entry.attendance)) return 0;
+  const end = entry.finalOut || (includeActive && entry.date === localDate() ? currentTimeValue() : "");
+  return end ? timeDifference(entry.morningIn, end) : 0;
+}
+
+function entryHours(entry, includeActive = false) {
+  if (!entry?.morningIn || ["Absent", "Leave"].includes(entry.attendance)) return 0;
+  const end = entry.finalOut || (includeActive && entry.date === localDate() ? currentTimeValue() : "");
+  if (!end) return 0;
+  return Math.max(0, timeDifference(entry.morningIn, end) - breakHours(entry, includeActive));
+}
+
+function reportableHours(entry) {
+  return entryHours(entry, entry.date === localDate());
+}
+
+function reportableBreakHours(entry) {
+  return breakHours(entry, entry.date === localDate());
+}
+
+function liveStatus(entry) {
+  if (officeDay(entry.date).closed && !entry.morningIn) return "Office Closed";
+  if (entry.attendance === "Leave") return "On Leave";
+  if (entry.attendance === "Absent") return "Absent";
+  if (entry.finalOut) return "Checked Out";
+  if (personalSessions(entry).some((item) => item.start && !item.end)) return "Personal Out";
+  const lunch = lunchSession(entry);
+  if (lunch?.start && !lunch.end) return "Lunch Break";
+  if (entry.morningIn) return "Working";
+  if (checkInWindowClosed(entry)) return "Check-In Closed";
+  return "Not Arrived";
+}
+
+function reportSubmitted(entry) {
+  return Boolean(entry.reportSubmittedAt || entry.work);
+}
+
+function minutesAt(time = "") {
+  if (!time) return null;
+  const [hour, minute] = time.split(":").map(Number);
+  return hour * 60 + minute;
+}
+
+function dateRange(from, to, limit = 120) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from || "") || !/^\d{4}-\d{2}-\d{2}$/.test(to || "")) return [];
+  const start = new Date(`${from}T00:00:00Z`);
+  const end = new Date(`${to}T00:00:00Z`);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end < start) return [];
+  const dates = [];
+  for (let date = new Date(start); date <= end && dates.length < limit; date.setUTCDate(date.getUTCDate() + 1)) dates.push(date.toISOString().slice(0, 10));
+  return dates.at(-1) === to ? dates : [];
+}
+
+function officeDay(date = localDate()) {
+  const special = (workflow.holidays || []).find((item) => item.date === date);
+  if (special?.day_type === "holiday") return { closed: true, name: special.name || "Office Holiday", type: "holiday" };
+  if (special?.day_type === "working_day") return {
+    closed: false,
+    name: special.name || "Special Office Hours",
+    type: "special",
+    start: special.start_time || state.officeStart,
+    end: special.end_time || state.officeEnd,
+    cutoff: special.check_in_cutoff || CHECK_IN_CUTOFF,
+  };
+  const weekday = String(new Date(`${date}T00:00:00Z`).getUTCDay());
+  if ((workflow.weeklyOffDays || state.weeklyOffDays || ["5"]).includes(weekday)) return { closed: true, name: weekday === "5" ? "Friday Weekly Holiday" : "Weekly Holiday", type: "weekly" };
+  return { closed: false, name: "Regular Office Day", type: "regular", start: state.officeStart, end: state.officeEnd, cutoff: CHECK_IN_CUTOFF };
+}
+
+function scheduledStart(date) { return officeDay(date).start || state.officeStart; }
+function scheduledEnd(date) { return officeDay(date).end || state.officeEnd; }
+function scheduledCutoff(date) { return officeDay(date).cutoff || CHECK_IN_CUTOFF; }
+
+function isLateCheckIn(entry) {
+  return Boolean(entry?.morningIn && minutesAt(entry.morningIn) > minutesAt(scheduledStart(entry.date)));
+}
+
+function isLateLunchReturn(entry) {
+  return Boolean(entry?.afternoonIn && minutesAt(entry.afternoonIn) > minutesAt(LUNCH_RETURN_DEADLINE));
+}
+
+function checkInWindowClosed(entry) {
+  const schedule = officeDay(entry?.date || localDate());
+  return Boolean(entry?.date === localDate() && !entry.morningIn && (schedule.closed || minutesAt(currentTimeValue()) > minutesAt(schedule.cutoff)));
+}
+
+function punctualityStatus(entry) {
+  if (officeDay(entry?.date || localDate()).closed && !entry?.morningIn) return "Holiday";
+  const labels = [];
+  if (isLateCheckIn(entry)) labels.push("Late Check In");
+  if (isLateLunchReturn(entry)) labels.push("Late Return");
+  if (!entry?.morningIn && !entry?.afternoonIn) return "Pending";
+  return labels.join(" · ") || "On Time";
+}
+
+function formatHours(hours) { return `${hours.toFixed(2)}h`; }
+function statusClass(status = "Pending") { return `status-${status.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`; }
+function statusBadge(status) { return `<span class="status-badge ${statusClass(status)}">${status || "Pending"}</span>`; }
+function memberById(id) { return state.members.find((member) => member.id === id); }
+
+function avatar(member) {
+  return `<div class="avatar" style="background:${member.color}18;color:${member.color}">${avatarInitials(member.name)}</div>`;
+}
+
+function showToast(message) {
+  const toast = el("toast");
+  toast.textContent = message;
+  toast.classList.add("show");
+  clearTimeout(showToast.timer);
+  showToast.timer = setTimeout(() => toast.classList.remove("show"), 2200);
+}
+
+function todaysEntries(date = localDate()) { return state.members.map((member) => ({ member, entry: getEntry(date, member.id) })); }
+
+const punchSteps = [
+  { key: "morningIn", label: "Check In", action: "Start your shift" },
+  { key: "lunchOut", label: "Lunch Break", action: "Start lunch break" },
+  { key: "afternoonIn", label: "End Lunch Break", action: "Resume your shift" },
+  { key: "finalOut", label: "Check Out", action: "Finish your shift" },
+];
+
+function formatPunchTime(value) {
+  if (!value) return "Not marked";
+  const [hour, minute] = value.split(":").map(Number);
+  return `${pad(hour % 12 || 12)}:${pad(minute)} ${hour >= 12 ? "PM" : "AM"}`;
+}
+
+function currentTimeValue() {
+  const parts = dhakaParts();
+  return `${parts.hour}:${parts.minute}`;
+}
+
+function rememberUndo(entry, label) {
+  const before = clone(entry);
+  delete before.lastUndo;
+  entry.lastUndo = { label, at: new Date().toISOString(), before };
+}
+
+function undoLastAction() {
+  if (!selectedSelfMemberId) return;
+  const date = localDate();
+  const current = clone(getEntry(date, selectedSelfMemberId));
+  if (!current.lastUndo?.before) return;
+  const label = current.lastUndo.label || "Last action";
+  const restored = clone(current.lastUndo.before);
+  restored.date = date;
+  restored.memberId = selectedSelfMemberId;
+  restored.updatedAt = new Date().toISOString();
+  delete restored.lastUndo;
+  state.entries[entryKey(date, selectedSelfMemberId)] = restored;
+  saveState(); renderAll(); showToast(`${label} undone`);
+}
+
+function liveEntryHours(entry) {
+  return entryHours(entry, true);
+}
+
+function formatDuration(hours) {
+  const totalSeconds = Math.max(0, Math.round(hours * 3600));
+  const hh = Math.floor(totalSeconds / 3600);
+  const mm = Math.floor((totalSeconds % 3600) / 60);
+  const ss = totalSeconds % 60;
+  return `${pad(hh)}:${pad(mm)}:${pad(ss)}`;
+}
+
+function renderSelfCheckin() {
+  const date = localDate();
+  const member = memberById(selectedSelfMemberId);
+  const today = new Date();
+  el("checkinDay").textContent = formatDhakaDate(today, { weekday: "long" });
+  el("checkinDate").textContent = formatDhakaDate(today, { day: "2-digit", month: "short", year: "numeric" });
+  el("selfMemberSelect").innerHTML = `<option value="">Select your profile</option>${state.members.map((item) => `<option value="${item.id}">${item.id} · ${item.name}</option>`).join("")}`;
+  el("selfMemberSelect").value = member?.id || "";
+  el("selfMemberSelectWrap").hidden = !isAdmin();
+  el("memberPicker").innerHTML = state.members.map((item) => `<button class="member-pick ${item.id === member?.id ? "active" : ""}" data-self-member="${item.id}">${avatar(item)}<span>${item.name}</span></button>`).join("");
+  const presentCount = todaysEntries(date).filter(({ entry: item }) => item.attendance === "Present").length;
+  el("todayBoardCount").textContent = `${presentCount}/${state.members.length}`;
+  el("todayBoardList").innerHTML = todaysEntries(date).map(({ member: item, entry: itemEntry }) => `<div class="board-row"><div class="board-member">${avatar(item)}<div><strong>${item.name}</strong><small>${itemEntry.morningIn ? `In ${formatPunchTime(itemEntry.morningIn)}` : itemEntry.attendance || "Not marked"}</small></div></div>${statusBadge(itemEntry.morningIn ? "Present" : itemEntry.attendance || "Pending")}</div>`).join("");
+  if (!member) {
+    el("personalReport").hidden = true;
+    el("selectedMemberCard").innerHTML = `<div class="selected-member-profile"><div class="avatar">?</div><div><strong>No profile selected</strong><small>Choose your name above to continue</small></div></div><div class="selected-hours"><span>Today's hours</span><strong>00:00:00</strong></div>`;
+    el("nextActionCard").innerHTML = `<div class="next-action-clock">READY TO START<strong>Who are you?</strong></div><p>Select your profile before marking attendance.</p><button class="main-punch-button" disabled><i data-lucide="user-round-search"></i> Select Your Name</button>`;
+    el("punchGrid").innerHTML = ["Check In", "Lunch Break", "End Lunch", "Check Out"].map((label, index) => `<div class="timeline-step"><span class="step-dot">${index + 1}</span><strong>${label}</strong><time>Pending</time></div>`).join("");
+    el("selfWorkReport").value = "";
+    el("selfWorkReport").disabled = true;
+    el("saveSelfReport").disabled = true;
+    refreshIcons();
+    return;
+  }
+  const entry = getEntry(date, member.id);
+  const schedule = officeDay(date);
+  const officeClosed = schedule.closed && !entry.morningIn;
+  el("personalReport").hidden = false;
+  el("selfWorkReport").disabled = false;
+  el("saveSelfReport").disabled = false;
+  const punctuality = punctualityStatus(entry);
+  el("selectedMemberCard").innerHTML = `<div class="selected-member-profile">${avatar(member)}<div><strong>${member.name}</strong><small>${member.id} · ${entry.attendance || "Not marked"}${punctuality.startsWith("Late") ? ` · ${punctuality}` : ""}</small></div></div><div class="selected-hours"><span>Today's hours</span><strong id="todayHoursLive">${formatDuration(liveEntryHours(entry))}</strong></div>`;
+  const lunch = lunchSession(entry);
+  const lunchActive = Boolean(lunch?.start && !lunch.end);
+  const personalBreaks = personalSessions(entry);
+  const activePersonal = personalBreaks.findLast((item) => !item.end);
+  const blocked = ["Absent", "Leave"].includes(entry.attendance);
+  const checkInClosed = checkInWindowClosed(entry);
+  const liveTime = formatDhakaClock();
+  let action = { label: "Check In", detail: "Start your shift", attr: 'data-punch="morningIn"', icon: "log-in" };
+  if (entry.morningIn && !entry.finalOut && activePersonal) action = { label: "Return", detail: "Return from personal work", attr: "data-personal-end", icon: "corner-up-left" };
+  else if (entry.morningIn && !entry.finalOut && !lunch?.start) action = { label: "Lunch Break", detail: "Start your lunch break", attr: 'data-punch="lunchOut"', icon: "pause" };
+  else if (entry.morningIn && !entry.finalOut && lunchActive) action = { label: "End Lunch Break", detail: "Resume your shift", attr: 'data-punch="afternoonIn"', icon: "play" };
+  else if (entry.morningIn && !entry.finalOut) action = { label: "Check Out", detail: "Finish your shift", attr: 'data-punch="finalOut"', icon: "log-out" };
+  else if (entry.finalOut) action = { label: "Complete", detail: "Workday completed", attr: "disabled", icon: "circle-check" };
+  if (blocked) action = { label: entry.attendance, detail: "No time tracking today", attr: "disabled", icon: "ban" };
+  else if (officeClosed) action = { label: "Office Closed", detail: schedule.name, attr: "disabled", icon: "calendar-off" };
+  else if (checkInClosed) action = { label: "Check-In Closed", detail: "Ask admin for a manual entry", attr: "disabled", icon: "lock-keyhole" };
+  const canStartPersonal = entry.morningIn && !entry.finalOut && !lunchActive && !activePersonal && !blocked;
+  const personalControls = canStartPersonal ? `<div class="break-action-row personal-action-row"><label><span>PERSONAL OUT REASON</span><input id="personalReason" type="text" maxlength="60" placeholder="e.g. Bank, doctor, personal work" required /></label><button class="break-button" data-personal-start><i data-lucide="briefcase-business"></i> Personal Out</button></div>` : activePersonal ? `<span class="away-chip">Personal out since ${formatPunchTime(activePersonal.start)} · ${activePersonal.reason || "Personal work"}</span>` : "";
+  const undoControl = entry.lastUndo?.before ? `<button class="undo-action-button" data-undo-last><i data-lucide="rotate-ccw"></i> Undo ${escapeHtml(entry.lastUndo.label || "Last Action")}</button>` : "";
+  const pendingLateRequest = workflow.requests.some((item) => item.kind === "late_checkin" && item.date_from === date && item.status === "Pending" && item.employee_id === member.id);
+  const lateRequest = checkInClosed && !officeClosed ? (pendingLateRequest ? `<div class="late-request-pending"><i data-lucide="clock-3"></i><span>Late Check-In request pending Admin approval.</span></div>` : `<div class="late-request-box"><label><span>LATE CHECK-IN REASON</span><input id="lateCheckInReason" type="text" maxlength="500" placeholder="Why are you late?" /></label><button class="secondary-button" data-late-request><i data-lucide="send"></i> Request Late Check-In</button></div>`) : "";
+  const scheduleMessage = officeClosed ? `${escapeHtml(schedule.name)} — time tracking is closed today.` : schedule.type === "special" ? `${escapeHtml(schedule.name)}: ${formatPunchTime(schedule.start)}–${formatPunchTime(schedule.end)}. Check In closes at ${formatPunchTime(schedule.cutoff)}.` : `Office starts at ${formatPunchTime(schedule.start)}. Check In after that is Late; employee Check In closes at ${formatPunchTime(schedule.cutoff)}.`;
+  el("nextActionCard").innerHTML = `<div class="time-clock-face"><div class="clock-readout"><span>CURRENT TIME</span><strong id="selfLiveClock">${liveTime}</strong></div><button class="timer-action" ${action.attr}><span class="timer-icon"><i data-lucide="${action.icon}"></i></span><strong>${action.label}</strong><small>${action.detail}</small></button><div class="tracked-readout"><span>TRACKED TODAY</span><strong id="trackedLive">${formatDuration(liveEntryHours(entry))}</strong></div></div><p class="clock-helper ${officeClosed ? "office-closed-message" : ""}">${checkInClosed && !officeClosed ? `Employee Check In closes at ${formatPunchTime(schedule.cutoff)}. Send a request to the administrator below.` : activePersonal ? "You are marked as personal out. Press Return when you come back." : lunchActive ? `Lunch time is running. Return after ${formatPunchTime(LUNCH_RETURN_DEADLINE)} will be marked Late Return.` : entry.finalOut ? "All time entries are saved for today." : scheduleMessage}</p><div class="clock-secondary-actions">${undoControl}</div>${lateRequest}${personalControls}`;
+  const timeline = [
+    { label: "Check In", done: Boolean(entry.morningIn), active: !entry.morningIn, value: entry.morningIn ? formatPunchTime(entry.morningIn) : "Pending" },
+    { label: "Lunch Break", done: Boolean(lunch?.start), active: Boolean(entry.morningIn && !lunch?.start && !activePersonal), value: lunch?.start ? formatPunchTime(lunch.start) : "Pending" },
+    { label: "End Lunch", done: Boolean(lunch?.end), active: lunchActive, value: lunch?.end ? formatPunchTime(lunch.end) : "Pending" },
+    { label: "Check Out", done: Boolean(entry.finalOut), active: Boolean(entry.morningIn && !entry.finalOut && !lunchActive && !activePersonal), value: entry.finalOut ? formatPunchTime(entry.finalOut) : "Pending" },
+  ];
+  el("punchGrid").innerHTML = timeline.map((step, index) => `<div class="timeline-step ${step.done ? "done" : ""} ${step.active ? "active" : ""}"><span class="step-dot">${step.done ? "✓" : index + 1}</span><strong>${step.label}</strong><time>${step.value}</time></div>`).join("");
+  el("selfWorkReport").value = entry.work || "";
+  el("selfReportState").textContent = reportSubmitted(entry) ? `Submitted${entry.reportSubmittedAt ? ` · ${formatDhakaTime(new Date(entry.reportSubmittedAt))}` : ""}` : "Not submitted";
+  el("reportReminder").hidden = !entry.morningIn || reportSubmitted(entry);
+  refreshIcons();
+}
+
+function markPunch(key) {
+  if (!selectedSelfMemberId) return;
+  const date = localDate();
+  const entry = clone(getEntry(date, selectedSelfMemberId));
+  const lunch = lunchSession(entry);
+  const activePersonal = personalSessions(entry).some((item) => !item.end);
+  const schedule = officeDay(date);
+  if (key === "morningIn" && schedule.closed) {
+    showToast(`${schedule.name}. Time tracking is closed today.`);
+    renderSelfCheckin();
+    return;
+  }
+  if (key === "morningIn" && minutesAt(currentTimeValue()) > minutesAt(schedule.cutoff)) {
+    showToast(`Check In closed at ${formatPunchTime(schedule.cutoff)}. Please contact the administrator.`);
+    renderSelfCheckin();
+    return;
+  }
+  if (key === "lunchOut" && (!entry.morningIn || entry.finalOut || lunch?.start || activePersonal)) return;
+  if (key === "afternoonIn" && (!lunch?.start || lunch.end || activePersonal)) return;
+  if (key === "finalOut" && (!entry.morningIn || (lunch?.start && !lunch.end) || activePersonal)) return;
+  if (key === "finalOut" && !reportSubmitted(entry)) {
+    const continueCheckout = window.confirm("Your Daily Report is still pending. Press OK to Check Out Anyway, or Cancel to write the report first.");
+    if (!continueCheckout) { el("selfWorkReport").focus(); el("selfWorkReport").scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+  }
+  rememberUndo(entry, punchSteps.find((step) => step.key === key)?.label || "Time Action");
+  entry[key] = currentTimeValue();
+  entry.attendance = "Present";
+  entry.updatedAt = new Date().toISOString();
+  state.entries[entryKey(date, selectedSelfMemberId)] = entry;
+  const lateMessage = key === "morningIn" && isLateCheckIn(entry) ? " · Late Check In" : key === "afternoonIn" && isLateLunchReturn(entry) ? " · Late Return" : "";
+  saveState(); renderAll(); showToast(`${punchSteps.find((step) => step.key === key)?.label || "Time"} marked at ${formatPunchTime(entry[key])}${lateMessage}`);
+}
+
+function startPersonalOut() {
+  if (!selectedSelfMemberId) return;
+  const date = localDate();
+  const entry = clone(getEntry(date, selectedSelfMemberId));
+  const lunch = lunchSession(entry);
+  if (!entry.morningIn || entry.finalOut || (lunch?.start && !lunch.end) || personalSessions(entry).some((item) => !item.end)) return;
+  const reason = el("personalReason")?.value.trim();
+  if (!reason) { showToast("Please add a reason for Personal Out"); el("personalReason")?.focus(); return; }
+  rememberUndo(entry, "Personal Out");
+  entry.personalBreaks = clone(entry.personalBreaks || []);
+  entry.personalBreaks.push({ start: currentTimeValue(), end: "", reason, type: "personal" });
+  entry.updatedAt = new Date().toISOString();
+  state.entries[entryKey(date, selectedSelfMemberId)] = entry;
+  saveState(); renderAll(); showToast("Personal out time started");
+}
+
+function endPersonalOut() {
+  if (!selectedSelfMemberId) return;
+  const date = localDate();
+  const entry = clone(getEntry(date, selectedSelfMemberId));
+  entry.personalBreaks = clone(entry.personalBreaks || []);
+  entry.breaks = clone(entry.breaks || []);
+  const active = entry.personalBreaks.findLast((item) => !item.end) || entry.breaks.findLast((item) => item.reason !== "Lunch Break" && !item.end);
+  if (!active) return;
+  rememberUndo(entry, "Return from Personal Out");
+  active.end = currentTimeValue();
+  entry.updatedAt = new Date().toISOString();
+  state.entries[entryKey(date, selectedSelfMemberId)] = entry;
+  saveState(); renderAll(); showToast(`Returned after ${formatDuration(timeDifference(active.start, active.end))}`);
+}
+
+function renderStats() {
+  const list = todaysEntries();
+  const working = list.filter(({ entry }) => liveStatus(entry) === "Working").length;
+  const away = list.filter(({ entry }) => ["Lunch Break", "Personal Out"].includes(liveStatus(entry))).length;
+  const leave = list.filter(({ entry }) => liveStatus(entry) === "On Leave").length;
+  const pendingReports = list.filter(({ entry }) => entry.morningIn && !reportSubmitted(entry)).length;
+  const cards = [
+    ["Working now", working, `Out of ${state.members.length} employees`, "activity", "visual-green"],
+    ["On break / outside", away, "Lunch or personal out", "pause", "visual-blue"],
+    ["On leave", leave, "Approved leave", "calendar-minus-2", "visual-amber"],
+    ["Report pending", pendingReports, "Checked-in employees", "file-warning", "visual-red"],
+  ];
+  el("statsGrid").innerHTML = cards.map(([label, value, note, symbol, visual]) => `<article class="stat-card"><div><p>${label}</p><strong>${value}</strong><small>${note}</small></div><div class="stat-visual ${visual}"><i data-lucide="${symbol}"></i></div></article>`).join("");
+}
+
+function renderOverviewMembers() {
+  const rows = todaysEntries();
+  el("attendanceSubtext").textContent = `${rows.length} team members`;
+  el("overviewMemberList").innerHTML = rows.map(({ member, entry }) => {
+    const hours = reportableHours(entry);
+    const status = liveStatus(entry);
+    const activePersonal = personalSessions(entry).findLast((item) => !item.end);
+    const punctuality = punctualityStatus(entry);
+    const reportDetail = activePersonal ? `Personal Out: ${activePersonal.reason || "No reason"}` : reportSubmitted(entry) ? entry.work || entry.completedWork || "Report submitted" : "Report pending";
+    const detail = punctuality.startsWith("Late") ? `${punctuality} · ${reportDetail}` : reportDetail;
+    return `<div class="member-row">
+      <div class="member-name">${avatar(member)}<div><strong>${member.name}</strong><small>${member.id} · ${entry.morningIn ? `In ${formatPunchTime(entry.morningIn)}` : "No check-in"}</small></div></div>
+      <div class="time-cell">${statusBadge(status)}</div>
+      <div class="time-cell"><span class="cell-label">Out</span>${entry.finalOut ? formatPunchTime(entry.finalOut) : "—"}</div>
+      <div class="hours-cell" data-live-hours-member="${member.id}" title="Effective work time">${formatDuration(hours)}</div>
+      <div class="work-snippet">${escapeHtml(detail)}</div>
+      <button class="icon-button row-action" data-edit="${member.id}" title="Edit entry" aria-label="Edit ${member.name}"><i data-lucide="pencil"></i></button>
+    </div>`;
+  }).join("");
+}
+
+function renderCoverage() {
+  const list = todaysEntries();
+  const counts = { Present: 0, Absent: 0, Leave: 0 };
+  list.forEach(({ entry }) => counts[entry.attendance] = (counts[entry.attendance] || 0) + 1);
+  const percent = Math.round((counts.Present / Math.max(list.length, 1)) * 100);
+  el("coveragePercent").textContent = `${percent}%`;
+  el("coverageDonut").style.setProperty("--coverage-angle", `${percent * 3.6}deg`);
+  const legends = [["Present", "#177447"], ["Absent", "#b33b32"], ["Leave", "#a46100"]];
+  el("coverageLegend").innerHTML = legends.map(([name, color]) => `<div class="legend-row"><span class="legend-label"><i class="legend-dot" style="background:${color}"></i>${name}</span><strong>${counts[name]}</strong></div>`).join("");
+}
+
+function renderActivities() {
+  const activities = Object.values(state.entries)
+    .filter((entry) => entry.date === localDate())
+    .filter((entry) => Boolean(memberById(entry.memberId)))
+    .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
+    .slice(0, 5);
+  el("activityList").innerHTML = activities.length ? activities.map((entry) => {
+    const member = memberById(entry.memberId);
+    const activePersonal = personalSessions(entry).findLast((item) => !item.end);
+    const latestPersonal = personalSessions(entry).at(-1);
+    const time = activePersonal?.start || (entry.lastUndo?.label === "Return from Personal Out" ? latestPersonal?.end : "") || entry.finalOut || entry.afternoonIn || entry.lunchOut || entry.morningIn || "--:--";
+    let message = entry.work || (punctualityStatus(entry) !== "On Time" ? punctualityStatus(entry) : `Updated as ${entry.attendance}`);
+    if (activePersonal) message = `Personal Out — ${activePersonal.reason || "No reason added"}`;
+    else if (entry.lastUndo?.label === "Return from Personal Out" && latestPersonal) message = `Returned from Personal Out — ${latestPersonal.reason || "No reason added"}`;
+    return `<div class="activity-item"><i class="activity-pin"></i><p><strong>${member?.name || entry.memberId}</strong> · ${escapeHtml(message)}</p><time>${time}</time></div>`;
+  }).join("") : `<div class="activity-item"><i class="activity-pin"></i><p>No updates yet today</p><time>--</time></div>`;
+}
+
+function renderAttendance() {
+  const date = el("attendanceDate").value || localDate();
+  const query = el("memberSearch").value.trim().toLowerCase();
+  const filter = el("statusFilter").value;
+  const rows = todaysEntries(date).filter(({ member, entry }) => {
+    if (!isAdmin() && member.id !== session?.memberId) return false;
+    const matchesQuery = `${member.name} ${member.id}`.toLowerCase().includes(query);
+    const matchesFilter = filter === "all" || entry.attendance === filter || liveStatus(entry) === filter;
+    return matchesQuery && matchesFilter;
+  });
+  el("attendanceTableBody").innerHTML = rows.map(({ member, entry }) => `<tr>
+    <td><div class="table-member">${avatar(member)}<div><strong>${member.name}</strong><small>${member.id}</small></div></div></td>
+    <td>${entry.morningIn ? formatPunchTime(entry.morningIn) : '<span class="empty-dash">--:--</span>'}</td><td>${entry.finalOut ? formatPunchTime(entry.finalOut) : '<span class="empty-dash">--:--</span>'}</td>
+    <td>${formatHours(officeHours(entry, date === localDate()))}</td><td>${formatHours(lunchHours(entry, date === localDate()))}</td><td>${formatHours(personalHours(entry, date === localDate()))}</td><td><strong>${formatHours(reportableHours(entry))}</strong></td>
+    <td>${statusBadge(punctualityStatus(entry))}</td><td>${statusBadge(liveStatus(entry))}</td><td>${reportSubmitted(entry) ? statusBadge("Submitted") : statusBadge("Pending")}</td>
+    <td>${isAdmin() ? `<button class="icon-button row-action" data-edit="${member.id}" data-date="${date}" title="Edit" aria-label="Edit ${member.name}"><i data-lucide="pencil"></i></button>` : ""}</td>
+  </tr>`).join("") || `<tr><td colspan="11">No employees found.</td></tr>`;
+}
+
+function entriesForMonth(month) { return Object.values(state.entries).filter((entry) => entry.date.startsWith(month)); }
+function reportRows(period) {
+  const entries = Object.values(state.entries).filter((entry) => entry.date.startsWith(period));
+  return visibleMembers().map((member) => {
+    const own = entries.filter((entry) => entry.memberId === member.id);
+    const attendanceEntries = own.filter((entry) => !officeDay(entry.date).closed);
+    const total = own.reduce((sum, entry) => sum + reportableHours(entry), 0);
+    const lunch = own.reduce((sum, entry) => sum + lunchHours(entry), 0);
+    const personal = own.reduce((sum, entry) => sum + personalHours(entry), 0);
+    return {
+      member,
+      present: attendanceEntries.filter((entry) => entry.attendance === "Present").length,
+      absent: attendanceEntries.filter((entry) => entry.attendance === "Absent").length,
+      leave: attendanceEntries.filter((entry) => entry.attendance === "Leave").length,
+      total,
+      lunch,
+      personal,
+      away: lunch + personal,
+      regular: own.reduce((sum, entry) => sum + Math.min(reportableHours(entry), state.normalHours), 0),
+      overtime: own.reduce((sum, entry) => sum + Math.max(reportableHours(entry) - state.normalHours, 0), 0),
+      late: attendanceEntries.filter((entry) => entry.attendance === "Present" && minutesAt(entry.morningIn) > minutesAt(scheduledStart(entry.date))).length,
+      onTime: attendanceEntries.filter((entry) => entry.attendance === "Present" && entry.morningIn && minutesAt(entry.morningIn) <= minutesAt(scheduledStart(entry.date))).length,
+      afterCutoff: attendanceEntries.filter((entry) => entry.attendance === "Present" && minutesAt(entry.morningIn) > minutesAt(scheduledCutoff(entry.date))).length,
+      lateReturn: own.filter(isLateLunchReturn).length,
+      early: attendanceEntries.filter((entry) => entry.attendance === "Present" && entry.finalOut && minutesAt(entry.finalOut) < minutesAt(scheduledEnd(entry.date))).length,
+      completed: own.filter(reportSubmitted).length,
+      summary: own.map((entry) => entry.work).filter(Boolean).join(" | "),
+    };
+  });
+}
+
+function renderReports() {
+  const month = el("reportMonth").value || currentMonth();
+  const rows = reportRows(month);
+  const totals = rows.reduce((a, r) => ({ present: a.present + r.present, hours: a.hours + r.total, away: a.away + r.away, overtime: a.overtime + r.overtime }), { present: 0, hours: 0, away: 0, overtime: 0 });
+  const cards = [["Total present days", totals.present, "days"], ["Total work hours", totals.hours.toFixed(2), "hours"], ["Total away time", totals.away.toFixed(2), "hours"], ["Total overtime", totals.overtime.toFixed(2), "hours"]];
+  el("reportStats").innerHTML = cards.map(([label, value, unit]) => `<article class="stat-card"><div><p>${label}</p><strong>${value}</strong><small>${unit}</small></div></article>`).join("");
+  const [yearNumber, monthNumber] = month.split("-").map(Number);
+  const daysInMonth = new Date(yearNumber, monthNumber, 0).getDate();
+  el("monthStrip").innerHTML = Array.from({ length: daysInMonth }, (_, index) => {
+    const day = index + 1;
+    const date = `${month}-${pad(day)}`;
+    const dailyEntries = Object.values(state.entries).filter((entry) => entry.date === date && memberById(entry.memberId));
+    const hours = dailyEntries.reduce((sum, entry) => sum + reportableHours(entry), 0);
+    const present = dailyEntries.filter((entry) => entry.attendance === "Present").length;
+    return `<div class="month-cell"><span>Day ${day}</span><strong>${hours.toFixed(1)}h</strong><small>${present} present</small></div>`;
+  }).join("");
+  el("reportTableBody").innerHTML = rows.map((r) => `<tr><td><div class="table-member">${avatar(r.member)}<div><strong>${r.member.name}</strong><small>${r.member.id}</small></div></div></td><td>${r.present}</td><td>${r.leave}</td><td><strong>${r.total.toFixed(2)}</strong></td><td>${r.lunch.toFixed(2)}</td><td>${r.personal.toFixed(2)}</td><td>${r.late}</td><td>${r.lateReturn}</td><td>${r.early}</td><td>${r.overtime.toFixed(2)}</td><td>${r.completed}</td><td><div class="summary-cell" title="${escapeHtml(r.summary || "No work summary")}">${escapeHtml(r.summary || "No submitted work summary")}</div></td></tr>`).join("");
+}
+
+function renderLateOverview() {
+  const month = el("lateOverviewMonth").value || currentMonth();
+  const rows = [...reportRows(month)].sort((a, b) => b.late - a.late || b.afterCutoff - a.afterCutoff || a.member.name.localeCompare(b.member.name));
+  const totalLate = rows.reduce((sum, row) => sum + row.late, 0);
+  const totalCutoff = rows.reduce((sum, row) => sum + row.afterCutoff, 0);
+  const totalOnTime = rows.reduce((sum, row) => sum + row.onTime, 0);
+  const highest = rows[0];
+  const cards = [["Total late days", totalLate, "Across all employees"], ["After daily cutoff", totalCutoff, "Cutoff arrivals"], ["Total on-time days", totalOnTime, "Arrived by scheduled start"], ["Highest late count", highest?.late || 0, highest?.late ? highest.member.name : "No late employee"]];
+  el("lateOverviewStats").innerHTML = cards.map(([label, value, note]) => `<article class="stat-card"><div><p>${label}</p><strong>${value}</strong><small>${escapeHtml(note)}</small></div></article>`).join("");
+  el("monthlyPunctualityList").innerHTML = rows.map((row) => `<div class="punctuality-overview-row"><div class="punctuality-person">${avatar(row.member)}<div><strong>${escapeHtml(row.member.name)}</strong><small>${row.member.id} · ${row.present} attended days</small></div></div><div class="punctuality-metric on-time"><span>On time</span><strong>${row.onTime} days</strong></div><div class="punctuality-metric late"><span>After scheduled start</span><strong>${row.late} days</strong></div><div class="punctuality-metric cutoff"><span>After daily cutoff</span><strong>${row.afterCutoff} days</strong></div></div>`).join("");
+}
+
+function renderOverall() {
+  const rows = reportRows("");
+  const totals = rows.reduce((acc, row) => ({ present: acc.present + row.present, hours: acc.hours + row.total, away: acc.away + row.away, overtime: acc.overtime + row.overtime }), { present: 0, hours: 0, away: 0, overtime: 0 });
+  const cards = [["Total present days", totals.present, "all time"], ["Total work hours", totals.hours.toFixed(2), "all time"], ["Total away time", totals.away.toFixed(2), "all time"], ["Total overtime", totals.overtime.toFixed(2), "all time"]];
+  el("overallStats").innerHTML = cards.map(([label, value, unit]) => `<article class="stat-card"><div><p>${label}</p><strong>${value}</strong><small>${unit}</small></div></article>`).join("");
+  el("overallTableBody").innerHTML = rows.map((row) => `<tr><td><div class="table-member">${avatar(row.member)}<div><strong>${row.member.name}</strong><small>${row.member.id}</small></div></div></td><td>${row.present}</td><td>${row.absent}</td><td>${row.leave}</td><td>${row.late}</td><td>${row.lateReturn}</td><td>${row.regular.toFixed(2)}</td><td>${row.away.toFixed(2)}</td><td>${row.overtime.toFixed(2)}</td><td><strong>${row.total.toFixed(2)}</strong></td><td>${row.completed}</td></tr>`).join("");
+}
+
+function escapeHtml(value = "") {
+  return String(value).replace(/[&<>'"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" }[char]));
+}
+
+function renderWorkReports() {
+  const previousMember = el("workReportMember").value || "all";
+  el("workReportMember").innerHTML = `<option value="all">${isAdmin() ? "All employees" : "My reports"}</option>${visibleMembers().map((member) => `<option value="${member.id}">${escapeHtml(member.name)}</option>`).join("")}`;
+  el("workReportMember").value = state.members.some((member) => member.id === previousMember) ? previousMember : "all";
+  const date = el("workReportDate").value || localDate();
+  const memberFilter = el("workReportMember").value;
+  const statusFilter = el("workReportStatus").value;
+  const entries = visibleMembers()
+    .filter((member) => memberFilter === "all" || member.id === memberFilter)
+    .map((member) => ({ member, entry: getEntry(date, member.id) }))
+    .filter(({ entry }) => statusFilter === "all" || (reportSubmitted(entry) ? "Submitted" : "Pending") === statusFilter);
+  const totalHours = entries.reduce((sum, item) => sum + reportableHours(item.entry), 0);
+  const submitted = entries.filter(({ entry }) => reportSubmitted(entry)).length;
+  const totalAway = entries.reduce((sum, item) => sum + reportableBreakHours(item.entry), 0);
+  el("workReportSummary").innerHTML = `<strong>${submitted}/${entries.length}</strong> reports submitted · <strong>${totalHours.toFixed(2)}</strong> worked hours · <strong>${totalAway.toFixed(2)}</strong> away hours`;
+  el("workReportList").innerHTML = entries.length ? entries.map(({ member, entry }) => {
+    const awayDetails = entryBreaks(entry).map((item) => {
+      const label = item.type === "lunch" || item.reason === "Lunch Break" ? "Lunch Break" : `Personal Out (${item.reason || "Personal work"})`;
+      return `${label}: ${formatPunchTime(item.start)}–${item.end ? formatPunchTime(item.end) : "Active"}`;
+    }).join(" · ");
+    return `<article class="work-report-card"><div class="work-report-card-header"><div class="report-person">${avatar(member)}<div><strong>${escapeHtml(member.name)}</strong><small>${member.id}</small></div></div><div class="report-date-status"><time>${formatStoredDate(entry.date)}</time>${statusBadge(reportSubmitted(entry) ? "Submitted" : "Pending")}</div></div><div class="work-report-card-body"><div class="report-copy"><h3>Daily Work Report</h3><p>${escapeHtml(entry.work || "No work report was submitted.")}</p>${awayDetails ? `<p class="report-notes"><strong>Away:</strong> ${escapeHtml(awayDetails)}</p>` : ""}</div><div class="report-time-grid"><div class="report-time-stat"><span>Check in</span><strong>${formatPunchTime(entry.morningIn)}</strong></div><div class="report-time-stat"><span>Check out</span><strong>${formatPunchTime(entry.finalOut)}</strong></div><div class="report-time-stat"><span>Effective work</span><strong>${formatHours(reportableHours(entry))}</strong></div><div class="report-time-stat"><span>Lunch / Personal</span><strong>${formatHours(lunchHours(entry))} / ${formatHours(personalHours(entry))}</strong></div></div></div></article>`;
+  }).join("") : `<div class="no-report-state">No work reports match these filters.</div>`;
+}
+
+function renderLeave() {
+  const selectedEmployee = el("leaveEmployee").value;
+  el("leaveEmployee").innerHTML = state.members.map((member) => `<option value="${member.id}">${member.id} · ${escapeHtml(member.name)}</option>`).join("");
+  if (state.members.some((member) => member.id === selectedEmployee)) el("leaveEmployee").value = selectedEmployee;
+  const leaveRows = Object.values(state.entries)
+    .filter((entry) => entry.attendance === "Leave")
+    .map((entry) => ({ member: memberById(entry.memberId), entry }))
+    .filter(({ member }) => Boolean(member))
+    .sort((a, b) => `${b.entry.date}_${b.entry.updatedAt || ""}`.localeCompare(`${a.entry.date}_${a.entry.updatedAt || ""}`));
+  const todayCount = leaveRows.filter(({ entry }) => entry.date === localDate()).length;
+  const sickCount = leaveRows.filter(({ entry }) => entry.leaveType === "Sick Leave").length;
+  el("leaveSummary").innerHTML = `
+    <article><span>Today's leave</span><strong>${todayCount}</strong><small>${formatStoredDate(localDate())}</small></article>
+    <article><span>Total leave records</span><strong>${leaveRows.length}</strong><small>All saved dates</small></article>
+    <article><span>Sick leave records</span><strong>${sickCount}</strong><small>All saved dates</small></article>`;
+  el("leaveTableBody").innerHTML = leaveRows.length ? leaveRows.map(({ member, entry }) => `<tr>
+    <td><div class="table-member">${avatar(member)}<div><strong>${escapeHtml(member.name)}</strong><small>${member.id}</small></div></div></td>
+    <td>${formatStoredDate(entry.date)}</td><td>${statusBadge(entry.leaveType || "Leave")}</td><td>${escapeHtml(entry.leaveReason || "No reason added")}</td><td>${statusBadge("On Leave")}</td>
+    <td><button class="danger-text-button remove-leave-button" data-remove-leave="${member.id}" data-date="${entry.date}"><i data-lucide="trash-2"></i> Remove</button></td>
+  </tr>`).join("") : `<tr><td colspan="6"><div class="empty-table-state">No employees are on leave for this date.</div></td></tr>`;
+  const todayRows = todaysEntries(localDate()).filter(({ entry }) => entry.attendance === "Leave");
+  el("todayLeaveList").innerHTML = todayRows.length ? todayRows.map(({ member, entry }) => `<div class="today-leave-row">${avatar(member)}<div><strong>${escapeHtml(member.name)}</strong><small>${escapeHtml(entry.leaveType || "Leave")}${entry.leaveReason ? ` · ${escapeHtml(entry.leaveReason)}` : ""}</small></div></div>`).join("") : `<div class="no-leave-today"><strong>Full team available</strong><small>No leave recorded for today.</small></div>`;
+}
+
+function renderSchedule() {
+  const items = [...(workflow.holidays || [])].sort((a, b) => b.date.localeCompare(a.date));
+  el("officeScheduleList").innerHTML = items.length ? items.map((item) => {
+    const [, month, day] = item.date.split("-");
+    const special = item.day_type === "working_day";
+    const detail = special
+      ? `${formatPunchTime(item.start_time)}–${formatPunchTime(item.end_time)} · Check-In closes ${formatPunchTime(item.check_in_cutoff)}`
+      : "Office closed · Excluded from working days and absence";
+    return `<div class="calendar-row"><div class="calendar-date-box"><strong>${day}</strong><span>${formatStoredDate(item.date).split(" ")[1]}</span></div><div><strong>${escapeHtml(item.name)}</strong><small>${formatStoredDate(item.date)} · ${detail}</small></div>${statusBadge(special ? "Special Hours" : "Office Closed")}<button class="icon-button" data-delete-schedule="${item.id}" title="Delete schedule" aria-label="Delete ${escapeHtml(item.name)}"><i data-lucide="trash-2"></i></button></div>`;
+  }).join("") : `<div class="empty-workflow"><i data-lucide="calendar-check-2"></i><strong>No schedule changes saved</strong><span>Friday will still remain the automatic weekly holiday.</span></div>`;
+}
+
+function requestKindLabel(kind) {
+  return kind === "late_checkin" ? "Late Check-In" : kind === "leave" ? "Leave Request" : "Attendance Correction";
+}
+
+function renderRequests() {
+  el("requestsHeading").textContent = isAdmin() ? "Employee Requests" : "My Requests";
+  el("requestsIntro").textContent = isAdmin() ? "Approve or reject attendance, late check-in, and leave requests." : "Request a correction, late check-in, or leave. Your administrator will review it.";
+  el("requestListTitle").textContent = isAdmin() ? "All Employee Requests" : "Request History";
+  const requests = workflow.requests || [];
+  el("workflowRequestList").innerHTML = requests.length ? requests.map((item) => {
+    const member = memberById(item.employee_id);
+    const name = item.employee_name || member?.name || item.employee_id;
+    const dateText = item.date_from === item.date_to ? formatStoredDate(item.date_from) : `${formatStoredDate(item.date_from)} – ${formatStoredDate(item.date_to)}`;
+    const detail = item.kind === "leave" ? item.leave_type : item.kind === "correction" ? `${({ morningIn: "Check In", lunchOut: "Lunch Start", afternoonIn: "Lunch End", finalOut: "Check Out" })[item.request_type] || item.request_type} → ${formatPunchTime(item.requested_time)}` : `Requested at ${formatPunchTime(item.requested_time)}`;
+    const actions = isAdmin() && item.status === "Pending" ? `<div class="request-actions"><button class="secondary-button approve-request" data-review-request="${item.id}" data-review-status="Approved"><i data-lucide="check"></i> Approve</button><button class="secondary-button reject-request" data-review-request="${item.id}" data-review-status="Rejected"><i data-lucide="x"></i> Reject</button></div>` : "";
+    return `<article class="request-card"><div class="request-card-main"><div class="request-kind-icon"><i data-lucide="${item.kind === "leave" ? "calendar-days" : item.kind === "late_checkin" ? "clock-alert" : "clock-arrow-up"}"></i></div><div><div class="request-title-line"><strong>${escapeHtml(name)}</strong>${statusBadge(item.status)}</div><small>${requestKindLabel(item.kind)} · ${dateText}</small><p><b>${escapeHtml(detail)}</b> · ${escapeHtml(item.reason)}</p></div></div>${actions}</article>`;
+  }).join("") : `<div class="empty-workflow"><i data-lucide="inbox"></i><strong>No requests yet</strong><span>New requests will appear here.</span></div>`;
+}
+
+function renderTeam() {
+  el("normalHours").value = state.normalHours;
+  el("officeStart").value = state.officeStart;
+  el("officeEnd").value = state.officeEnd;
+  el("adminPasswordInput").value = "";
+  el("teamGrid").innerHTML = state.members.map((member) => `<article class="team-card">${avatar(member)}<div class="team-account-fields"><label><span>Employee name</span><input data-member-name="${member.id}" value="${escapeHtml(member.name)}" aria-label="${member.id} name"/></label><label><span>New login password</span><input type="password" minlength="8" data-member-password="${member.id}" value="" placeholder="Enter a new password" autocomplete="new-password" aria-label="${member.id} new password"/></label><div class="member-id">Account ID: ${member.id}</div></div><span class="active-indicator" title="Active"></span></article>`).join("");
+}
+
+function populateMemberSelect() { el("entryMember").innerHTML = state.members.map((m) => `<option value="${m.id}">${m.id} · ${m.name}</option>`).join(""); }
+
+function renderAll() { renderSelfCheckin(); renderStats(); renderOverviewMembers(); renderCoverage(); renderActivities(); renderAttendance(); renderReports(); renderLateOverview(); renderOverall(); renderWorkReports(); renderLeave(); renderSchedule(); renderTeam(); renderRequests(); renderRequestNotification(); populateMemberSelect(); refreshIcons(); }
+
+function switchView(view) {
+  if (isAdmin() && view === "checkin") view = "overview";
+  if (isAdmin() && view === "account") view = "overview";
+  if (!isAdmin() && ["overview", "attendance", "lateoverview", "overall", "leave", "schedule", "team"].includes(view)) view = "checkin";
+  document.querySelectorAll(".view").forEach((node) => node.classList.toggle("active", node.id === `${view}View`));
+  document.querySelectorAll(".nav-item").forEach((node) => node.classList.toggle("active", node.dataset.view === view));
+  el("pageTitle").textContent = pageTitles[view];
+  el("addEntryButton").hidden = !isAdmin() || view === "checkin";
+  closeDrawer();
+  if (view === "reports") renderReports();
+  if (view === "lateoverview") renderLateOverview();
+  if (view === "overall") renderOverall();
+  if (view === "workreports") renderWorkReports();
+  if (view === "leave") renderLeave();
+  if (view === "schedule") renderSchedule();
+  if (view === "attendance") renderAttendance();
+  if (view === "requests") renderRequests();
+  refreshIcons();
+  if (view === "team") renderTeam();
+  if (view === "checkin") renderSelfCheckin();
+}
+
+function openEntry(memberId = state.members[0].id, date = localDate()) {
+  const entry = clone(getEntry(date, memberId));
+  el("entryDate").value = entry.date;
+  el("entryMember").value = entry.memberId;
+  el("morningIn").value = entry.morningIn;
+  el("lunchOut").value = entry.lunchOut;
+  el("afternoonIn").value = entry.afternoonIn;
+  el("finalOut").value = entry.finalOut;
+  el("entryAttendance").value = entry.attendance === "Pending" ? "Present" : entry.attendance;
+  el("entryWorkStatus").value = entry.workStatus;
+  el("entryWork").value = entry.work;
+  el("entryNotes").value = entry.notes;
+  el("entryChangeReason").value = "";
+  el("entryDialog").dataset.originalKey = entryKey(entry.date, entry.memberId);
+  updateHoursPreview();
+  el("entryDialog").showModal();
+}
+
+function updateHoursPreview() {
+  const draft = { attendance: el("entryAttendance").value, morningIn: el("morningIn").value, lunchOut: el("lunchOut").value, afternoonIn: el("afternoonIn").value, finalOut: el("finalOut").value };
+  const hours = entryHours(draft);
+  const overtime = Math.max(hours - state.normalHours, 0);
+  el("hoursPreview").textContent = `${hours.toFixed(2)} hours${overtime ? ` · OT ${overtime.toFixed(2)}` : ""}`;
+}
+
+function closeDialog() { el("entryDialog").close(); }
+function closeDrawer() { el("sidebar").classList.remove("open"); el("drawerBackdrop").classList.remove("show"); }
+
+function populateLoginAccounts() {
+  el("loginAccount").innerHTML = `<option value="">Select an account</option><option value="admin">Office Admin</option>${state.members.map((member) => `<option value="${member.id}">${member.id} · ${escapeHtml(member.name)}</option>`).join("")}`;
+}
+
+function applySession() {
+  const loggedIn = Boolean(session);
+  el("loginScreen").hidden = loggedIn;
+  el("appShell").hidden = !loggedIn;
+  if (!loggedIn) return;
+  const member = memberById(session.memberId);
+  selectedSelfMemberId = member?.id || null;
+  el("sessionName").textContent = isAdmin() ? "Office Admin" : member?.name || "Employee";
+  el("sessionRole").textContent = isAdmin() ? "Administrator" : member?.id || "Employee";
+  el("sessionAvatar").textContent = isAdmin() ? "AD" : avatarInitials(member?.name || "Employee");
+  document.querySelectorAll(".admin-only").forEach((node) => node.hidden = !isAdmin());
+  document.querySelectorAll(".employee-only").forEach((node) => node.hidden = isAdmin());
+  el("workReportMember").closest("label").hidden = !isAdmin();
+  el("addEntryButton").hidden = !isAdmin();
+  renderAll();
+  switchView(isAdmin() ? "overview" : "checkin");
+}
+
+function bindEvents() {
+  document.querySelectorAll(".nav-item[data-view]").forEach((button) => button.addEventListener("click", () => switchView(button.dataset.view)));
+  document.querySelectorAll("[data-go]").forEach((button) => button.addEventListener("click", () => switchView(button.dataset.go)));
+  el("addEntryButton").addEventListener("click", () => openEntry());
+  el("closeDialogButton").addEventListener("click", closeDialog);
+  el("cancelDialogButton").addEventListener("click", closeDialog);
+  el("menuButton").addEventListener("click", () => { el("sidebar").classList.add("open"); el("drawerBackdrop").classList.add("show"); });
+  el("drawerBackdrop").addEventListener("click", closeDrawer);
+  el("logoutButton").addEventListener("click", async () => {
+    if (API_MODE) await apiFetch("/api/logout", { method: "POST", body: "{}" }).catch(() => {});
+    else sessionStorage.removeItem(SESSION_KEY);
+    session = null; selectedSelfMemberId = null; workflow = { requests: [], holidays: [], weeklyOffDays: ["5"] }; knownPendingRequestIds = new Set(); requestNotificationsReady = false; applySession(); el("loginForm").reset();
+  });
+  el("loginForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const account = el("loginAccount").value;
+    const pin = el("loginPin").value;
+    try {
+      if (API_MODE) {
+        const result = await apiFetch("/api/login", { method: "POST", body: JSON.stringify({ account, password: pin }) });
+        session = result.session; state = result.state;
+      } else {
+        const member = memberById(account);
+        if (account === "admin" && pin === (state.adminPassword || "admin123")) session = { role: "admin" };
+        else if (member && pin === (member.pin || "1234")) session = { role: "employee", memberId: member.id };
+        else throw new Error("The account or PIN is incorrect. Please try again.");
+        sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
+      }
+      await refreshWorkflowData();
+    } catch (error) { el("loginError").textContent = error.message; return; }
+    el("loginError").textContent = "";
+    applySession();
+  });
+  ["attendanceDate", "memberSearch", "statusFilter"].forEach((id) => el(id).addEventListener("input", renderAttendance));
+  el("reportMonth").addEventListener("change", renderReports);
+  el("lateOverviewMonth").addEventListener("change", renderLateOverview);
+  ["workReportDate", "workReportMember", "workReportStatus"].forEach((id) => el(id).addEventListener("change", renderWorkReports));
+  el("correctionRequestForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try {
+      await sendWorkflowRequest({ kind: "correction", dateFrom: el("correctionDate").value, dateTo: el("correctionDate").value, requestType: el("correctionType").value, requestedTime: el("correctionTime").value, reason: el("correctionReason").value.trim() });
+      el("correctionRequestForm").reset(); el("correctionDate").value = localDate(); showToast("Correction request sent");
+    } catch (error) { showToast(error.message); }
+  });
+  el("leaveRequestForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try {
+      await sendWorkflowRequest({ kind: "leave", dateFrom: el("leaveRequestFrom").value, dateTo: el("leaveRequestTo").value, leaveType: el("leaveRequestType").value, reason: el("leaveRequestReason").value.trim() });
+      el("leaveRequestForm").reset(); el("leaveRequestFrom").value = localDate(); el("leaveRequestTo").value = localDate(); showToast("Leave request sent");
+    } catch (error) { showToast(error.message); }
+  });
+  el("leaveForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const dates = dateRange(el("leaveFrom").value, el("leaveTo").value, 120);
+    if (!dates.length) { showToast("Leave dates are invalid or exceed 120 days"); return; }
+    const memberId = el("leaveEmployee").value;
+    dates.forEach((date) => {
+      const entry = clone(getEntry(date, memberId));
+      Object.assign(entry, {
+        attendance: "Leave", leaveType: el("leaveType").value, leaveReason: el("leaveReason").value.trim(),
+        morningIn: "", lunchOut: "", afternoonIn: "", finalOut: "", breaks: [], personalBreaks: [], updatedAt: new Date().toISOString(),
+      });
+      state.entries[entryKey(date, memberId)] = entry;
+    });
+    el("leaveReason").value = "";
+    saveState(); renderAll(); showToast(`${dates.length}-day leave saved`);
+  });
+  el("officeHolidayForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const payload = { kind: "holiday", dateFrom: el("officeHolidayFrom").value, dateTo: el("officeHolidayTo").value, name: el("officeHolidayName").value.trim() };
+    try {
+      if (API_MODE) await apiFetch("/api/admin/schedule", { method: "POST", body: JSON.stringify(payload) });
+      else {
+        const dates = dateRange(payload.dateFrom, payload.dateTo, 120);
+        dates.forEach((date) => { const existing = workflow.holidays.find((item) => item.date === date); if (existing) Object.assign(existing, { name: payload.name, day_type: "holiday", start_time: "", end_time: "", check_in_cutoff: "" }); else workflow.holidays.push({ id: Date.now() + dates.indexOf(date), date, name: payload.name, day_type: "holiday", start_time: "", end_time: "", check_in_cutoff: "" }); });
+        state.workflow = workflow; saveState();
+      }
+      el("officeHolidayName").value = ""; await reloadSecureData(); showToast("Office holiday saved");
+    } catch (error) { showToast(error.message); }
+  });
+  el("specialHoursForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const payload = { kind: "special", dateFrom: el("specialHoursDate").value, dateTo: el("specialHoursDate").value, name: el("specialHoursName").value.trim(), startTime: el("specialHoursStart").value, checkInCutoff: el("specialHoursCutoff").value, endTime: el("specialHoursEnd").value };
+    if (minutesAt(payload.checkInCutoff) < minutesAt(payload.startTime) || minutesAt(payload.endTime) <= minutesAt(payload.startTime)) { showToast("Special office times are not in a valid order"); return; }
+    try {
+      if (API_MODE) await apiFetch("/api/admin/schedule", { method: "POST", body: JSON.stringify(payload) });
+      else {
+        const item = { id: Date.now(), date: payload.dateFrom, name: payload.name, day_type: "working_day", start_time: payload.startTime, end_time: payload.endTime, check_in_cutoff: payload.checkInCutoff };
+        workflow.holidays = workflow.holidays.filter((saved) => saved.date !== item.date); workflow.holidays.push(item); state.workflow = workflow; saveState();
+      }
+      el("specialHoursName").value = ""; await reloadSecureData(); showToast("Special office hours saved");
+    } catch (error) { showToast(error.message); }
+  });
+  ["morningIn", "lunchOut", "afternoonIn", "finalOut", "entryAttendance"].forEach((id) => el(id).addEventListener("input", updateHoursPreview));
+  el("adminCheckInNow").addEventListener("click", () => {
+    if (el("entryDate").value !== localDate()) {
+      showToast("Check In Now is available for today's entry only");
+      return;
+    }
+    el("morningIn").value = currentTimeValue();
+    el("entryAttendance").value = "Present";
+    updateHoursPreview();
+    el("entryForm").requestSubmit();
+  });
+  el("selfMemberSelect").addEventListener("change", () => { selectedSelfMemberId = el("selfMemberSelect").value || null; renderSelfCheckin(); });
+  document.addEventListener("click", (event) => {
+    const edit = event.target.closest("[data-edit]");
+    if (edit) openEntry(edit.dataset.edit, edit.dataset.date || localDate());
+    const memberPick = event.target.closest("[data-self-member]");
+    if (memberPick) { selectedSelfMemberId = memberPick.dataset.selfMember; renderSelfCheckin(); }
+    const punch = event.target.closest("[data-punch]");
+    if (punch && !punch.disabled) markPunch(punch.dataset.punch);
+    if (event.target.closest("[data-personal-start]")) startPersonalOut();
+    if (event.target.closest("[data-personal-end]")) endPersonalOut();
+    if (event.target.closest("[data-undo-last]")) undoLastAction();
+    const lateRequest = event.target.closest("[data-late-request]");
+    if (lateRequest) {
+      const reason = el("lateCheckInReason")?.value.trim();
+      if (!reason) showToast("Please add a late check-in reason");
+      else sendWorkflowRequest({ kind: "late_checkin", dateFrom: localDate(), dateTo: localDate(), reason }).then(() => { showToast("Late check-in request sent"); renderSelfCheckin(); }).catch((error) => showToast(error.message));
+    }
+    const review = event.target.closest("[data-review-request]");
+    if (review) apiFetch(`/api/admin/requests/${review.dataset.reviewRequest}`, { method: "PATCH", body: JSON.stringify({ status: review.dataset.reviewStatus }) }).then(() => reloadSecureData()).then(() => showToast(`Request ${review.dataset.reviewStatus.toLowerCase()}`)).catch((error) => showToast(error.message));
+    const removeLeave = event.target.closest("[data-remove-leave]");
+    if (removeLeave) {
+      const key = entryKey(removeLeave.dataset.date, removeLeave.dataset.removeLeave);
+      const entry = clone(state.entries[key] || getEntry(removeLeave.dataset.date, removeLeave.dataset.removeLeave));
+      entry.attendance = "Pending"; entry.leaveType = ""; entry.leaveReason = ""; entry.updatedAt = new Date().toISOString();
+      state.entries[key] = entry; saveState(); renderAll(); showToast("Leave removed");
+    }
+    const deleteSchedule = event.target.closest("[data-delete-schedule]");
+    if (deleteSchedule) {
+      const remove = async () => {
+        if (API_MODE) await apiFetch(`/api/admin/schedule/${deleteSchedule.dataset.deleteSchedule}`, { method: "DELETE" });
+        else { workflow.holidays = workflow.holidays.filter((item) => String(item.id) !== deleteSchedule.dataset.deleteSchedule); state.workflow = workflow; saveState(); }
+        await reloadSecureData(); showToast("Schedule change removed");
+      };
+      remove().catch((error) => showToast(error.message));
+    }
+  });
+  el("saveSelfReport").addEventListener("click", () => {
+    if (!selectedSelfMemberId) return;
+    const date = localDate();
+    const entry = clone(getEntry(date, selectedSelfMemberId));
+    rememberUndo(entry, "Daily Report Submission");
+    entry.work = el("selfWorkReport").value.trim();
+    entry.workStatus = entry.work ? "Completed" : "No Work";
+    entry.reportSubmittedAt = new Date().toISOString();
+    entry.updatedAt = new Date().toISOString();
+    state.entries[entryKey(date, selectedSelfMemberId)] = entry;
+    saveState(); renderAll(); showToast("Work report saved");
+  });
+  el("entryForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (el("entryAttendance").value === "Present" && !el("morningIn").value) {
+      showToast("Enter Morning In or use Check In Now");
+      el("morningIn").focus();
+      return;
+    }
+    const originalKey = el("entryDialog").dataset.originalKey;
+    const existingEntry = state.entries[originalKey] || {};
+    const changeReason = el("entryChangeReason").value.trim();
+    if (Object.keys(existingEntry).length && !changeReason) { showToast("Enter a reason for changing this record"); el("entryChangeReason").focus(); return; }
+    const entry = { date: el("entryDate").value, memberId: el("entryMember").value, morningIn: el("morningIn").value, lunchOut: el("lunchOut").value, afternoonIn: el("afternoonIn").value, finalOut: el("finalOut").value, attendance: el("entryAttendance").value, work: el("entryWork").value.trim(), completedWork: existingEntry.completedWork || "", ongoingWork: existingEntry.ongoingWork || "", reportSubmittedAt: existingEntry.reportSubmittedAt || "", workStatus: el("entryWorkStatus").value, notes: el("entryNotes").value.trim(), leaveType: existingEntry.leaveType || "", leaveReason: existingEntry.leaveReason || "", breaks: existingEntry.breaks, personalBreaks: existingEntry.personalBreaks, changeReason, updatedAt: new Date().toISOString() };
+    const newKey = entryKey(entry.date, entry.memberId);
+    if (originalKey !== newKey) delete state.entries[originalKey];
+    state.entries[newKey] = entry;
+    saveState(); renderAll(); closeDialog(); showToast("Entry saved");
+  });
+  el("deleteEntryButton").addEventListener("click", () => {
+    const reason = window.prompt("Why are you deleting this entry?");
+    if (!reason?.trim()) { showToast("Deletion cancelled. A reason is required."); return; }
+    delete state.entries[el("entryDialog").dataset.originalKey];
+    state.deleteReason = reason.trim(); saveState(); delete state.deleteReason; renderAll(); closeDialog(); showToast("Entry deleted");
+  });
+  el("teamGrid").addEventListener("change", async (event) => {
+    const nameId = event.target.dataset.memberName;
+    const passwordId = event.target.dataset.memberPassword;
+    if (!nameId && !passwordId) return;
+    const member = memberById(nameId || passwordId);
+    const value = event.target.value.trim();
+    if (nameId) {
+      if (value) member.name = value; else event.target.value = member.name;
+      if (API_MODE) {
+        try { await apiFetch(`/api/admin/members/${member.id}`, { method: "PATCH", body: JSON.stringify({ name: member.name }) }); }
+        catch (error) { showToast(error.message); return; }
+      } else saveState();
+      populateLoginAccounts(); renderAll(); showToast("Employee name updated");
+    } else if (value.length >= (API_MODE ? 8 : 4)) {
+      if (API_MODE) {
+        try { await apiFetch(`/api/admin/members/${member.id}`, { method: "PATCH", body: JSON.stringify({ password: value }) }); }
+        catch (error) { showToast(error.message); return; }
+      } else { member.pin = value; saveState(); }
+      event.target.value = ""; showToast("Employee password updated");
+    } else {
+      event.target.value = ""; showToast(`Password must be at least ${API_MODE ? 8 : 4} characters`);
+    }
+  });
+  el("saveAdminPassword").addEventListener("click", async () => {
+    const password = el("adminPasswordInput").value.trim();
+    const minimum = API_MODE ? 8 : 6;
+    if (password.length < minimum) { showToast(`Admin password must be at least ${minimum} characters`); return; }
+    if (API_MODE) {
+      try { await apiFetch("/api/admin/password", { method: "PATCH", body: JSON.stringify({ password }) }); }
+      catch (error) { showToast(error.message); return; }
+    } else { state.adminPassword = password; saveState(); }
+    el("adminPasswordInput").value = ""; showToast("Admin password updated");
+  });
+  el("employeePasswordForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const currentPassword = el("currentEmployeePassword").value;
+    const newPassword = el("newEmployeePassword").value;
+    const confirmPassword = el("confirmEmployeePassword").value;
+    if (newPassword.length < 8) { showToast("New password must be at least 8 characters"); return; }
+    if (newPassword !== confirmPassword) { showToast("New passwords do not match"); return; }
+    if (newPassword === currentPassword) { showToast("Choose a different new password"); return; }
+    if (API_MODE) {
+      try { await apiFetch("/api/account/password", { method: "PATCH", body: JSON.stringify({ currentPassword, newPassword }) }); }
+      catch (error) { showToast(error.message); return; }
+    } else {
+      const member = memberById(session?.memberId);
+      if (!member || member.pin !== currentPassword) { showToast("Current password is incorrect"); return; }
+      member.pin = newPassword; saveState();
+    }
+    el("employeePasswordForm").reset();
+    showToast("Your password has been updated");
+  });
+  el("normalHours").addEventListener("change", () => {
+    const value = Math.min(24, Math.max(1, Number(el("normalHours").value) || 8));
+    state.normalHours = value; saveState(); renderAll(); showToast("Normal work hours updated");
+  });
+  ["officeStart", "officeEnd"].forEach((id) => el(id).addEventListener("change", () => {
+    state[id] = el(id).value; saveState(); renderAll(); showToast("Office schedule updated");
+  }));
+  el("exportButton").addEventListener("click", exportCsv);
+  el("exportLateOverview").addEventListener("click", exportLateOverviewCsv);
+  el("exportOverallButton").addEventListener("click", exportOverallCsv);
+}
+
+function exportCsv() {
+  const month = el("reportMonth").value || currentMonth();
+  const header = ["Employee ID", "Employee Name", "Working Days", "Leave Days", "Work Hours", "Lunch Hours", "Personal Out Hours", "Late Entry", "Late Lunch Return", "Early Leave", "Overtime", "Submitted Reports", "Monthly Work Summary"];
+  const rows = reportRows(month).map((r) => [r.member.id, r.member.name, r.present, r.leave, r.total.toFixed(2), r.lunch.toFixed(2), r.personal.toFixed(2), r.late, r.lateReturn, r.early, r.overtime.toFixed(2), r.completed, r.summary]);
+  const csv = [header, ...rows].map((row) => row.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(",")).join("\n");
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
+  link.download = `office-month-report-${month}.csv`;
+  link.click(); URL.revokeObjectURL(link.href); showToast("Monthly CSV report created");
+}
+
+function exportLateOverviewCsv() {
+  const month = el("lateOverviewMonth").value || currentMonth();
+  const header = ["Employee ID", "Employee Name", "Attended Days", "On-Time Days", "Late Days", "After Daily Cutoff Days"];
+  const rows = [...reportRows(month)].sort((a, b) => b.late - a.late || b.afterCutoff - a.afterCutoff).map((row) => [row.member.id, row.member.name, row.present, row.onTime, row.late, row.afterCutoff]);
+  const csv = [header, ...rows].map((row) => row.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(",")).join("\n");
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
+  link.download = `late-attendance-overview-${month}.csv`;
+  link.click(); URL.revokeObjectURL(link.href); showToast("Late attendance CSV created");
+}
+
+function exportOverallCsv() {
+  const header = ["Employee ID", "Employee Name", "Date", "Day Schedule", "Scheduled Start", "Check-In Cutoff", "Scheduled End", "Attendance", "Check In", "Check Out", "Arrival Status", "Minutes Late", "After Daily Cutoff", "Effective Work", "Lunch Break", "Personal Out", "Daily Report", "Work Summary", "Notes"];
+  const rows = Object.values(state.entries)
+    .filter((entry) => memberById(entry.memberId))
+    .sort((a, b) => b.date.localeCompare(a.date) || a.memberId.localeCompare(b.memberId))
+    .map((entry) => {
+      const member = memberById(entry.memberId);
+      const schedule = officeDay(entry.date);
+      const checkInMinutes = minutesAt(entry.morningIn);
+      const officeStartMinutes = minutesAt(scheduledStart(entry.date));
+      const minutesLate = checkInMinutes === null ? "" : Math.max(0, checkInMinutes - officeStartMinutes);
+      let arrivalStatus = "Time Not Recorded";
+      if (entry.attendance === "Leave") arrivalStatus = "Leave";
+      else if (entry.attendance === "Absent") arrivalStatus = "Absent";
+      else if (checkInMinutes !== null) arrivalStatus = checkInMinutes > officeStartMinutes ? "Late" : "On Time";
+      const afterCutoff = checkInMinutes === null ? "" : checkInMinutes > minutesAt(scheduledCutoff(entry.date)) ? "Yes" : "No";
+      const includeActive = entry.date === localDate();
+      return [
+        member.id,
+        member.name,
+        formatStoredDate(entry.date),
+        schedule.name,
+        schedule.closed ? "Closed" : formatPunchTime(schedule.start),
+        schedule.closed ? "Closed" : formatPunchTime(schedule.cutoff),
+        schedule.closed ? "Closed" : formatPunchTime(schedule.end),
+        entry.attendance || "Pending",
+        formatPunchTime(entry.morningIn),
+        formatPunchTime(entry.finalOut),
+        arrivalStatus,
+        minutesLate,
+        afterCutoff,
+        formatDuration(reportableHours(entry)),
+        formatDuration(lunchHours(entry, includeActive)),
+        formatDuration(personalHours(entry, includeActive)),
+        reportSubmitted(entry) ? "Submitted" : "Pending",
+        entry.work || entry.completedWork || entry.ongoingWork || "",
+        entry.notes || "",
+      ];
+    });
+  const csv = [header, ...rows].map((row) => row.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(",")).join("\n");
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
+  link.download = `mr-graphar-overall-attendance-${localDate()}.csv`;
+  link.click(); URL.revokeObjectURL(link.href); showToast("Detailed attendance report created");
+}
+
+let serverRefreshBusy = false;
+async function refreshServerData() {
+  if (!API_MODE || !session || serverRefreshBusy || document.hidden) return;
+  serverRefreshBusy = true;
+  try {
+    await saveQueue;
+    const result = await apiFetch("/api/session");
+    if (!result.session) return;
+    session = result.session;
+    state = result.state;
+    await refreshWorkflowData();
+    renderRequestNotification(true);
+    const activeView = document.querySelector(".view.active")?.id;
+    if (activeView === "overviewView" && isAdmin()) { renderStats(); renderOverviewMembers(); renderCoverage(); renderActivities(); renderLeave(); }
+    else if (activeView === "checkinView") renderSelfCheckin();
+    else if (activeView === "attendanceView") renderAttendance();
+    else if (activeView === "workreportsView") renderWorkReports();
+    else if (activeView === "leaveView") renderLeave();
+    else if (activeView === "scheduleView") renderSchedule();
+    else if (activeView === "reportsView") renderReports();
+    else if (activeView === "lateoverviewView") renderLateOverview();
+    else if (activeView === "overallView") renderOverall();
+    else if (activeView === "requestsView") renderRequests();
+    refreshIcons();
+  } catch (error) {
+    console.warn("Live dashboard refresh skipped", error.message);
+  } finally {
+    serverRefreshBusy = false;
+  }
+}
+
+function updateClock() {
+  const now = new Date();
+  const time = formatDhakaClock(now);
+  el("liveClock").textContent = time;
+  if (el("selfLiveClock")) el("selfLiveClock").textContent = time;
+  if (selectedSelfMemberId) {
+    const duration = formatDuration(liveEntryHours(getEntry(localDate(), selectedSelfMemberId)));
+    if (el("trackedLive")) el("trackedLive").textContent = duration;
+    if (el("todayHoursLive")) el("todayHoursLive").textContent = duration;
+  }
+  document.querySelectorAll("[data-live-hours-member]").forEach((node) => {
+    node.textContent = formatDuration(reportableHours(getEntry(localDate(), node.dataset.liveHoursMember)));
+  });
+  el("todayLabel").textContent = `${formatDhakaDate(now, { weekday: "long", day: "numeric", month: "long", year: "numeric" })} · Bangladesh Time`;
+}
+
+async function initializeApp() {
+  el("attendanceDate").value = localDate();
+  el("reportMonth").value = currentMonth();
+  el("lateOverviewMonth").value = currentMonth();
+  el("workReportDate").value = localDate();
+  el("leaveFrom").value = localDate();
+  el("leaveTo").value = localDate();
+  el("officeHolidayFrom").value = localDate();
+  el("officeHolidayTo").value = localDate();
+  el("specialHoursDate").value = localDate();
+  el("specialHoursStart").value = "14:00";
+  el("specialHoursCutoff").value = "14:20";
+  el("specialHoursEnd").value = "20:00";
+  el("correctionDate").value = localDate();
+  el("leaveRequestFrom").value = localDate();
+  el("leaveRequestTo").value = localDate();
+  if (API_MODE) {
+    try {
+      const bootstrap = await apiFetch("/api/bootstrap");
+      state = { ...defaultState(), ...bootstrap.state };
+      const restored = await apiFetch("/api/session");
+      if (restored.session) { session = restored.session; state = restored.state; await refreshWorkflowData(); }
+    } catch (error) {
+      el("loginError").textContent = "The secure service is temporarily unavailable. Please refresh the page.";
+    }
+  }
+  populateLoginAccounts();
+  bindEvents();
+  applySession();
+  refreshIcons();
+  el("appLoading").hidden = true;
+  document.body.classList.remove("booting");
+  updateClock();
+  setInterval(updateClock, 1000);
+  setInterval(refreshServerData, 10000);
+}
+
+initializeApp();

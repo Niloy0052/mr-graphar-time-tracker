@@ -1,0 +1,722 @@
+const COOKIE_NAME = "mr_graphar_session";
+const SESSION_SECONDS = 60 * 60 * 12;
+const PASSWORD_ITERATIONS = 100000;
+const CHECK_IN_CUTOFF = "10:20";
+const EMPLOYEES = ["Niloy", "Shipto", "Ornob", "Tanmoy", "Nondo", "Srabonti", "Sanjida", "Roudra"];
+const COLORS = ["#0080ff", "#32cd32", "#006fdc", "#22b82a", "#3499ff", "#189b21", "#0064c8", "#51d751"];
+const encoder = new TextEncoder();
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    try {
+      if (url.pathname.startsWith("/api/")) return await handleApi(request, env, url);
+      const response = await env.ASSETS.fetch(request);
+      return withSecurityHeaders(response);
+    } catch (error) {
+      console.error("Unhandled request error", error);
+      return json({ error: error instanceof HttpError ? error.message : "The secure service could not complete this request." }, error instanceof HttpError ? error.status : 500);
+    }
+  },
+  async scheduled(_event, env, ctx) {
+    ctx.waitUntil(cleanupStoredData(env));
+  },
+};
+
+async function handleApi(request, env, url) {
+  await ensureSeeded(env);
+  if (!["GET", "HEAD"].includes(request.method)) assertSameOrigin(request);
+
+  if (url.pathname === "/api/bootstrap" && request.method === "GET") {
+    return json({ state: await loadState(env, null, true) });
+  }
+  if (url.pathname === "/api/session" && request.method === "GET") {
+    const auth = await authenticate(request, env);
+    if (!auth) return json({ session: null });
+    return json({ session: sessionView(auth), state: await loadState(env, auth) });
+  }
+  if (url.pathname === "/api/login" && request.method === "POST") return login(request, env);
+  if (url.pathname === "/api/logout" && request.method === "POST") return logout(request, env);
+
+  const auth = await authenticate(request, env);
+  if (!auth) return json({ error: "Please log in again." }, 401, { "Set-Cookie": clearCookie() });
+
+  if (url.pathname === "/api/state" && request.method === "PUT") return saveState(request, env, auth);
+  if (url.pathname === "/api/workflow" && request.method === "GET") return json(await loadWorkflow(env, auth));
+  if (url.pathname === "/api/requests" && request.method === "POST") return createWorkflowRequest(request, env, auth);
+  if (url.pathname === "/api/admin/schedule" && request.method === "POST") return createScheduleItem(request, env, auth);
+  const scheduleMatch = url.pathname.match(/^\/api\/admin\/schedule\/(\d+)$/);
+  if (scheduleMatch && request.method === "DELETE") return deleteScheduleItem(env, auth, Number(scheduleMatch[1]));
+  if (url.pathname === "/api/account/password" && request.method === "PATCH") return changeOwnPassword(request, env, auth);
+  if (url.pathname === "/api/admin/password" && request.method === "PATCH") return changeAdminPassword(request, env, auth);
+  const reviewMatch = url.pathname.match(/^\/api\/admin\/requests\/(\d+)$/);
+  if (reviewMatch && request.method === "PATCH") return reviewWorkflowRequest(request, env, auth, Number(reviewMatch[1]));
+  const memberMatch = url.pathname.match(/^\/api\/admin\/members\/(E\d{2})$/);
+  if (memberMatch && request.method === "PATCH") return updateMember(request, env, auth, memberMatch[1]);
+  return json({ error: "Not found." }, 404);
+}
+
+async function ensureSeeded(env) {
+  const row = await env.DB.prepare("SELECT COUNT(*) AS count FROM users").first();
+  if (Number(row?.count || 0) > 0) return;
+  if (!env.BOOTSTRAP_ADMIN_PASSWORD || env.BOOTSTRAP_ADMIN_PASSWORD.length < 12) {
+    throw new Error("BOOTSTRAP_ADMIN_PASSWORD is missing or too short");
+  }
+  const now = new Date().toISOString();
+  const adminPassword = await createPassword(env.BOOTSTRAP_ADMIN_PASSWORD);
+  const queries = [env.DB.prepare(`INSERT INTO users
+    (account_id, employee_id, display_name, role, color, password_hash, password_salt, password_iterations, created_at, updated_at)
+    VALUES (?, NULL, ?, 'admin', ?, ?, ?, ?, ?, ?)`)
+    .bind("admin", "Office Admin", "#0080ff", adminPassword.hash, adminPassword.salt, PASSWORD_ITERATIONS, now, now)];
+  EMPLOYEES.forEach((name, index) => {
+    const employeeId = `E${String(index + 1).padStart(2, "0")}`;
+    queries.push(env.DB.prepare(`INSERT INTO users
+      (account_id, employee_id, display_name, role, color, created_at, updated_at)
+      VALUES (?, ?, ?, 'employee', ?, ?, ?)`)
+      .bind(employeeId, employeeId, name, COLORS[index], now, now));
+  });
+  await env.DB.batch(queries);
+}
+
+async function loadState(env, auth, publicOnly = false) {
+  const users = await env.DB.prepare("SELECT employee_id, display_name, color FROM users WHERE role = 'employee' AND active = 1 ORDER BY employee_id").all();
+  const settings = await env.DB.prepare("SELECT normal_hours, office_start, office_end, weekly_off_days FROM settings WHERE id = 1").first();
+  const members = users.results
+    .filter((user) => !auth || auth.role === "admin" || user.employee_id === auth.employeeId || publicOnly)
+    .map((user) => ({ id: user.employee_id, name: user.display_name, color: user.color }));
+  let entries = {};
+  if (!publicOnly && auth) {
+    const result = auth.role === "admin"
+      ? await env.DB.prepare("SELECT data_json FROM entries ORDER BY date, member_id").all()
+      : await env.DB.prepare("SELECT data_json FROM entries WHERE member_id = ? ORDER BY date").bind(auth.employeeId).all();
+    for (const row of result.results) {
+      const entry = JSON.parse(row.data_json);
+      entries[`${entry.date}_${entry.memberId}`] = entry;
+    }
+  }
+  return {
+    members,
+    entries,
+    normalHours: Number(settings?.normal_hours || 8),
+    officeStart: settings?.office_start || "10:00",
+    officeEnd: settings?.office_end || "17:00",
+    weeklyOffDays: String(settings?.weekly_off_days || "5").split(",").filter(Boolean),
+  };
+}
+
+async function login(request, env) {
+  const body = await readJson(request);
+  const account = cleanString(body.account, 20);
+  const password = String(body.password || "");
+  if (!account || !password) return json({ error: "Select an account and enter the password." }, 400);
+  const user = await env.DB.prepare("SELECT * FROM users WHERE account_id = ? AND active = 1").bind(account).first();
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  if (user?.locked_until && Number(user.locked_until) > nowSeconds) return json({ error: "Too many attempts. Please wait 15 minutes and try again." }, 429);
+  const valid = Boolean(user?.password_hash) && await verifyPassword(password, user.password_salt, user.password_hash, user.password_iterations);
+  if (!valid) {
+    if (user) {
+      const attempts = Number(user.failed_attempts || 0) + 1;
+      const lockedUntil = attempts >= 5 ? nowSeconds + 900 : null;
+      await env.DB.prepare("UPDATE users SET failed_attempts = ?, locked_until = ? WHERE id = ?").bind(attempts >= 5 ? 0 : attempts, lockedUntil, user.id).run();
+    }
+    return json({ error: user && !user.password_hash ? "This employee password has not been set. Please contact the administrator." : "The account or password is incorrect." }, 401);
+  }
+  const token = randomToken(32);
+  const tokenHash = await sha256(token);
+  const expiresAt = nowSeconds + SESSION_SECONDS;
+  const now = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare("UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = ?").bind(user.id),
+    env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(nowSeconds),
+    env.DB.prepare("INSERT INTO sessions (token_hash, user_id, expires_at, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?)").bind(tokenHash, user.id, expiresAt, now, now),
+    env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'login', ?, ?)").bind(user.id, user.account_id, now),
+  ]);
+  const auth = userAuth(user);
+  return json({ session: sessionView(auth), state: await loadState(env, auth) }, 200, { "Set-Cookie": sessionCookie(token) });
+}
+
+async function logout(request, env) {
+  const token = getCookie(request, COOKIE_NAME);
+  if (token) await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await sha256(token)).run();
+  return json({ ok: true }, 200, { "Set-Cookie": clearCookie() });
+}
+
+async function saveState(request, env, auth) {
+  const incoming = await readJson(request);
+  const incomingEntries = incoming.entries && typeof incoming.entries === "object" ? incoming.entries : {};
+  const now = new Date().toISOString();
+  const allowedEntries = Object.values(incomingEntries).filter((entry) => validEntry(entry) && (auth.role === "admin" || entry.memberId === auth.employeeId));
+  const statements = [];
+  const dhakaNow = dhakaDateTime();
+  const existingEntryMap = new Map();
+  let existingTodayEntry = null;
+  if (auth.role === "employee") {
+    const existingToday = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(dhakaNow.date, auth.employeeId).first();
+    if (existingToday?.data_json) existingTodayEntry = JSON.parse(existingToday.data_json);
+  }
+  if (auth.role === "admin") {
+    const existing = await env.DB.prepare("SELECT date, member_id, data_json FROM entries").all();
+    existing.results.forEach((row) => existingEntryMap.set(`${row.date}_${row.member_id}`, JSON.parse(row.data_json)));
+    const incomingKeys = new Set(allowedEntries.map((entry) => `${entry.date}_${entry.memberId}`));
+    for (const row of existing.results) {
+      if (!incomingKeys.has(`${row.date}_${row.member_id}`)) {
+        statements.push(env.DB.prepare("INSERT INTO change_history (employee_id, entry_date, action, before_json, after_json, reason, changed_by, created_at) VALUES (?, ?, 'Deleted Entry', ?, '{}', ?, ?, ?)").bind(row.member_id, row.date, row.data_json, cleanString(incoming.deleteReason, 180) || "Admin deleted entry", auth.userId, now));
+        statements.push(env.DB.prepare("DELETE FROM entries WHERE date = ? AND member_id = ?").bind(row.date, row.member_id));
+      }
+    }
+    const normalHours = Math.min(24, Math.max(1, Number(incoming.normalHours) || 8));
+    const officeStart = validTime(incoming.officeStart) ? incoming.officeStart : "10:00";
+    const officeEnd = validTime(incoming.officeEnd) ? incoming.officeEnd : "17:00";
+    statements.push(env.DB.prepare("UPDATE settings SET normal_hours = ?, office_start = ?, office_end = ?, updated_at = ? WHERE id = 1").bind(normalHours, officeStart, officeEnd, now));
+  }
+  for (const rawEntry of allowedEntries) {
+    if (auth.role === "employee" && rawEntry.date !== dhakaNow.date) continue;
+    const entry = sanitizeEntry(rawEntry);
+    if (auth.role === "employee" && entry.date === dhakaNow.date && entry.morningIn && !existingTodayEntry?.morningIn) {
+      const officeDay = await resolveOfficeDay(env, dhakaNow.date);
+      if (officeDay.closed) throw new HttpError(403, `${officeDay.name}. Time tracking is closed today.`);
+      if (timeToMinutes(dhakaNow.time) > timeToMinutes(officeDay.checkInCutoff)) throw new HttpError(403, `Employee Check In closed at ${formatTimeLabel(officeDay.checkInCutoff)}. Please contact the administrator for a manual entry.`);
+      entry.morningIn = dhakaNow.time;
+    }
+    if (auth.role === "admin") {
+      const previous = existingEntryMap.get(`${entry.date}_${entry.memberId}`) || {};
+      if (JSON.stringify(previous) !== JSON.stringify(entry)) {
+        const reason = cleanString(rawEntry.changeReason, 180) || (Object.keys(previous).length ? "Admin updated entry" : "Admin created entry");
+        statements.push(env.DB.prepare("INSERT INTO change_history (employee_id, entry_date, action, before_json, after_json, reason, changed_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(entry.memberId, entry.date, Object.keys(previous).length ? "Updated Entry" : "Created Entry", JSON.stringify(previous), JSON.stringify(entry), reason, auth.userId, now));
+      }
+    }
+    statements.push(env.DB.prepare(`INSERT INTO entries (date, member_id, data_json, updated_at) VALUES (?, ?, ?, ?)
+      ON CONFLICT(date, member_id) DO UPDATE SET data_json = excluded.data_json, updated_at = excluded.updated_at`)
+      .bind(entry.date, entry.memberId, JSON.stringify(entry), now));
+  }
+  statements.push(env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'save_state', ?, ?)").bind(auth.userId, auth.role, now));
+  await env.DB.batch(statements);
+  return json({ ok: true });
+}
+
+async function loadWorkflow(env, auth) {
+  const requestRows = auth.role === "admin"
+    ? await env.DB.prepare(`SELECT r.*, u.display_name AS employee_name FROM workflow_requests r
+        LEFT JOIN users u ON u.employee_id = r.employee_id ORDER BY r.created_at DESC LIMIT 300`).all()
+    : await env.DB.prepare(`SELECT r.*, u.display_name AS employee_name FROM workflow_requests r
+        LEFT JOIN users u ON u.employee_id = r.employee_id WHERE r.employee_id = ? ORDER BY r.created_at DESC LIMIT 100`).bind(auth.employeeId).all();
+  const scheduleRows = await env.DB.prepare(`SELECT id, date, name, day_type, start_time, end_time, check_in_cutoff
+    FROM holidays ORDER BY date DESC LIMIT 500`).all();
+  const settings = await env.DB.prepare("SELECT weekly_off_days FROM settings WHERE id = 1").first();
+  return { requests: requestRows.results, holidays: scheduleRows.results, weeklyOffDays: String(settings?.weekly_off_days || "5").split(",").filter(Boolean) };
+}
+
+async function saveActivity(request, env, auth) {
+  if (!auth.employeeId) throw new HttpError(403, "Employee access is required.");
+  const body = await readJson(request);
+  const deviceId = cleanString(body.deviceId, 100);
+  const appName = cleanString(body.appName, 80);
+  const category = cleanString(body.category, 40);
+  const site = cleanString(body.site, 80);
+  const allowedCategories = ["Work App", "Development", "Design Work", "Browser", "Communication", "Video", "Social Media", "System", "Other"];
+  if (!deviceId || !appName || !allowedCategories.includes(category)) return json({ error: "Activity data is invalid." }, 400);
+  const recorded = new Date(body.recordedAt);
+  if (Number.isNaN(recorded.getTime()) || Math.abs(Date.now() - recorded.getTime()) > 10 * 60 * 1000) return json({ error: "Activity time is invalid." }, 400);
+  const dhaka = dhakaDateTime(recorded);
+  const stored = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(dhaka.date, auth.employeeId).first();
+  const entry = stored?.data_json ? JSON.parse(stored.data_json) : null;
+  if (!entryIsActivelyWorking(entry)) return json({ ok: true, saved: false, reason: "Tracking paused" });
+  const duplicate = await env.DB.prepare("SELECT id FROM activity_events WHERE employee_id = ? AND device_id = ? AND recorded_at > datetime(?, '-45 seconds') LIMIT 1").bind(auth.employeeId, deviceId, recorded.toISOString()).first();
+  if (duplicate) return json({ ok: true, saved: false, reason: "Heartbeat already recorded" });
+  const now = new Date().toISOString();
+  await env.DB.prepare(`INSERT INTO activity_events
+    (employee_id, device_id, app_name, category, site, recorded_at, recorded_date, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(auth.employeeId, deviceId, appName, category, site, recorded.toISOString(), dhaka.date, now).run();
+  return json({ ok: true, saved: true });
+}
+
+async function listActivity(env, auth, url) {
+  requireAdmin(auth);
+  const date = validDate(url.searchParams.get("date")) ? url.searchParams.get("date") : dhakaDateTime().date;
+  const employeeId = /^E\d{2}$/.test(url.searchParams.get("employee") || "") ? url.searchParams.get("employee") : "";
+  const employeeClause = employeeId ? "AND a.employee_id = ?" : "";
+  const values = employeeId ? [date, employeeId] : [date];
+  const events = await env.DB.prepare(`SELECT a.id, a.employee_id, u.display_name AS employee_name, a.app_name, a.category, a.site, a.recorded_at, a.device_id
+    FROM activity_events a LEFT JOIN users u ON u.employee_id = a.employee_id
+    WHERE a.recorded_date = ? ${employeeClause} ORDER BY a.recorded_at DESC LIMIT 300`).bind(...values).all();
+  const summary = await env.DB.prepare(`SELECT a.employee_id, u.display_name AS employee_name, a.category, COUNT(*) AS minutes
+    FROM activity_events a LEFT JOIN users u ON u.employee_id = a.employee_id
+    WHERE a.recorded_date = ? ${employeeClause} GROUP BY a.employee_id, a.category ORDER BY a.employee_id, minutes DESC`).bind(...values).all();
+  const devices = await env.DB.prepare(`SELECT a.employee_id, u.display_name AS employee_name, MAX(a.recorded_at) AS last_seen
+    FROM activity_events a LEFT JOIN users u ON u.employee_id = a.employee_id
+    WHERE a.recorded_date = ? ${employeeClause} GROUP BY a.employee_id ORDER BY a.employee_id`).bind(...values).all();
+  return json({ date, events: events.results, summary: summary.results, devices: devices.results });
+}
+
+async function cleanupStoredData(env) {
+  await env.DB.prepare("DELETE FROM activity_events WHERE datetime(recorded_at) < datetime('now', '-180 days')").run();
+  const old = await env.DB.prepare("SELECT object_key FROM work_verifications WHERE datetime(requested_at) < datetime('now', '-30 days') AND object_key IS NOT NULL LIMIT 1000").all();
+  if (env.WORK_CAPTURES && old.results.length) await Promise.all(old.results.map((row) => env.WORK_CAPTURES.delete(row.object_key)));
+  await env.DB.prepare("DELETE FROM work_verifications WHERE datetime(requested_at) < datetime('now', '-30 days')").run();
+}
+
+function verificationIntervalSeconds() {
+  const bytes = crypto.getRandomValues(new Uint8Array(1));
+  return 15 * 60 + (bytes[0] % 301);
+}
+
+async function expireEmployeeVerification(env, employeeId) {
+  const overdue = await env.DB.prepare("SELECT id FROM work_verifications WHERE employee_id = ? AND status = 'pending' AND datetime(due_at) < datetime('now')").bind(employeeId).all();
+  if (!overdue.results.length) return;
+  const now = new Date().toISOString();
+  const next = new Date(Date.now() + verificationIntervalSeconds() * 1000).toISOString();
+  await env.DB.batch(overdue.results.map((row) => env.DB.prepare("UPDATE work_verifications SET status = 'missed', resolved_at = ?, next_prompt_at = ?, reason = 'No response within 60 seconds' WHERE id = ?").bind(now, next, row.id)));
+}
+
+async function pollVerification(request, env, auth) {
+  if (!auth.employeeId) throw new HttpError(403, "Employee access is required.");
+  const body = await readJson(request);
+  const deviceId = cleanString(body.deviceId, 100);
+  if (!deviceId) return json({ error: "Device identity is required." }, 400);
+  await expireEmployeeVerification(env, auth.employeeId);
+  const dhaka = dhakaDateTime();
+  const stored = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(dhaka.date, auth.employeeId).first();
+  const entry = stored?.data_json ? JSON.parse(stored.data_json) : null;
+  if (!entryIsActivelyWorking(entry)) return json({ active: false, prompt: null });
+  const pending = await env.DB.prepare("SELECT id, requested_at, due_at, status FROM work_verifications WHERE employee_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1").bind(auth.employeeId).first();
+  if (pending) return json({ active: true, prompt: pending });
+  const latest = await env.DB.prepare("SELECT id, requested_at, resolved_at, next_prompt_at FROM work_verifications WHERE employee_id = ? ORDER BY id DESC LIMIT 1").bind(auth.employeeId).first();
+  let ready = false;
+  let waitSeconds = 0;
+  if (latest?.next_prompt_at) {
+    waitSeconds = Math.max(0, Math.ceil((new Date(latest.next_prompt_at).getTime() - Date.now()) / 1000));
+    ready = waitSeconds <= 0;
+  } else if (latest) {
+    waitSeconds = Math.max(0, 15 * 60 - Math.floor((Date.now() - new Date(latest.requested_at).getTime()) / 1000));
+    ready = waitSeconds <= 0;
+  } else {
+    const nowMinutes = timeToMinutes(dhaka.time);
+    const inMinutes = validTime(entry.morningIn) ? timeToMinutes(entry.morningIn) : nowMinutes;
+    waitSeconds = Math.max(0, (15 - Math.max(0, nowMinutes - inMinutes)) * 60);
+    ready = waitSeconds <= 0;
+  }
+  if (!ready) return json({ active: true, prompt: null, waitSeconds });
+  const now = new Date();
+  const due = new Date(now.getTime() + 60 * 1000);
+  const result = await env.DB.prepare(`INSERT INTO work_verifications
+    (employee_id, device_id, status, requested_at, due_at, recorded_date, created_at)
+    VALUES (?, ?, 'pending', ?, ?, ?, ?)`).bind(auth.employeeId, deviceId, now.toISOString(), due.toISOString(), dhaka.date, now.toISOString()).run();
+  return json({ active: true, prompt: { id: Number(result.meta.last_row_id), requested_at: now.toISOString(), due_at: due.toISOString(), status: "pending" } });
+}
+
+async function resolveVerification(request, env, auth, verificationId) {
+  if (!auth.employeeId) throw new HttpError(403, "Employee access is required.");
+  const body = await readJson(request);
+  const status = cleanString(body.status, 20);
+  if (!["missed", "secure"].includes(status)) return json({ error: "Invalid verification status." }, 400);
+  const row = await env.DB.prepare("SELECT id, status, due_at FROM work_verifications WHERE id = ? AND employee_id = ?").bind(verificationId, auth.employeeId).first();
+  if (!row) return json({ error: "Verification request was not found." }, 404);
+  if (row.status !== "pending") return json({ ok: true, status: row.status });
+  const now = new Date().toISOString();
+  const next = new Date(Date.now() + verificationIntervalSeconds() * 1000).toISOString();
+  const reason = status === "secure" ? cleanString(body.reason, 180) || "Secure screen was open" : "Verification was not completed";
+  await env.DB.prepare("UPDATE work_verifications SET status = ?, resolved_at = ?, next_prompt_at = ?, reason = ? WHERE id = ? AND employee_id = ?").bind(status, now, next, reason, verificationId, auth.employeeId).run();
+  return json({ ok: true, status });
+}
+
+async function uploadVerification(request, env, auth, verificationId) {
+  if (!auth.employeeId) throw new HttpError(403, "Employee access is required.");
+  if (!env.WORK_CAPTURES) throw new HttpError(503, "Work capture storage is not connected.");
+  const contentLength = Number(request.headers.get("content-length") || 0);
+  if (contentLength > 6_000_000) throw new HttpError(413, "The selected capture is too large.");
+  const row = await env.DB.prepare("SELECT id, status, due_at, recorded_date FROM work_verifications WHERE id = ? AND employee_id = ?").bind(verificationId, auth.employeeId).first();
+  if (!row) return json({ error: "Verification request was not found." }, 404);
+  if (row.status !== "pending") return json({ error: "This verification request is already closed." }, 409);
+  if (Date.now() > new Date(row.due_at).getTime() + 15_000) {
+    await expireEmployeeVerification(env, auth.employeeId);
+    return json({ error: "The verification time expired." }, 410);
+  }
+  let form;
+  try { form = await request.formData(); } catch { throw new HttpError(400, "Invalid capture upload."); }
+  const file = form.get("capture");
+  const appName = cleanString(form.get("appName"), 100);
+  if (!(file instanceof File)) return json({ error: "Choose a work-window capture." }, 400);
+  if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) return json({ error: "Only PNG, JPEG, or WebP captures are allowed." }, 400);
+  if (file.size < 1000 || file.size > 5_000_000) return json({ error: "Capture size must be between 1 KB and 5 MB." }, 400);
+  const objectKey = `verification/${row.recorded_date}/${auth.employeeId}/${verificationId}-${randomToken(12)}.webp`;
+  await env.WORK_CAPTURES.put(objectKey, await file.arrayBuffer(), { httpMetadata: { contentType: file.type }, customMetadata: { employeeId: auth.employeeId, verificationId: String(verificationId) } });
+  const now = new Date().toISOString();
+  const next = new Date(Date.now() + verificationIntervalSeconds() * 1000).toISOString();
+  await env.DB.prepare(`UPDATE work_verifications SET status = 'completed', resolved_at = ?, next_prompt_at = ?, object_key = ?, app_name = ?, content_type = ?, size_bytes = ?
+    WHERE id = ? AND employee_id = ?`).bind(now, next, objectKey, appName, file.type, file.size, verificationId, auth.employeeId).run();
+  return json({ ok: true, status: "completed" });
+}
+
+async function listVerifications(env, auth, url) {
+  requireAdmin(auth);
+  const date = validDate(url.searchParams.get("date")) ? url.searchParams.get("date") : dhakaDateTime().date;
+  const employeeId = /^E\d{2}$/.test(url.searchParams.get("employee") || "") ? url.searchParams.get("employee") : "";
+  const status = ["completed", "missed", "secure", "pending"].includes(url.searchParams.get("status")) ? url.searchParams.get("status") : "";
+  await env.DB.prepare("UPDATE work_verifications SET status = 'missed', resolved_at = datetime('now'), reason = 'No response within 60 seconds' WHERE status = 'pending' AND datetime(due_at) < datetime('now')").run();
+  const conditions = ["v.recorded_date = ?"];
+  const values = [date];
+  if (employeeId) { conditions.push("v.employee_id = ?"); values.push(employeeId); }
+  if (status) { conditions.push("v.status = ?"); values.push(status); }
+  const rows = await env.DB.prepare(`SELECT v.id, v.employee_id, u.display_name AS employee_name, v.status, v.requested_at, v.due_at,
+    v.resolved_at, v.app_name, v.reason, v.size_bytes, CASE WHEN v.object_key IS NULL THEN 0 ELSE 1 END AS has_image
+    FROM work_verifications v LEFT JOIN users u ON u.employee_id = v.employee_id
+    WHERE ${conditions.join(" AND ")} ORDER BY v.requested_at DESC LIMIT 300`).bind(...values).all();
+  const counts = { completed: 0, missed: 0, secure: 0, pending: 0 };
+  rows.results.forEach((item) => { if (Object.hasOwn(counts, item.status)) counts[item.status] += 1; });
+  return json({ date, counts, records: rows.results });
+}
+
+async function verificationImage(env, auth, verificationId) {
+  requireAdmin(auth);
+  if (!env.WORK_CAPTURES) throw new HttpError(503, "Work capture storage is not connected.");
+  const row = await env.DB.prepare("SELECT object_key, content_type FROM work_verifications WHERE id = ? AND status = 'completed'").bind(verificationId).first();
+  if (!row?.object_key) return json({ error: "Capture not found." }, 404);
+  const object = await env.WORK_CAPTURES.get(row.object_key);
+  if (!object) return json({ error: "Capture file has expired." }, 404);
+  await env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'view_work_capture', ?, ?)").bind(auth.userId, String(verificationId), new Date().toISOString()).run();
+  return new Response(object.body, { headers: securityHeaders({ "Content-Type": row.content_type || object.httpMetadata?.contentType || "image/webp", "Cache-Control": "private, no-store", "Content-Disposition": `inline; filename=work-verification-${verificationId}.webp` }) });
+}
+
+function entryIsActivelyWorking(entry) {
+  if (!entry || entry.attendance !== "Present" || !entry.morningIn || entry.finalOut) return false;
+  const breaks = [...(Array.isArray(entry.breaks) ? entry.breaks : []), ...(Array.isArray(entry.personalBreaks) ? entry.personalBreaks : [])];
+  if (breaks.some((item) => item?.start && !item?.end)) return false;
+  if (entry.lunchOut && !entry.afternoonIn) return false;
+  return true;
+}
+
+async function createScheduleItem(request, env, auth) {
+  requireAdmin(auth);
+  const body = await readJson(request);
+  const kind = cleanString(body.kind, 20);
+  const dateFrom = validDate(body.dateFrom) ? body.dateFrom : "";
+  const dateTo = validDate(body.dateTo) ? body.dateTo : dateFrom;
+  const name = cleanString(body.name, 100);
+  if (!dateFrom || !dateTo || !name) return json({ error: "Enter the schedule dates and a name." }, 400);
+  const dates = datesBetween(dateFrom, dateTo, kind === "holiday" ? 120 : 1);
+  if (!dates.length) return json({ error: kind === "holiday" ? "Holiday dates are invalid or exceed 120 days." : "Choose one valid special-hours date." }, 400);
+  let dayType = "holiday";
+  let startTime = "";
+  let endTime = "";
+  let checkInCutoff = "";
+  if (kind === "special") {
+    dayType = "working_day";
+    startTime = validTime(body.startTime) ? body.startTime : "";
+    endTime = validTime(body.endTime) ? body.endTime : "";
+    checkInCutoff = validTime(body.checkInCutoff) ? body.checkInCutoff : "";
+    if (!startTime || !endTime || !checkInCutoff) return json({ error: "Enter opening, check-in cutoff, and closing times." }, 400);
+    if (timeToMinutes(checkInCutoff) < timeToMinutes(startTime) || timeToMinutes(endTime) <= timeToMinutes(startTime)) return json({ error: "Special office times are not in a valid order." }, 400);
+  } else if (kind !== "holiday") return json({ error: "Invalid schedule type." }, 400);
+  const now = new Date().toISOString();
+  const statements = dates.map((date) => env.DB.prepare(`INSERT INTO holidays
+    (date, name, day_type, start_time, end_time, check_in_cutoff, created_by, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(date) DO UPDATE SET name = excluded.name, day_type = excluded.day_type,
+      start_time = excluded.start_time, end_time = excluded.end_time, check_in_cutoff = excluded.check_in_cutoff,
+      created_by = excluded.created_by, created_at = excluded.created_at`)
+    .bind(date, name, dayType, startTime, endTime, checkInCutoff, auth.userId, now));
+  statements.push(env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'save_schedule', ?, ?)").bind(auth.userId, `${dateFrom}:${dateTo}:${dayType}`, now));
+  await env.DB.batch(statements);
+  return json({ ok: true });
+}
+
+async function deleteScheduleItem(env, auth, itemId) {
+  requireAdmin(auth);
+  const item = await env.DB.prepare("SELECT date, name FROM holidays WHERE id = ?").bind(itemId).first();
+  if (!item) return json({ error: "Schedule item not found." }, 404);
+  const now = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM holidays WHERE id = ?").bind(itemId),
+    env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'delete_schedule', ?, ?)").bind(auth.userId, `${item.date}:${item.name}`, now),
+  ]);
+  return json({ ok: true });
+}
+
+async function resolveOfficeDay(env, date) {
+  const special = await env.DB.prepare("SELECT date, name, day_type, start_time, end_time, check_in_cutoff FROM holidays WHERE date = ?").bind(date).first();
+  const settings = await env.DB.prepare("SELECT office_start, office_end, weekly_off_days FROM settings WHERE id = 1").first();
+  if (special?.day_type === "holiday") return { closed: true, name: special.name || "Office Holiday" };
+  const start = special?.day_type === "working_day" && validTime(special.start_time) ? special.start_time : settings?.office_start || "10:00";
+  const end = special?.day_type === "working_day" && validTime(special.end_time) ? special.end_time : settings?.office_end || "17:00";
+  const checkInCutoff = special?.day_type === "working_day" && validTime(special.check_in_cutoff) ? special.check_in_cutoff : CHECK_IN_CUTOFF;
+  if (special?.day_type === "working_day") return { closed: false, name: special.name || "Special Office Hours", start, end, checkInCutoff };
+  const weekday = String(new Date(`${date}T00:00:00Z`).getUTCDay());
+  const weeklyOffDays = String(settings?.weekly_off_days || "5").split(",").filter(Boolean);
+  if (weeklyOffDays.includes(weekday)) return { closed: true, name: "Friday Weekly Holiday" };
+  return { closed: false, name: "Regular Office Day", start, end, checkInCutoff };
+}
+
+async function createWorkflowRequest(request, env, auth) {
+  if (!auth.employeeId) throw new HttpError(403, "Employee access is required.");
+  const body = await readJson(request);
+  const kind = cleanString(body.kind, 30);
+  if (!["correction", "late_checkin", "leave"].includes(kind)) return json({ error: "Invalid request type." }, 400);
+  const today = dhakaDateTime().date;
+  let dateFrom = validDate(body.dateFrom) ? body.dateFrom : today;
+  let dateTo = validDate(body.dateTo) ? body.dateTo : dateFrom;
+  const reason = cleanString(body.reason, 500);
+  if (!reason) return json({ error: "Please add a reason." }, 400);
+  let requestType = "";
+  let requestedTime = "";
+  let leaveType = "";
+  if (kind === "correction") {
+    requestType = cleanString(body.requestType, 30);
+    if (!["morningIn", "lunchOut", "afternoonIn", "finalOut"].includes(requestType)) return json({ error: "Select the time that needs correction." }, 400);
+    requestedTime = validTime(body.requestedTime) ? body.requestedTime : "";
+    if (!requestedTime) return json({ error: "Enter the correct time." }, 400);
+  }
+  if (kind === "late_checkin") {
+    dateFrom = today; dateTo = today; requestType = "morningIn"; requestedTime = dhakaDateTime().time;
+  }
+  if (kind === "leave") {
+    leaveType = cleanString(body.leaveType, 60) || "Casual Leave";
+    const dates = datesBetween(dateFrom, dateTo, 31);
+    if (!dates.length) return json({ error: "Leave dates are invalid or exceed 31 days." }, 400);
+  }
+  const duplicate = await env.DB.prepare("SELECT id FROM workflow_requests WHERE employee_id = ? AND kind = ? AND date_from = ? AND status = 'Pending'").bind(auth.employeeId, kind, dateFrom).first();
+  if (duplicate) return json({ error: "A pending request already exists for this date." }, 409);
+  const now = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare(`INSERT INTO workflow_requests (employee_id, kind, date_from, date_to, request_type, requested_time, leave_type, reason, status, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Pending', ?)`).bind(auth.employeeId, kind, dateFrom, dateTo, requestType, requestedTime, leaveType, reason, now),
+    env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'create_request', ?, ?)").bind(auth.userId, `${kind}:${dateFrom}`, now),
+  ]);
+  return json({ ok: true });
+}
+
+async function reviewWorkflowRequest(request, env, auth, requestId) {
+  requireAdmin(auth);
+  const body = await readJson(request);
+  const status = cleanString(body.status, 20);
+  if (!["Approved", "Rejected"].includes(status)) return json({ error: "Choose Approve or Reject." }, 400);
+  const item = await env.DB.prepare("SELECT * FROM workflow_requests WHERE id = ?").bind(requestId).first();
+  if (!item) return json({ error: "Request not found." }, 404);
+  if (item.status !== "Pending") return json({ error: "This request was already reviewed." }, 409);
+  const now = new Date().toISOString();
+  const statements = [];
+  if (status === "Approved") {
+    if (item.kind === "correction" || item.kind === "late_checkin") {
+      const stored = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(item.date_from, item.employee_id).first();
+      const before = stored?.data_json ? JSON.parse(stored.data_json) : blankEntry(item.date_from, item.employee_id);
+      const after = { ...before, [item.request_type || "morningIn"]: item.requested_time, attendance: "Present", updatedAt: now };
+      statements.push(env.DB.prepare(`INSERT INTO entries (date, member_id, data_json, updated_at) VALUES (?, ?, ?, ?)
+        ON CONFLICT(date, member_id) DO UPDATE SET data_json = excluded.data_json, updated_at = excluded.updated_at`).bind(item.date_from, item.employee_id, JSON.stringify(after), now));
+      statements.push(historyStatement(env, item.employee_id, item.date_from, item.kind === "late_checkin" ? "Approved Late Check-In" : "Approved Correction", before, after, item.reason, auth.userId, now));
+    } else if (item.kind === "leave") {
+      for (const date of datesBetween(item.date_from, item.date_to, 31)) {
+        const stored = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(date, item.employee_id).first();
+        const before = stored?.data_json ? JSON.parse(stored.data_json) : blankEntry(date, item.employee_id);
+        const after = { ...before, attendance: "Leave", leaveType: item.leave_type, leaveReason: item.reason, morningIn: "", lunchOut: "", afternoonIn: "", finalOut: "", breaks: [], personalBreaks: [], updatedAt: now };
+        statements.push(env.DB.prepare(`INSERT INTO entries (date, member_id, data_json, updated_at) VALUES (?, ?, ?, ?)
+          ON CONFLICT(date, member_id) DO UPDATE SET data_json = excluded.data_json, updated_at = excluded.updated_at`).bind(date, item.employee_id, JSON.stringify(after), now));
+        statements.push(historyStatement(env, item.employee_id, date, "Approved Leave", before, after, item.reason, auth.userId, now));
+      }
+    }
+  }
+  statements.push(env.DB.prepare("UPDATE workflow_requests SET status = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?").bind(status, auth.userId, now, requestId));
+  statements.push(env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'review_request', ?, ?)").bind(auth.userId, `${requestId}:${status}`, now));
+  await env.DB.batch(statements);
+  return json({ ok: true });
+}
+
+async function updateMember(request, env, auth, memberId) {
+  requireAdmin(auth);
+  const body = await readJson(request);
+  const user = await env.DB.prepare("SELECT id FROM users WHERE employee_id = ? AND role = 'employee'").bind(memberId).first();
+  if (!user) return json({ error: "Employee not found." }, 404);
+  const statements = [];
+  const now = new Date().toISOString();
+  if (body.name !== undefined) {
+    const name = cleanString(body.name, 60);
+    if (!name) return json({ error: "Employee name cannot be empty." }, 400);
+    statements.push(env.DB.prepare("UPDATE users SET display_name = ?, updated_at = ? WHERE id = ?").bind(name, now, user.id));
+  }
+  if (body.password !== undefined) {
+    const password = String(body.password);
+    if (password.length < 8 || password.length > 128) return json({ error: "Employee password must be 8–128 characters." }, 400);
+    const created = await createPassword(password);
+    statements.push(env.DB.prepare("UPDATE users SET password_hash = ?, password_salt = ?, password_iterations = ?, failed_attempts = 0, locked_until = NULL, updated_at = ? WHERE id = ?").bind(created.hash, created.salt, PASSWORD_ITERATIONS, now, user.id));
+    statements.push(env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(user.id));
+  }
+  if (!statements.length) return json({ error: "No changes supplied." }, 400);
+  statements.push(env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'update_member', ?, ?)").bind(auth.userId, memberId, now));
+  await env.DB.batch(statements);
+  return json({ ok: true });
+}
+
+async function changeAdminPassword(request, env, auth) {
+  requireAdmin(auth);
+  const body = await readJson(request);
+  const password = String(body.password || "");
+  if (password.length < 8 || password.length > 128) return json({ error: "Admin password must be 8–128 characters." }, 400);
+  const created = await createPassword(password);
+  const now = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare("UPDATE users SET password_hash = ?, password_salt = ?, password_iterations = ?, updated_at = ? WHERE id = ?").bind(created.hash, created.salt, PASSWORD_ITERATIONS, now, auth.userId),
+    env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'change_admin_password', 'admin', ?)").bind(auth.userId, now),
+  ]);
+  return json({ ok: true });
+}
+
+async function changeOwnPassword(request, env, auth) {
+  const body = await readJson(request);
+  const currentPassword = String(body.currentPassword || "");
+  const newPassword = String(body.newPassword || "");
+  if (!currentPassword) return json({ error: "Enter your current password." }, 400);
+  if (newPassword.length < 8 || newPassword.length > 128) return json({ error: "New password must be 8–128 characters." }, 400);
+  if (newPassword === currentPassword) return json({ error: "Choose a different new password." }, 400);
+  const user = await env.DB.prepare("SELECT password_hash, password_salt, password_iterations FROM users WHERE id = ? AND active = 1").bind(auth.userId).first();
+  const valid = Boolean(user?.password_hash) && await verifyPassword(currentPassword, user.password_salt, user.password_hash, user.password_iterations);
+  if (!valid) return json({ error: "Current password is incorrect." }, 403);
+  const created = await createPassword(newPassword);
+  const token = getCookie(request, COOKIE_NAME);
+  const currentTokenHash = token ? await sha256(token) : "";
+  const now = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare("UPDATE users SET password_hash = ?, password_salt = ?, password_iterations = ?, failed_attempts = 0, locked_until = NULL, updated_at = ? WHERE id = ?").bind(created.hash, created.salt, PASSWORD_ITERATIONS, now, auth.userId),
+    env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?").bind(auth.userId, currentTokenHash),
+    env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'change_own_password', ?, ?)").bind(auth.userId, auth.employeeId || "admin", now),
+  ]);
+  return json({ ok: true });
+}
+
+async function authenticate(request, env) {
+  const token = getCookie(request, COOKIE_NAME);
+  if (!token) return null;
+  const tokenHash = await sha256(token);
+  const now = Math.floor(Date.now() / 1000);
+  const user = await env.DB.prepare(`SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
+    WHERE s.token_hash = ? AND s.expires_at > ? AND u.active = 1`).bind(tokenHash, now).first();
+  return user ? userAuth(user) : null;
+}
+
+function userAuth(user) { return { userId: user.id, role: user.role, employeeId: user.employee_id || null, name: user.display_name }; }
+function sessionView(auth) { return { role: auth.role, memberId: auth.employeeId, name: auth.name }; }
+function requireAdmin(auth) { if (auth.role !== "admin") throw new HttpError(403, "Administrator access is required."); }
+
+function validEntry(entry) { return entry && /^\d{4}-\d{2}-\d{2}$/.test(entry.date || "") && /^E\d{2}$/.test(entry.memberId || ""); }
+function validDate(value) { return /^\d{4}-\d{2}-\d{2}$/.test(value || ""); }
+function validTime(value) { return /^([01]\d|2[0-3]):[0-5]\d$/.test(value || ""); }
+function timeToMinutes(value = "") { const [hour, minute] = value.split(":").map(Number); return hour * 60 + minute; }
+function formatTimeLabel(value = "") {
+  if (!validTime(value)) return value;
+  const [hour, minute] = value.split(":").map(Number);
+  return `${String(hour % 12 || 12).padStart(2, "0")}:${String(minute).padStart(2, "0")} ${hour >= 12 ? "PM" : "AM"}`;
+}
+function dhakaDateTime(date = new Date()) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(date).filter((part) => part.type !== "literal").map((part) => [part.type, part.value]));
+  return { date: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}` };
+}
+function datesBetween(from, to, limit = 31) {
+  if (!validDate(from) || !validDate(to)) return [];
+  const start = new Date(`${from}T00:00:00Z`);
+  const end = new Date(`${to}T00:00:00Z`);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end < start) return [];
+  const dates = [];
+  for (let date = new Date(start); date <= end && dates.length < limit; date.setUTCDate(date.getUTCDate() + 1)) dates.push(date.toISOString().slice(0, 10));
+  if (dates.at(-1) !== to) return [];
+  return dates;
+}
+function blankEntry(date, memberId) {
+  return { date, memberId, morningIn: "", lunchOut: "", afternoonIn: "", finalOut: "", attendance: "Pending", work: "", workStatus: "In Progress", notes: "", leaveType: "", leaveReason: "", breaks: [], personalBreaks: [] };
+}
+function historyStatement(env, employeeId, date, action, before, after, reason, userId, now) {
+  return env.DB.prepare("INSERT INTO change_history (employee_id, entry_date, action, before_json, after_json, reason, changed_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(employeeId, date, action, JSON.stringify(before || {}), JSON.stringify(after || {}), cleanString(reason, 300) || action, userId, now);
+}
+function sanitizeEntry(entry, includeUndo = true) {
+  const undo = entry?.lastUndo;
+  const safe = { ...entry, date: entry.date, memberId: entry.memberId };
+  const timeFields = ["morningIn", "lunchOut", "afternoonIn", "finalOut"];
+  timeFields.forEach((key) => safe[key] = validTime(safe[key]) ? safe[key] : "");
+  ["work", "notes", "leaveReason", "leaveType", "workStatus", "attendance", "reportSubmittedAt", "updatedAt"].forEach((key) => safe[key] = cleanString(safe[key], key === "work" ? 5000 : 300));
+  safe.breaks = sanitizeBreaks(safe.breaks);
+  safe.personalBreaks = sanitizeBreaks(safe.personalBreaks);
+  delete safe.pin;
+  delete safe.adminPassword;
+  delete safe.changeReason;
+  delete safe.lastUndo;
+  if (includeUndo && undo?.before && validEntry(undo.before) && undo.before.date === safe.date && undo.before.memberId === safe.memberId) {
+    safe.lastUndo = {
+      label: cleanString(undo.label, 80),
+      at: cleanString(undo.at, 50),
+      before: sanitizeEntry(undo.before, false),
+    };
+  }
+  return safe;
+}
+function sanitizeBreaks(value) {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 20).map((item) => ({ start: validTime(item?.start) ? item.start : "", end: validTime(item?.end) ? item.end : "", reason: cleanString(item?.reason, 80), type: item?.type === "lunch" ? "lunch" : "personal" })).filter((item) => item.start);
+}
+function cleanString(value, max = 200) { return String(value || "").trim().slice(0, max); }
+
+async function readJson(request) {
+  const length = Number(request.headers.get("content-length") || 0);
+  if (length > 1_000_000) throw new HttpError(413, "Request is too large.");
+  try { return await request.json(); } catch { throw new HttpError(400, "Invalid request data."); }
+}
+function assertSameOrigin(request) {
+  const origin = request.headers.get("Origin");
+  if (origin && origin !== new URL(request.url).origin) throw new HttpError(403, "Request origin was rejected.");
+}
+
+async function createPassword(password) {
+  const saltBytes = crypto.getRandomValues(new Uint8Array(16));
+  const salt = toBase64(saltBytes);
+  return { salt, hash: await derivePassword(password, saltBytes, PASSWORD_ITERATIONS) };
+}
+async function verifyPassword(password, salt, expected, iterations) {
+  const derived = await derivePassword(password, fromBase64(salt), Number(iterations || PASSWORD_ITERATIONS));
+  return timingSafeEqual(derived, expected);
+}
+async function derivePassword(password, salt, iterations) {
+  const key = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations, hash: "SHA-256" }, key, 256);
+  return toBase64(new Uint8Array(bits));
+}
+async function sha256(value) {
+  const digest = await crypto.subtle.digest("SHA-256", encoder.encode(value));
+  return toHex(new Uint8Array(digest));
+}
+function timingSafeEqual(a, b) {
+  if (a.length !== b.length) return false;
+  let difference = 0;
+  for (let index = 0; index < a.length; index += 1) difference |= a.charCodeAt(index) ^ b.charCodeAt(index);
+  return difference === 0;
+}
+function randomToken(size) { return toBase64(crypto.getRandomValues(new Uint8Array(size))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", ""); }
+function toBase64(bytes) { let text = ""; bytes.forEach((byte) => text += String.fromCharCode(byte)); return btoa(text); }
+function fromBase64(value) { return Uint8Array.from(atob(value), (char) => char.charCodeAt(0)); }
+function toHex(bytes) { return [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join(""); }
+
+function getCookie(request, name) {
+  const cookies = request.headers.get("Cookie") || "";
+  const item = cookies.split(";").map((part) => part.trim()).find((part) => part.startsWith(`${name}=`));
+  return item ? decodeURIComponent(item.slice(name.length + 1)) : "";
+}
+function sessionCookie(token) { return `${COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${SESSION_SECONDS}`; }
+function clearCookie() { return `${COOKIE_NAME}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0`; }
+
+class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
+function json(payload, status = 200, extraHeaders = {}) {
+  if (payload instanceof Error) return json({ error: payload.message }, payload.status || 500);
+  return new Response(JSON.stringify(payload), { status, headers: securityHeaders({ "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...extraHeaders }) });
+}
+function securityHeaders(extra = {}) {
+  return {
+    "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), display-capture=(self)",
+    ...extra,
+  };
+}
+function withSecurityHeaders(response) {
+  const headers = new Headers(response.headers);
+  Object.entries(securityHeaders()).forEach(([key, value]) => headers.set(key, value));
+  headers.set("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+  headers.set("Pragma", "no-cache");
+  headers.set("Expires", "0");
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
