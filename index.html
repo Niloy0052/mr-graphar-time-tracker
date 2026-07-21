@@ -9,7 +9,7 @@
     <meta http-equiv="Expires" content="0" />
     <title>MR GRAPHAR | Employee Time Tracker</title>
     <link rel="icon" type="image/png" href="assets/mr-graphar-logo.png" />
-    <link rel="stylesheet" href="styles.css?v=20260721-01" />
+    <link rel="stylesheet" href="styles.css?v=20260721-02" />
   </head>
   <body class="booting">
     <div class="app-loading" id="appLoading" role="status" aria-live="polite">
@@ -372,8 +372,23 @@
       </form>
     </dialog>
 
+    <dialog class="attendance-automation-dialog" id="attendanceAutomationDialog" aria-labelledby="attendanceAutomationTitle">
+      <div class="attendance-automation-card">
+        <div class="attendance-automation-icon"><i data-lucide="timer-reset"></i></div>
+        <p class="eyebrow">Automatic time control</p>
+        <h2 id="attendanceAutomationTitle">Tracker reminder</h2>
+        <p id="attendanceAutomationMessage"></p>
+        <div class="attendance-automation-countdown"><span>Automatic action in</span><strong id="attendanceAutomationCountdown">01:00</strong></div>
+        <p class="attendance-automation-note"><i data-lucide="shield-check"></i> Bangladesh Time is used for this rule.</p>
+        <div class="attendance-automation-actions">
+          <button type="button" class="secondary-button" id="attendanceAutomationContinue"><i data-lucide="play"></i><span>Continue Working</span></button>
+          <button type="button" class="primary-button" id="attendanceAutomationStop"><i data-lucide="pause"></i><span>Start Lunch</span></button>
+        </div>
+      </div>
+    </dialog>
+
     <div class="toast" id="toast" role="status"></div>
     <script src="lucide.min.js?v=20260720-25"></script>
-    <script src="app.js?v=20260720-25"></script>
+    <script src="app.js?v=20260721-26"></script>
   </body>
 </html>

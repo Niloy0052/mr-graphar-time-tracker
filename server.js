@@ -51,5 +51,9 @@ function toWebRequest(incoming) {
 const port = Number(process.env.PORT || 3000);
 server.listen(port, "0.0.0.0", () => console.log(`MR GRAPHAR Tracker listening on port ${port}`));
 
-const cleanupTimer = setInterval(() => worker.scheduled?.({}, env, { waitUntil: (promise) => promise.catch(console.error) }), 6 * 60 * 60 * 1000);
+const taskContext = { waitUntil: (promise) => promise.catch(console.error) };
+const attendanceTimer = setInterval(() => worker.scheduled?.({}, env, taskContext), 30 * 1000);
+attendanceTimer.unref();
+worker.scheduled?.({}, env, taskContext);
+const cleanupTimer = setInterval(() => worker.cleanup?.({}, env, taskContext), 6 * 60 * 60 * 1000);
 cleanupTimer.unref();
