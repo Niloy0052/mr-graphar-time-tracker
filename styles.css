@@ -342,6 +342,209 @@ button svg, .nav-symbol svg {
 .member-pick:hover { transform: translateY(-3px); box-shadow: 0 8px 18px rgba(22,42,54,.08); }
 .team-card:hover, .work-report-card:hover { transform: translateY(-2px); box-shadow: 0 10px 24px rgba(22,42,54,.08); }
 
+/* Professional MR Graphar gradient theme */
+:root {
+  --ink: #10233f;
+  --muted: #65758b;
+  --line: #dbe6f3;
+  --surface: rgba(255, 255, 255, .96);
+  --canvas: #f3f8ff;
+  --navy: #12345a;
+  --navy-2: #081f3d;
+  --brand-blue: #087cff;
+  --brand-green: #29c768;
+  --teal: #087cff;
+  --teal-soft: #e9f3ff;
+  --blue: #087cff;
+  --blue-soft: #e9f3ff;
+  --green: #29c768;
+  --green-ink: #148342;
+  --green-soft: #e9f9ef;
+  --brand-gradient: linear-gradient(135deg, #087cff 0%, #3478e5 54%, #29c768 100%);
+  --brand-gradient-deep: linear-gradient(145deg, #071f3c 0%, #0b4fa5 55%, #159b62 115%);
+  --shadow: 0 14px 34px rgba(22, 65, 120, .08);
+  --shadow-hover: 0 20px 44px rgba(20, 82, 153, .14);
+}
+
+body {
+  background:
+    radial-gradient(circle at 88% 5%, rgba(8, 124, 255, .09), transparent 28%),
+    radial-gradient(circle at 9% 92%, rgba(41, 199, 104, .07), transparent 26%),
+    var(--canvas);
+}
+
+.app-loading {
+  background:
+    radial-gradient(circle at 50% 42%, rgba(8, 124, 255, .10), transparent 28%),
+    linear-gradient(145deg, #f8fbff, #eef6ff);
+}
+
+.login-screen {
+  background:
+    radial-gradient(circle at 15% 15%, rgba(8, 124, 255, .10), transparent 30%),
+    linear-gradient(145deg, #f9fcff 0%, #eef6ff 100%);
+}
+
+.login-card {
+  border-color: rgba(139, 169, 205, .35);
+  border-radius: 22px;
+  background: rgba(255, 255, 255, .97);
+  box-shadow: 0 28px 80px rgba(11, 55, 108, .13);
+}
+
+.login-aside {
+  background: var(--brand-gradient-deep);
+}
+
+.login-aside::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 75% 25%, rgba(68, 169, 255, .30), transparent 32%),
+    linear-gradient(120deg, transparent 45%, rgba(41, 199, 104, .10));
+  pointer-events: none;
+}
+
+.login-aside::after {
+  box-shadow: 0 0 0 70px rgba(41, 199, 104, .10), 0 0 0 140px rgba(255,255,255,.04);
+}
+
+.aside-logo {
+  border: 1px solid rgba(255,255,255,.55);
+  box-shadow: 0 18px 45px rgba(0, 20, 50, .28);
+}
+
+.sidebar {
+  background: linear-gradient(180deg, rgba(255,255,255,.99), rgba(247,251,255,.98));
+  border-right-color: rgba(160, 184, 212, .38);
+  box-shadow: 10px 0 35px rgba(20, 65, 120, .035);
+}
+
+.nav-item { border-radius: 10px; }
+.nav-item:hover {
+  color: #075fbd;
+  background: linear-gradient(90deg, rgba(8,124,255,.08), rgba(41,199,104,.05));
+}
+.nav-item.active {
+  color: #075fbd;
+  background: linear-gradient(90deg, rgba(8,124,255,.14), rgba(41,199,104,.09));
+  box-shadow: inset 3px 0 0 var(--brand-green), 0 7px 18px rgba(8,124,255,.07);
+}
+
+.topbar {
+  background: rgba(255, 255, 255, .88);
+  border-bottom-color: rgba(160, 184, 212, .34);
+  box-shadow: 0 8px 28px rgba(20, 65, 120, .04);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.live-clock {
+  border-color: rgba(139, 169, 205, .38);
+  border-radius: 10px;
+  background: linear-gradient(135deg, #fff, #f5faff);
+  box-shadow: 0 8px 22px rgba(18, 72, 132, .06);
+}
+
+.primary-button,
+.main-punch-button {
+  border-color: transparent;
+  background: var(--brand-gradient);
+  box-shadow: 0 10px 24px rgba(8, 124, 255, .22);
+}
+.primary-button:hover:not(:disabled),
+.main-punch-button:hover:not(:disabled) {
+  background: linear-gradient(135deg, #006fe6 0%, #276cda 52%, #20b85d 100%);
+  box-shadow: 0 14px 30px rgba(8, 124, 255, .28);
+}
+
+.secondary-button {
+  border-color: rgba(139, 169, 205, .42);
+  background: linear-gradient(135deg, #fff, #f7fbff);
+}
+
+.panel,
+.stat-card,
+.team-card,
+.work-report-card,
+.worker-station {
+  border-color: rgba(139, 169, 205, .32);
+  background: var(--surface);
+}
+
+.panel,
+.stat-card,
+.team-card,
+.work-report-card { border-radius: 14px; }
+
+.stat-card {
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 10px 26px rgba(20, 65, 120, .06);
+}
+.stat-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--brand-gradient);
+}
+.stat-card:hover,
+.team-card:hover,
+.work-report-card:hover {
+  border-color: rgba(8, 124, 255, .26);
+  box-shadow: var(--shadow-hover);
+}
+
+.panel-heading,
+.work-report-card-header {
+  background: linear-gradient(100deg, rgba(8,124,255,.045), rgba(41,199,104,.025), rgba(255,255,255,.45));
+}
+
+.avatar,
+.avatar-admin {
+  color: #076acb;
+  background: linear-gradient(135deg, #e8f3ff, #e8faef);
+  box-shadow: inset 0 0 0 1px rgba(8, 124, 255, .08);
+}
+
+.stat-visual,
+.account-security-icon,
+.request-kind-icon,
+.workflow-form-title > svg,
+.history-mark,
+.activity-app-icon {
+  border: 1px solid rgba(8, 124, 255, .08);
+  background: linear-gradient(135deg, #e8f3ff, #e8faef);
+}
+
+.timer-action {
+  border-color: rgba(41, 199, 104, .95);
+  background: var(--brand-gradient);
+  box-shadow: 0 14px 34px rgba(8,124,255,.25), 0 0 0 5px rgba(41,199,104,.08), inset 0 0 0 1px rgba(255,255,255,.28);
+}
+.timer-action:hover:not(:disabled) {
+  background: linear-gradient(135deg, #006fe6, #2873de 54%, #20b85d);
+  box-shadow: 0 18px 42px rgba(8,124,255,.32), 0 0 0 7px rgba(41,199,104,.11);
+}
+
+input,
+select,
+textarea {
+  transition: border-color .2s ease, box-shadow .2s ease, background-color .2s ease;
+}
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: rgba(8, 124, 255, .72) !important;
+  box-shadow: 0 0 0 4px rgba(8, 124, 255, .10) !important;
+  outline: 0;
+}
+
+.text-button { color: #0876eb; }
+.toast { background: var(--brand-gradient-deep); }
+
 @keyframes spin { to { transform: rotate(360deg); } }
 
 @media (prefers-reduced-motion: reduce) {
