@@ -57,6 +57,8 @@ async function handleApi(request, env, url) {
   if (url.pathname === "/api/admin/captures" && request.method === "GET") return listVerifications(env, auth, url);
   const captureImageMatch = url.pathname.match(/^\/api\/admin\/captures\/(\d+)\/image$/);
   if (captureImageMatch && request.method === "GET") return verificationImage(env, auth, Number(captureImageMatch[1]));
+  const captureMatch = url.pathname.match(/^\/api\/admin\/captures\/(\d+)$/);
+  if (captureMatch && request.method === "DELETE") return deleteVerification(env, auth, Number(captureMatch[1]));
   if (url.pathname === "/api/workflow" && request.method === "GET") return json(await loadWorkflow(env, auth));
   if (url.pathname === "/api/requests" && request.method === "POST") return createWorkflowRequest(request, env, auth);
   if (url.pathname === "/api/admin/schedule" && request.method === "POST") return createScheduleItem(request, env, auth);
@@ -552,6 +554,17 @@ async function verificationImage(env, auth, verificationId) {
   if (!object) return json({ error: "Capture file has expired." }, 404);
   await env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'view_work_capture', ?, ?)").bind(auth.userId, String(verificationId), new Date().toISOString()).run();
   return new Response(object.body, { headers: securityHeaders({ "Content-Type": row.content_type || object.httpMetadata?.contentType || "image/webp", "Cache-Control": "private, no-store", "Content-Disposition": `inline; filename=work-verification-${verificationId}.webp` }) });
+}
+
+async function deleteVerification(env, auth, verificationId) {
+  requireAdmin(auth);
+  if (!Number.isInteger(verificationId) || verificationId <= 0) throw new HttpError(400, "Invalid screenshot record.");
+  const row = await env.DB.prepare("SELECT object_key FROM work_verifications WHERE id = ?").bind(verificationId).first();
+  if (!row) return json({ error: "Screenshot record was not found." }, 404);
+  if (row.object_key && env.WORK_CAPTURES) await env.WORK_CAPTURES.delete(row.object_key);
+  await env.DB.prepare("DELETE FROM work_verifications WHERE id = ?").bind(verificationId).run();
+  await env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'delete_work_capture', ?, ?)").bind(auth.userId, String(verificationId), new Date().toISOString()).run();
+  return json({ ok: true });
 }
 
 function entryIsActivelyWorking(entry) {
