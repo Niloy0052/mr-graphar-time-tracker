@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld("mrGraphar", {
   toggle: (enabled) => ipcRenderer.invoke("monitor:toggle", enabled),
   captureNow: () => ipcRenderer.invoke("monitor:capture-now"),
   openWeb: () => ipcRenderer.invoke("monitor:open-web"),
+  reloadWeb: () => ipcRenderer.invoke("monitor:reload-web"),
   openPermission: () => ipcRenderer.invoke("monitor:open-permission"),
   onState: (callback) => ipcRenderer.on("monitor:state", (_event, state) => callback(state)),
 });

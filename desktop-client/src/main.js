@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, Notification, Tray, desktopCapturer, ipcMain, nativeImage, powerMonitor, safeStorage, screen, shell, systemPreferences } from "electron";
+import { app, BrowserWindow, Menu, Notification, Tray, desktopCapturer, ipcMain, nativeImage, powerMonitor, safeStorage, screen, session, shell, systemPreferences } from "electron";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -6,9 +6,11 @@ import { fileURLToPath } from "node:url";
 import { captureDelay, shouldCapture, STATUS_INTERVAL_MS } from "./capture-policy.js";
 
 const APP_URL = process.env.MR_GRAPHAR_URL || "https://office.mrgraphar.com";
+const COOKIE_NAME = "mr_graphar_session";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const assetPath = path.resolve(here, "../assets/mr-graphar-logo.png");
 let mainWindow;
+let workspaceContents;
 let tray;
 let quitting = false;
 let screenLocked = false;
@@ -19,6 +21,7 @@ let runtime = { status: "Signed Out", active: false, nextCaptureAt: null, lastCa
 
 app.whenReady().then(async () => {
   await loadConfig();
+  await syncWebSession();
   createWindow();
   createTray();
   registerPowerEvents();
@@ -35,9 +38,26 @@ app.on("activate", () => showWindow());
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 480, height: 720, minWidth: 420, minHeight: 640, show: false,
-    title: "MR Graphar Work Monitor", icon: assetPath,
-    webPreferences: { preload: path.join(here, "preload.cjs"), contextIsolation: true, nodeIntegration: false, sandbox: true },
+    width: 1360, height: 880, minWidth: 980, minHeight: 700, show: false,
+    title: "MR Graphar Office", icon: assetPath,
+    webPreferences: { preload: path.join(here, "preload.cjs"), contextIsolation: true, nodeIntegration: false, sandbox: true, webviewTag: true },
+  });
+  const appOrigin = new URL(APP_URL).origin;
+  mainWindow.webContents.on("will-attach-webview", (event, webPreferences, params) => {
+    webPreferences.nodeIntegration = false;
+    webPreferences.contextIsolation = true;
+    webPreferences.sandbox = true;
+    delete webPreferences.preload;
+    if (params.src !== "about:blank" && new URL(params.src).origin !== appOrigin) event.preventDefault();
+  });
+  mainWindow.webContents.on("did-attach-webview", (_event, contents) => {
+    workspaceContents = contents;
+    contents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: "deny" }; });
+    contents.on("will-navigate", (event, url) => { if (new URL(url).origin !== appOrigin) event.preventDefault(); });
+    contents.on("did-fail-load", (_event, code, description, url) => console.error("MR Graphar workspace failed", code, description, url));
+    contents.once("destroyed", () => {
+      if (workspaceContents === contents) workspaceContents = undefined;
+    });
   });
   mainWindow.removeMenu();
   mainWindow.loadFile(path.join(here, "index.html"));
@@ -86,6 +106,8 @@ ipcMain.handle("monitor:login", async (_event, credentials) => {
   config.consentAt = new Date().toISOString();
   runtime.intervalMinutes = payload.intervalMinutes || 20;
   await saveConfig();
+  await syncWebSession();
+  if (workspaceContents && !workspaceContents.isDestroyed()) await workspaceContents.loadURL(APP_URL);
   app.setLoginItemSettings({ openAtLogin: true, openAsHidden: true });
   await syncStatus();
   return publicState();
@@ -94,6 +116,8 @@ ipcMain.handle("monitor:logout", async () => {
   await api("/api/desktop/logout", { method: "POST" }).catch(() => {});
   config.token = ""; config.member = null; config.consentAt = "";
   await saveConfig();
+  await syncWebSession();
+  if (workspaceContents && !workspaceContents.isDestroyed()) await workspaceContents.loadURL(APP_URL);
   pauseCapture("Signed Out");
   return publicState();
 });
@@ -105,6 +129,7 @@ ipcMain.handle("monitor:toggle", async (_event, enabled) => {
 });
 ipcMain.handle("monitor:capture-now", async () => captureNow(true));
 ipcMain.handle("monitor:open-web", () => shell.openExternal(APP_URL));
+ipcMain.handle("monitor:reload-web", () => workspaceContents && !workspaceContents.isDestroyed() ? workspaceContents.reload() : false);
 ipcMain.handle("monitor:open-permission", () => {
   if (process.platform === "darwin") return shell.openExternal("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture");
   return false;
@@ -196,7 +221,10 @@ async function api(endpoint, options = {}) {
 function updatePermission() {
   runtime.permission = process.platform === "darwin" ? systemPreferences.getMediaAccessStatus("screen") : "granted";
 }
-function publicState() { return { authenticated: Boolean(config.token), member: config.member, monitoringEnabled: config.monitoringEnabled, consentAt: config.consentAt, ...runtime, screenLocked, appUrl: APP_URL }; }
+function publicState() {
+  const { nextCaptureAt: _nextCaptureAt, intervalMinutes: _intervalMinutes, ...visibleRuntime } = runtime;
+  return { authenticated: Boolean(config.token), member: config.member, monitoringEnabled: config.monitoringEnabled, consentAt: config.consentAt, ...visibleRuntime, screenLocked, appUrl: APP_URL };
+}
 function broadcast() { updateTray(); if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("monitor:state", publicState()); }
 function computerName() { return `${process.env.COMPUTERNAME || process.env.HOSTNAME || "Office Computer"}`.slice(0, 100); }
 
@@ -211,6 +239,22 @@ async function loadConfig() {
 async function saveConfig() {
   await mkdir(path.dirname(configFile()), { recursive: true });
   await writeFile(configFile(), JSON.stringify({ ...config, token: encryptToken(config.token) }), { mode: 0o600 });
+}
+async function syncWebSession() {
+  if (!session.defaultSession) return;
+  if (!config.token) {
+    await session.defaultSession.cookies.remove(APP_URL, COOKIE_NAME).catch(() => {});
+    return;
+  }
+  await session.defaultSession.cookies.set({
+    url: APP_URL,
+    name: COOKIE_NAME,
+    value: config.token,
+    httpOnly: true,
+    secure: APP_URL.startsWith("https://"),
+    sameSite: "lax",
+    expirationDate: Math.floor(Date.now() / 1000) + (30 * 24 * 60 * 60),
+  });
 }
 function configFile() { return path.join(app.getPath("userData"), "monitor-config.json"); }
 function encryptToken(token) { return token && safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(token).toString("base64") : ""; }
