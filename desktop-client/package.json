@@ -1,6 +1,6 @@
 {
   "name": "mr-graphar-desktop",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "MR Graphar",
   "private": true,
   "type": "module",
@@ -19,6 +19,7 @@
   "build": {
     "appId": "com.mrgraphar.workmonitor",
     "productName": "MR Graphar Work Monitor",
+    "afterPack": "scripts/after-pack.cjs",
     "asar": true,
     "files": ["src/**/*", "assets/**/*", "package.json"],
     "directories": { "output": "dist" },
