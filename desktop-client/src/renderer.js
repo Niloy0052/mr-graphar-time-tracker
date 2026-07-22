@@ -12,7 +12,6 @@ $("loginForm").addEventListener("submit", async (event) => {
   finally { setBusy(false); }
 });
 $("logout").addEventListener("click", async () => render(await window.mrGraphar.logout()));
-$("monitorToggle").addEventListener("change", async (event) => render(await window.mrGraphar.toggle(event.target.checked)));
 $("openWeb").addEventListener("click", () => window.mrGraphar.openWeb());
 $("reloadWeb").addEventListener("click", () => window.mrGraphar.reloadWeb());
 $("openPermission").addEventListener("click", () => window.mrGraphar.openPermission());
@@ -29,8 +28,7 @@ function render(next) {
   $("memberName").textContent = state.member?.name || "Employee";
   $("memberId").textContent = state.member?.id || "";
   $("statusText").textContent = state.status;
-  $("statusDot").className = state.active && state.monitoringEnabled ? "status-dot active" : "status-dot";
-  $("monitorToggle").checked = state.monitoringEnabled;
+  $("statusDot").className = state.active ? "status-dot active" : "status-dot";
   $("permissionWarning").hidden = state.permission === "granted";
   $("serverError").textContent = state.error || "";
 }
