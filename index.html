@@ -9,7 +9,7 @@
     <meta http-equiv="Expires" content="0" />
     <title>MR GRAPHAR | Employee Time Tracker</title>
     <link rel="icon" type="image/png" href="assets/mr-graphar-logo.png" />
-    <link rel="stylesheet" href="styles.css?v=20260722-08" />
+    <link rel="stylesheet" href="styles.css?v=20260722-09" />
   </head>
   <body class="booting">
     <div class="app-loading" id="appLoading" role="status" aria-live="polite">
@@ -129,7 +129,7 @@
                   <div class="punch-timeline" id="punchGrid"></div>
                 </div>
                 <div class="personal-report" id="personalReport" hidden>
-                  <div class="report-reminder" id="reportReminder" hidden><i data-lucide="bell-ring"></i><span>Your Daily Report is still pending. Submit it before finishing the day.</span></div>
+                  <div class="report-reminder" id="reportReminder" hidden><i data-lucide="sparkles"></i><span>One tiny mission left — submit today's Daily Report.</span></div>
                   <div class="report-label"><strong>Daily work report</strong><small>Add a short summary of today's work</small></div>
                   <label class="field"><span>What did you work on today?</span><textarea id="selfWorkReport" rows="5" placeholder="Write today's completed work, ongoing items, and any important notes"></textarea></label>
                   <div class="personal-report-footer"><span class="report-submit-state" id="selfReportState">Not submitted</span><button class="primary-button" id="saveSelfReport"><i data-lucide="send"></i> Submit Daily Report</button></div>
@@ -484,8 +484,12 @@
       </div>
     </dialog>
 
+    <div class="work-moment" id="workMoment" role="status" aria-live="polite" hidden>
+      <div class="work-moment-icon"><i data-lucide="sparkles"></i></div>
+      <div><strong id="workMomentTitle"></strong><span id="workMomentMessage"></span></div>
+    </div>
     <div class="toast" id="toast" role="status"></div>
     <script src="lucide.min.js?v=20260720-25"></script>
-    <script src="app.js?v=20260722-08"></script>
+    <script src="app.js?v=20260722-09"></script>
   </body>
 </html>

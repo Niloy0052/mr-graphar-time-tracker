@@ -310,6 +310,55 @@ function showToast(message) {
   showToast.timer = setTimeout(() => toast.classList.remove("show"), 2200);
 }
 
+function showWorkMoment({ title, message, icon = "sparkles", tone = "blue" }) {
+  const moment = el("workMoment");
+  if (!moment) return;
+  moment.className = `work-moment tone-${tone}`;
+  moment.querySelector(".work-moment-icon").innerHTML = `<i data-lucide="${icon}"></i>`;
+  el("workMomentTitle").textContent = title;
+  el("workMomentMessage").textContent = message;
+  moment.hidden = false;
+  requestAnimationFrame(() => moment.classList.add("show"));
+  refreshIcons();
+  clearTimeout(showWorkMoment.timer);
+  showWorkMoment.timer = setTimeout(() => {
+    moment.classList.remove("show");
+    setTimeout(() => { moment.hidden = true; }, 260);
+  }, 4200);
+}
+
+function onTimeStreak(memberId) {
+  const records = Object.values(state.entries || {})
+    .filter((entry) => entry.memberId === memberId && entry.morningIn && entry.attendance === "Present")
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  let streak = 0;
+  for (const entry of records) {
+    if (punctualityStatus(entry) !== "On Time") break;
+    streak += 1;
+  }
+  return streak;
+}
+
+function maybeShowWorkMilestone(entry, member) {
+  if (!entry?.morningIn || entry.finalOut || !member) return;
+  const lunch = lunchSession(entry);
+  if ((lunch?.start && !lunch.end) || personalSessions(entry).some((item) => !item.end)) return;
+  const hours = liveEntryHours(entry);
+  const crossed = [6, 4, 2].find((milestone) => hours >= milestone);
+  if (!crossed) return;
+  const storageKey = `mr-work-milestone-${entry.date}-${member.id}`;
+  let previous = 0;
+  try { previous = Number(sessionStorage.getItem(storageKey) || 0); } catch (_) { /* Storage can be unavailable in private mode. */ }
+  if (crossed <= previous) return;
+  try { sessionStorage.setItem(storageKey, String(crossed)); } catch (_) { /* The celebration can still be shown. */ }
+  const messages = {
+    2: "Great start — your focus is building momentum.",
+    4: "Halfway hero! Take a breath and keep the quality high.",
+    6: "Strong finish ahead — you have already made today count.",
+  };
+  showWorkMoment({ title: `${crossed}-hour milestone!`, message: messages[crossed], icon: crossed === 6 ? "trophy" : "zap", tone: crossed === 6 ? "green" : "blue" });
+}
+
 function closeAttendanceAutomation() {
   attendanceAutomationPrompt = null;
   clearInterval(attendanceAutomationCountdownTimer);
@@ -450,6 +499,7 @@ function renderSelfCheckin() {
     el("selfWorkReport").value = "";
     el("selfWorkReport").disabled = true;
     el("saveSelfReport").disabled = true;
+    el("nextActionCard").classList.remove("workday-complete");
     refreshIcons();
     return;
   }
@@ -483,7 +533,26 @@ function renderSelfCheckin() {
   const pendingLateRequest = workflow.requests.some((item) => item.kind === "late_checkin" && item.date_from === date && item.status === "Pending" && item.employee_id === member.id);
   const lateRequest = checkInClosed && !officeClosed ? (pendingLateRequest ? `<div class="late-request-pending"><i data-lucide="clock-3"></i><span>Late Check-In request pending Admin approval.</span></div>` : `<div class="late-request-box"><label><span>LATE CHECK-IN REASON</span><input id="lateCheckInReason" type="text" maxlength="500" placeholder="Why are you late?" /></label><button class="secondary-button" data-late-request><i data-lucide="send"></i> Request Late Check-In</button></div>`) : "";
   const scheduleMessage = officeClosed ? `${escapeHtml(schedule.name)} — time tracking is closed today.` : schedule.type === "special" ? `${escapeHtml(schedule.name)}: ${formatPunchTime(schedule.start)}–${formatPunchTime(schedule.end)}. Check In closes at ${formatPunchTime(schedule.cutoff)}.` : `Office starts at ${formatPunchTime(schedule.start)}. Check In after that is Late; employee Check In closes at ${formatPunchTime(schedule.cutoff)}.`;
-  el("nextActionCard").innerHTML = `<div class="time-clock-face"><div class="clock-readout"><span>CURRENT TIME</span><strong id="selfLiveClock">${liveTime}</strong></div><button class="timer-action" ${action.attr}><span class="timer-icon"><i data-lucide="${action.icon}"></i></span><strong>${action.label}</strong><small>${action.detail}</small></button><div class="tracked-readout"><span>TRACKED TODAY</span><strong id="trackedLive">${formatDuration(liveEntryHours(entry))}</strong></div></div><p class="clock-helper ${officeClosed ? "office-closed-message" : ""}">${checkInClosed && !officeClosed ? `Employee Check In closes at ${formatPunchTime(schedule.cutoff)}. Send a request to the administrator below.` : activePersonal ? "You are marked as personal out. Press Return when you come back." : lunchActive ? `Lunch time is running. Return after ${formatPunchTime(LUNCH_RETURN_DEADLINE)} will be marked Late Return.` : entry.finalOut ? "All time entries are saved for today." : scheduleMessage}</p><div class="clock-secondary-actions">${undoControl}</div>${lateRequest}${personalControls}`;
+  const complete = Boolean(entry.finalOut && !blocked);
+  el("nextActionCard").classList.toggle("workday-complete", complete);
+  if (complete) {
+    const streak = onTimeStreak(member.id);
+    const streakCopy = streak > 1 ? `${streak}-day on-time streak` : punctuality === "On Time" ? "On time today" : "Shift saved safely";
+    el("nextActionCard").innerHTML = `<div class="complete-celebration">
+      <div class="confetti-field" aria-hidden="true">${Array.from({ length: 12 }, (_, index) => `<i style="--i:${index}"></i>`).join("")}</div>
+      <div class="complete-heading"><span class="complete-icon"><i data-lucide="party-popper"></i></span><div><p>SHIFT COMPLETE</p><h3>Woohoo, ${escapeHtml(member.name)}!</h3><span>You made today count. Now go recharge — tomorrow needs you.</span></div></div>
+      <div class="complete-summary">
+        <div><i data-lucide="timer"></i><span>Effective work</span><strong>${formatDuration(entryHours(entry))}</strong></div>
+        <div><i data-lucide="sandwich"></i><span>Lunch</span><strong>${formatDuration(lunchHours(entry))}</strong></div>
+        <div><i data-lucide="briefcase-business"></i><span>Personal out</span><strong>${formatDuration(personalHours(entry))}</strong></div>
+        <div class="${reportSubmitted(entry) ? "summary-done" : "summary-pending"}"><i data-lucide="${reportSubmitted(entry) ? "file-check-2" : "file-clock"}"></i><span>Daily Report</span><strong>${reportSubmitted(entry) ? "Submitted" : "Pending"}</strong></div>
+      </div>
+      <div class="complete-footer"><span><i data-lucide="flame"></i>${escapeHtml(streakCopy)}</span><span><i data-lucide="shield-check"></i>All time entries saved</span></div>
+      <div class="clock-secondary-actions">${undoControl}</div>
+    </div>`;
+  } else {
+    el("nextActionCard").innerHTML = `<div class="time-clock-face"><div class="clock-readout"><span>CURRENT TIME</span><strong id="selfLiveClock">${liveTime}</strong></div><button class="timer-action" ${action.attr}><span class="timer-icon"><i data-lucide="${action.icon}"></i></span><strong>${action.label}</strong><small>${action.detail}</small></button><div class="tracked-readout"><span>TRACKED TODAY</span><strong id="trackedLive">${formatDuration(liveEntryHours(entry))}</strong></div></div><p class="clock-helper ${officeClosed ? "office-closed-message" : ""}">${checkInClosed && !officeClosed ? `Employee Check In closes at ${formatPunchTime(schedule.cutoff)}. Send a request to the administrator below.` : activePersonal ? "You are marked as personal out. Press Return when you come back." : lunchActive ? `Lunch time is running. Return after ${formatPunchTime(LUNCH_RETURN_DEADLINE)} will be marked Late Return.` : scheduleMessage}</p><div class="clock-secondary-actions">${undoControl}</div>${lateRequest}${personalControls}`;
+  }
   const timeline = [
     { label: "Check In", done: Boolean(entry.morningIn), active: !entry.morningIn, value: entry.morningIn ? formatPunchTime(entry.morningIn) : "Pending" },
     { label: "Lunch Break", done: Boolean(lunch?.start), active: Boolean(entry.morningIn && !lunch?.start && !activePersonal), value: lunch?.start ? formatPunchTime(lunch.start) : "Pending" },
@@ -528,6 +597,14 @@ function markPunch(key) {
   state.entries[entryKey(date, selectedSelfMemberId)] = entry;
   const lateMessage = key === "morningIn" && isLateCheckIn(entry) ? " · Late Check In" : key === "afternoonIn" && isLateLunchReturn(entry) ? " · Late Return" : "";
   saveState(); renderAll(); showToast(`${punchSteps.find((step) => step.key === key)?.label || "Time"} marked at ${formatPunchTime(entry[key])}${lateMessage}`);
+  const member = memberById(selectedSelfMemberId);
+  const moments = {
+    morningIn: { title: `Good morning, ${member?.name || "there"}!`, message: isLateCheckIn(entry) ? "You are checked in. Settle in and make the rest of today count." : "You're right on time — let's make today productive!", icon: "rocket", tone: "blue" },
+    lunchOut: { title: "Lunch mode activated", message: "Pause, refuel and come back with fresh ideas.", icon: "sandwich", tone: "amber" },
+    afternoonIn: { title: "Welcome back!", message: isLateLunchReturn(entry) ? "You're back on the clock. Let's regain the rhythm." : "Energy restored — your work timer is running again.", icon: "battery-charging", tone: "green" },
+    finalOut: { title: "Woohoo! Shift complete", message: reportSubmitted(entry) ? "Everything is saved. Time to recharge!" : "Great shift! One tiny mission remains: submit today's report.", icon: "party-popper", tone: "green" },
+  };
+  if (moments[key]) showWorkMoment(moments[key]);
 }
 
 function startPersonalOut() {
@@ -544,6 +621,7 @@ function startPersonalOut() {
   entry.updatedAt = new Date().toISOString();
   state.entries[entryKey(date, selectedSelfMemberId)] = entry;
   saveState(); renderAll(); showToast("Personal out time started");
+  showWorkMoment({ title: "Personal Out started", message: "No worries — this time will stay outside your working hours.", icon: "briefcase-business", tone: "amber" });
 }
 
 function endPersonalOut() {
@@ -559,6 +637,7 @@ function endPersonalOut() {
   entry.updatedAt = new Date().toISOString();
   state.entries[entryKey(date, selectedSelfMemberId)] = entry;
   saveState(); renderAll(); showToast(`Returned after ${formatDuration(timeDifference(active.start, active.end))}`);
+  showWorkMoment({ title: "Welcome back!", message: "Personal Out ended and your work timer is moving again.", icon: "corner-up-left", tone: "green" });
 }
 
 function renderStats() {
@@ -1310,6 +1389,7 @@ function bindEvents() {
     entry.updatedAt = new Date().toISOString();
     state.entries[entryKey(date, selectedSelfMemberId)] = entry;
     saveState(); renderAll(); showToast("Work report saved");
+    showWorkMoment({ title: "Daily Report submitted!", message: "Mission accomplished — today's work is documented.", icon: "file-check-2", tone: "green" });
   });
   el("entryForm").addEventListener("submit", (event) => {
     event.preventDefault();
@@ -1612,9 +1692,11 @@ function updateClock() {
   el("liveClock").textContent = time;
   if (el("selfLiveClock")) el("selfLiveClock").textContent = time;
   if (selectedSelfMemberId) {
-    const duration = formatDuration(liveEntryHours(getEntry(localDate(), selectedSelfMemberId)));
+    const liveEntry = getEntry(localDate(), selectedSelfMemberId);
+    const duration = formatDuration(liveEntryHours(liveEntry));
     if (el("trackedLive")) el("trackedLive").textContent = duration;
     if (el("todayHoursLive")) el("todayHoursLive").textContent = duration;
+    maybeShowWorkMilestone(liveEntry, memberById(selectedSelfMemberId));
   }
   document.querySelectorAll("[data-live-hours-member]").forEach((node) => {
     node.textContent = formatDuration(reportableHours(getEntry(localDate(), node.dataset.liveHoursMember)));
