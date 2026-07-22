@@ -9,7 +9,7 @@
     <meta http-equiv="Expires" content="0" />
     <title>MR GRAPHAR | Employee Time Tracker</title>
     <link rel="icon" type="image/png" href="assets/mr-graphar-logo.png" />
-    <link rel="stylesheet" href="styles.css?v=20260722-06" />
+    <link rel="stylesheet" href="styles.css?v=20260722-07" />
   </head>
   <body class="booting">
     <div class="app-loading" id="appLoading" role="status" aria-live="polite">
@@ -320,12 +320,30 @@
               <div><p class="eyebrow">OFFICE FINANCE</p><h2>Expenses</h2><p>Add and manage daily costs and subscription purchases without using a separate spreadsheet.</p></div>
               <button class="secondary-button" id="exportExpenses"><i data-lucide="download"></i> Export CSV</button>
             </div>
-            <div class="finance-overview" aria-label="Expense overview">
-              <article class="finance-summary-card finance-summary-primary"><span>Overall expenses</span><strong id="expenseOverallTotal">৳0.00</strong><small id="expenseOverallCount">0 saved records</small><i data-lucide="wallet-cards"></i></article>
-              <article class="finance-summary-card"><span>Daily expenses</span><strong id="expenseDailyTotal">৳0.00</strong><small id="expenseDailyCount">0 entries</small><i data-lucide="shopping-basket"></i></article>
-              <article class="finance-summary-card"><span>Subscriptions & purchases</span><strong id="expenseSubscriptionTotal">৳0.00</strong><small id="expenseSubscriptionCount">0 purchases</small><i data-lucide="badge-dollar-sign"></i></article>
-              <article class="finance-summary-card"><span>This month</span><strong id="expenseMonthTotal">৳0.00</strong><small id="expenseMonthCount">0 records</small><i data-lucide="calendar-range"></i></article>
+            <section class="panel monthly-budget-panel">
+              <div class="budget-panel-heading"><div class="budget-panel-icon"><i data-lucide="landmark"></i></div><div><p class="eyebrow">MONTHLY OFFICE FUND</p><h3>Set Monthly Expense Budget</h3><p>Enter the cash allocated for daily expenses and subscriptions at the beginning of each month.</p></div></div>
+              <form class="budget-form" id="expenseBudgetForm">
+                <label class="field"><span>Budget Month</span><input type="month" id="expenseBudgetMonth" required /></label>
+                <label class="field"><span>Daily Expenses Fund (BDT)</span><input type="number" id="expenseDailyBudget" min="0" step="0.01" required /></label>
+                <label class="field"><span>Subscription Fund (BDT)</span><input type="number" id="expenseSubscriptionBudget" min="0" step="0.01" required /></label>
+                <button class="primary-button" type="submit"><i data-lucide="save"></i> Save Monthly Fund</button>
+              </form>
+            </section>
+            <div class="finance-overview budget-overview" aria-label="Monthly budget overview">
+              <article class="finance-summary-card finance-summary-primary"><span>Monthly allocated</span><strong id="expenseMonthBudget">৳0.00</strong><small>Daily + subscription fund</small><i data-lucide="banknote"></i></article>
+              <article class="finance-summary-card"><span>Spent this month</span><strong id="expenseMonthSpent">৳0.00</strong><small id="expenseMonthSpentNote">0 saved records</small><i data-lucide="receipt"></i></article>
+              <article class="finance-summary-card finance-remaining-card"><span>Remaining balance</span><strong id="expenseMonthRemaining">৳0.00</strong><small>Available office cash</small><i data-lucide="circle-dollar-sign"></i></article>
+              <article class="finance-summary-card finance-extra-card"><span>Extra needed</span><strong id="expenseMonthExtra">৳0.00</strong><small>Amount above the fund</small><i data-lucide="triangle-alert"></i></article>
             </div>
+            <section class="annual-expense-section">
+              <div class="annual-expense-heading"><div><p class="eyebrow">YEARLY EXPENSE OVERVIEW</p><h3>Annual Spending Summary</h3></div><label class="field compact-field"><span>Year</span><input type="number" id="expenseYear" min="2020" max="2100" step="1" /></label></div>
+              <div class="finance-overview annual-overview" aria-label="Annual expense overview">
+                <article class="finance-summary-card finance-summary-primary"><span>Year total</span><strong id="expenseYearTotal">৳0.00</strong><small id="expenseYearCount">0 records this year</small><i data-lucide="chart-no-axes-combined"></i></article>
+                <article class="finance-summary-card"><span>Yearly daily expenses</span><strong id="expenseYearDaily">৳0.00</strong><small>Daily office costs</small><i data-lucide="shopping-basket"></i></article>
+                <article class="finance-summary-card"><span>Yearly subscriptions</span><strong id="expenseYearSubscription">৳0.00</strong><small>Subscriptions & purchases</small><i data-lucide="calendar-sync"></i></article>
+                <article class="finance-summary-card"><span>All-time expenses</span><strong id="expenseOverallTotal">৳0.00</strong><small id="expenseOverallCount">0 saved records</small><i data-lucide="wallet-cards"></i></article>
+              </div>
+            </section>
             <div class="business-tabs" role="tablist">
               <button class="business-tab active" type="button" role="tab" aria-selected="true" data-expense-tab="daily"><i data-lucide="receipt-text"></i><span><strong>Daily Expenses</strong><small>Office costs and purchases</small></span></button>
               <button class="business-tab" type="button" role="tab" aria-selected="false" data-expense-tab="subscription"><i data-lucide="calendar-sync"></i><span><strong>Subscriptions & Purchases</strong><small>Validity, seller and warranty</small></span></button>
@@ -339,7 +357,7 @@
               <label class="field daily-expense-field"><span>Quantity</span><input type="text" id="expenseQuantity" maxlength="40" placeholder="e.g. 2 pcs" /></label>
               <label class="field"><span>Amount (BDT)</span><input type="number" id="expenseAmount" min="0" step="0.01" required /></label>
               <label class="field daily-expense-field"><span>Payment method</span><select id="expensePayment"><option>Cash</option><option>Bank</option><option>Card</option><option>bKash</option><option>Nagad</option><option>Other</option></select></label>
-              <label class="field"><span>Seller / Shop</span><input type="text" id="expenseSeller" maxlength="120" /></label>
+              <label class="field subscription-expense-field" hidden><span>Seller / Shop</span><input type="text" id="expenseSeller" maxlength="120" /></label>
               <label class="field subscription-expense-field" hidden><span>Validity</span><input type="text" id="expenseValidity" maxlength="60" placeholder="e.g. 30 days" /></label>
               <label class="field subscription-expense-field" hidden><span>Expiry / Last date</span><input type="date" id="expenseExpiry" /></label>
               <label class="field subscription-expense-field" hidden><span>Refund / Warranty</span><input type="text" id="expenseWarranty" maxlength="180" /></label>
@@ -348,7 +366,7 @@
             </form>
             <div class="business-toolbar panel-flat">
               <label class="field compact-field"><span>Month</span><input type="month" id="expenseMonth" /></label>
-              <label class="field search-field"><span>Search</span><input type="search" id="expenseSearch" placeholder="Product or seller" /></label>
+              <label class="field search-field"><span>Search</span><input type="search" id="expenseSearch" placeholder="Product or note" /></label>
               <div class="business-total"><span>Filtered total</span><strong id="expenseTotal">৳0.00</strong></div>
             </div>
             <section class="panel data-panel"><div class="table-scroll"><table class="data-table expense-table"><thead id="expenseTableHead"></thead><tbody id="expenseTableBody"></tbody></table></div></section>
@@ -476,6 +494,6 @@
 
     <div class="toast" id="toast" role="status"></div>
     <script src="lucide.min.js?v=20260720-25"></script>
-    <script src="app.js?v=20260722-06"></script>
+    <script src="app.js?v=20260722-07"></script>
   </body>
 </html>

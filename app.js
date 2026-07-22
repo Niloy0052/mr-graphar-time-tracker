@@ -72,7 +72,7 @@ let requestNotificationsReady = false;
 let attendanceAutomationPrompt = null;
 let attendanceAutomationBusy = false;
 let attendanceAutomationCountdownTimer = null;
-let businessData = { expenses: [], subscriptions: [] };
+let businessData = { expenses: [], subscriptions: [], budgets: [] };
 let activeExpenseTab = "daily";
 
 const el = (id) => document.getElementById(id);
@@ -722,6 +722,8 @@ async function refreshBusinessData() {
   if (!API_MODE) {
     businessData.expenses = state.officeExpenses || [];
     businessData.subscriptions = state.sharedSubscriptions || [];
+    businessData.budgets = state.officeExpenseBudgets || [];
+    if (el("expenseBudgetMonth")) loadExpenseBudgetForm(el("expenseBudgetMonth").value || currentMonth());
     return;
   }
   const subscriptionResult = await apiFetch("/api/subscriptions");
@@ -729,7 +731,9 @@ async function refreshBusinessData() {
   if (isAdmin()) {
     const expenseResult = await apiFetch("/api/office/expenses");
     businessData.expenses = expenseResult.records || [];
-  } else businessData.expenses = [];
+    businessData.budgets = expenseResult.budgets || [];
+  } else { businessData.expenses = []; businessData.budgets = []; }
+  if (el("expenseBudgetMonth")) loadExpenseBudgetForm(el("expenseBudgetMonth").value || currentMonth());
 }
 
 function normalizedRecordDate(value) { return String(value || "").slice(0, 10); }
@@ -745,6 +749,7 @@ function setExpenseTab(kind) {
   });
   document.querySelectorAll(".daily-expense-field").forEach((node) => node.hidden = activeExpenseTab !== "daily");
   document.querySelectorAll(".subscription-expense-field").forEach((node) => node.hidden = activeExpenseTab !== "subscription");
+  el("expenseSearch").placeholder = activeExpenseTab === "daily" ? "Product or note" : "Product, seller or note";
   el("expenseFormTitle").textContent = activeExpenseTab === "daily" ? "Add Daily Expense" : "Add Subscription Purchase";
   el("expenseFormHint").textContent = activeExpenseTab === "daily" ? "Record an office expense in a few simple fields." : "Track a purchased service, validity, expiry and warranty details.";
   resetExpenseForm(false);
@@ -770,6 +775,20 @@ function expenseClientRecord(record) {
   };
 }
 
+function expenseBudgetRecord(record) {
+  return { month: record.month_key || record.month || "", dailyBudget: Number(record.daily_budget ?? record.dailyBudget ?? 0), subscriptionBudget: Number(record.subscription_budget ?? record.subscriptionBudget ?? 0) };
+}
+
+function selectedExpenseBudget(month) {
+  return businessData.budgets.map(expenseBudgetRecord).find((record) => record.month === month) || { month, dailyBudget: 0, subscriptionBudget: 0 };
+}
+
+function loadExpenseBudgetForm(month) {
+  const budget = selectedExpenseBudget(month);
+  el("expenseDailyBudget").value = budget.dailyBudget || "";
+  el("expenseSubscriptionBudget").value = budget.subscriptionBudget || "";
+}
+
 function renderExpenses() {
   if (!el("expenseTableBody")) return;
   const month = el("expenseMonth").value || currentMonth();
@@ -778,24 +797,40 @@ function renderExpenses() {
   const dailyRecords = allRecords.filter((record) => record.kind === "daily");
   const subscriptionRecords = allRecords.filter((record) => record.kind === "subscription");
   const monthRecords = allRecords.filter((record) => !month || record.date.startsWith(month));
+  const monthDailyRecords = monthRecords.filter((record) => record.kind === "daily");
+  const monthSubscriptionRecords = monthRecords.filter((record) => record.kind === "subscription");
+  const budget = selectedExpenseBudget(month);
+  const monthlyAllocated = budget.dailyBudget + budget.subscriptionBudget;
+  const monthlySpent = monthRecords.reduce((sum, record) => sum + record.amount, 0);
+  const monthlyRemaining = Math.max(0, monthlyAllocated - monthlySpent);
+  const monthlyExtra = Math.max(0, monthlySpent - monthlyAllocated);
+  const selectedYear = String(el("expenseYear").value || localDate().slice(0, 4));
+  const yearRecords = allRecords.filter((record) => record.date.startsWith(`${selectedYear}-`));
+  const yearDaily = yearRecords.filter((record) => record.kind === "daily").reduce((sum, record) => sum + record.amount, 0);
+  const yearSubscriptions = yearRecords.filter((record) => record.kind === "subscription").reduce((sum, record) => sum + record.amount, 0);
   el("expenseOverallTotal").textContent = money(allRecords.reduce((sum, record) => sum + record.amount, 0));
   el("expenseOverallCount").textContent = `${allRecords.length} saved ${allRecords.length === 1 ? "record" : "records"}`;
-  el("expenseDailyTotal").textContent = money(dailyRecords.reduce((sum, record) => sum + record.amount, 0));
-  el("expenseDailyCount").textContent = `${dailyRecords.length} ${dailyRecords.length === 1 ? "entry" : "entries"}`;
-  el("expenseSubscriptionTotal").textContent = money(subscriptionRecords.reduce((sum, record) => sum + record.amount, 0));
-  el("expenseSubscriptionCount").textContent = `${subscriptionRecords.length} ${subscriptionRecords.length === 1 ? "purchase" : "purchases"}`;
-  el("expenseMonthTotal").textContent = money(monthRecords.reduce((sum, record) => sum + record.amount, 0));
-  el("expenseMonthCount").textContent = `${monthRecords.length} ${monthRecords.length === 1 ? "record" : "records"}`;
+  el("expenseMonthBudget").textContent = money(monthlyAllocated);
+  el("expenseMonthSpent").textContent = money(monthlySpent);
+  el("expenseMonthSpentNote").textContent = `${monthDailyRecords.length} daily · ${monthSubscriptionRecords.length} subscription`;
+  el("expenseMonthRemaining").textContent = money(monthlyRemaining);
+  el("expenseMonthExtra").textContent = money(monthlyExtra);
+  el("expenseMonthRemaining").closest(".finance-summary-card").classList.toggle("has-no-balance", monthlyRemaining === 0 && monthlySpent > 0);
+  el("expenseMonthExtra").closest(".finance-summary-card").classList.toggle("has-extra", monthlyExtra > 0);
+  el("expenseYearTotal").textContent = money(yearDaily + yearSubscriptions);
+  el("expenseYearCount").textContent = `${yearRecords.length} ${yearRecords.length === 1 ? "record" : "records"} in ${selectedYear}`;
+  el("expenseYearDaily").textContent = money(yearDaily);
+  el("expenseYearSubscription").textContent = money(yearSubscriptions);
   const records = allRecords.filter((record) => record.kind === activeExpenseTab && (!month || record.date.startsWith(month)) && (!query || `${record.name} ${record.seller} ${record.note}`.toLowerCase().includes(query)));
   el("expenseTotal").textContent = money(records.reduce((sum, record) => sum + record.amount, 0));
   el("expenseTableHead").innerHTML = activeExpenseTab === "daily"
-    ? `<tr><th>Date</th><th>Product / Expense</th><th>Quantity</th><th>Amount</th><th>Payment</th><th>Seller / Shop</th><th>Note</th><th></th></tr>`
+    ? `<tr><th>Date</th><th>Product / Expense</th><th>Quantity</th><th>Amount</th><th>Payment</th><th>Note</th><th></th></tr>`
     : `<tr><th>Purchase Date</th><th>Product / Service</th><th>Price</th><th>Validity</th><th>Seller</th><th>Expiry</th><th>Refund / Warranty</th><th></th></tr>`;
   el("expenseTableBody").innerHTML = records.length ? records.map((record) => activeExpenseTab === "daily" ? `<tr>
-    <td>${formatStoredDate(record.date)}</td><td><strong>${escapeHtml(record.name)}</strong></td><td>${escapeHtml(record.quantity || "—")}</td><td><strong>${money(record.amount)}</strong></td><td>${escapeHtml(record.payment || "—")}</td><td>${escapeHtml(record.seller || "—")}</td><td>${escapeHtml(record.note || "—")}</td><td><button class="icon-button" data-edit-expense="${record.id}"><i data-lucide="pencil"></i></button></td>
+    <td>${formatStoredDate(record.date)}</td><td><strong>${escapeHtml(record.name)}</strong></td><td>${escapeHtml(record.quantity || "—")}</td><td><strong>${money(record.amount)}</strong></td><td>${escapeHtml(record.payment || "—")}</td><td>${escapeHtml(record.note || "—")}</td><td><button class="icon-button" data-edit-expense="${record.id}"><i data-lucide="pencil"></i></button></td>
   </tr>` : `<tr>
-    <td>${formatStoredDate(record.date)}</td><td><strong>${escapeHtml(record.name)}</strong></td><td><strong>${money(record.amount)}</strong></td><td>${escapeHtml(record.validity || "—")}</td><td>${escapeHtml(record.seller || "—")}</td><td>${record.expiry ? formatStoredDate(record.expiry) : "—"}</td><td>${escapeHtml(record.warranty || "—")}</td><td><button class="icon-button" data-edit-expense="${record.id}"><i data-lucide="pencil"></i></button></td>
-  </tr>`).join("") : `<tr><td colspan="8"><div class="empty-table-state">No records found for this month.</div></td></tr>`;
+    <td><div class="purchase-date-cell"><span>Purchased</span><strong>${formatStoredDate(record.date)}</strong></div></td><td><strong>${escapeHtml(record.name)}</strong></td><td><strong>${money(record.amount)}</strong></td><td>${escapeHtml(record.validity || "—")}</td><td>${escapeHtml(record.seller || "—")}</td><td><div class="purchase-expiry-cell"><strong>${record.expiry ? formatStoredDate(record.expiry) : "No expiry"}</strong><small class="${subscriptionExpiryInfo(record.expiry).tone}">${subscriptionExpiryInfo(record.expiry).label}</small></div></td><td>${escapeHtml(record.warranty || "—")}</td><td><button class="icon-button" data-edit-expense="${record.id}"><i data-lucide="pencil"></i></button></td>
+  </tr>`).join("") : `<tr><td colspan="${activeExpenseTab === "daily" ? 7 : 8}"><div class="empty-table-state">No records found for this month.</div></td></tr>`;
 }
 
 function editExpense(id) {
@@ -1115,7 +1150,7 @@ function bindEvents() {
   el("logoutButton").addEventListener("click", async () => {
     if (API_MODE) await apiFetch("/api/logout", { method: "POST", body: "{}" }).catch(() => {});
     else sessionStorage.removeItem(SESSION_KEY);
-    session = null; selectedSelfMemberId = null; workflow = { requests: [], holidays: [], weeklyOffDays: ["5"] }; businessData = { expenses: [], subscriptions: [] }; knownPendingRequestIds = new Set(); requestNotificationsReady = false; applySession(); el("loginForm").reset();
+    session = null; selectedSelfMemberId = null; workflow = { requests: [], holidays: [], weeklyOffDays: ["5"] }; businessData = { expenses: [], subscriptions: [], budgets: [] }; knownPendingRequestIds = new Set(); requestNotificationsReady = false; applySession(); el("loginForm").reset();
   });
   el("loginForm").addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -1361,7 +1396,41 @@ function bindEvents() {
     state[id] = el(id).value; saveState(); renderAll(); showToast("Office schedule updated");
   }));
   document.querySelectorAll("[data-expense-tab]").forEach((button) => button.addEventListener("click", () => setExpenseTab(button.dataset.expenseTab)));
-  ["expenseMonth", "expenseSearch"].forEach((id) => el(id).addEventListener("input", renderExpenses));
+  el("expenseMonth").addEventListener("input", () => {
+    const month = el("expenseMonth").value || currentMonth();
+    el("expenseBudgetMonth").value = month;
+    loadExpenseBudgetForm(month);
+    renderExpenses();
+  });
+  el("expenseBudgetMonth").addEventListener("input", () => {
+    const month = el("expenseBudgetMonth").value || currentMonth();
+    el("expenseMonth").value = month;
+    loadExpenseBudgetForm(month);
+    renderExpenses();
+  });
+  el("expenseSearch").addEventListener("input", renderExpenses);
+  el("expenseYear").addEventListener("input", renderExpenses);
+  el("expenseBudgetForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const payload = {
+      month: el("expenseBudgetMonth").value,
+      dailyBudget: Number(el("expenseDailyBudget").value || 0),
+      subscriptionBudget: Number(el("expenseSubscriptionBudget").value || 0),
+    };
+    try {
+      if (API_MODE) await apiFetch("/api/office/budget", { method: "PUT", body: JSON.stringify(payload) });
+      else {
+        const record = { month: payload.month, dailyBudget: payload.dailyBudget, subscriptionBudget: payload.subscriptionBudget };
+        businessData.budgets = [...businessData.budgets.filter((item) => expenseBudgetRecord(item).month !== payload.month), record];
+        state.officeExpenseBudgets = businessData.budgets;
+        saveState();
+      }
+      await refreshBusinessData();
+      renderExpenses();
+      refreshIcons();
+      showToast("Monthly fund saved");
+    } catch (error) { showToast(error.message); }
+  });
   el("cancelExpenseEdit").addEventListener("click", () => resetExpenseForm());
   el("deleteExpense").addEventListener("click", async () => {
     const id = el("expenseId").value;
@@ -1375,7 +1444,7 @@ function bindEvents() {
   el("expenseForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     const id = el("expenseId").value;
-    const payload = { kind: activeExpenseTab, date: el("expenseDate").value, name: el("expenseName").value.trim(), quantity: el("expenseQuantity").value.trim(), amount: Number(el("expenseAmount").value), payment: el("expensePayment").value, seller: el("expenseSeller").value.trim(), validity: el("expenseValidity").value.trim(), expiry: el("expenseExpiry").value, warranty: el("expenseWarranty").value.trim(), note: el("expenseNote").value.trim() };
+    const payload = { kind: activeExpenseTab, date: el("expenseDate").value, name: el("expenseName").value.trim(), quantity: activeExpenseTab === "daily" ? el("expenseQuantity").value.trim() : "", amount: Number(el("expenseAmount").value), payment: activeExpenseTab === "daily" ? el("expensePayment").value : "", seller: activeExpenseTab === "subscription" ? el("expenseSeller").value.trim() : "", validity: activeExpenseTab === "subscription" ? el("expenseValidity").value.trim() : "", expiry: activeExpenseTab === "subscription" ? el("expenseExpiry").value : "", warranty: activeExpenseTab === "subscription" ? el("expenseWarranty").value.trim() : "", note: el("expenseNote").value.trim() };
     try {
       if (API_MODE) await apiFetch(id ? `/api/office/expenses/${id}` : "/api/office/expenses", { method: id ? "PATCH" : "POST", body: JSON.stringify(payload) });
       else {
@@ -1429,8 +1498,12 @@ function bindEvents() {
 
 function exportExpensesCsv() {
   const records = businessData.expenses.map(expenseClientRecord).filter((record) => record.kind === activeExpenseTab && record.date.startsWith(el("expenseMonth").value || currentMonth()));
-  const header = ["Type", "Date", "Product / Expense", "Quantity", "Amount BDT", "Payment", "Seller", "Validity", "Expiry", "Refund / Warranty", "Note"];
-  const rows = records.map((record) => [record.kind, record.date, record.name, record.quantity, record.amount.toFixed(2), record.payment, record.seller, record.validity, record.expiry, record.warranty, record.note]);
+  const header = activeExpenseTab === "daily"
+    ? ["Date", "Product / Expense", "Quantity", "Amount BDT", "Payment", "Note"]
+    : ["Purchase Date", "Product / Service", "Price BDT", "Validity", "Seller", "Expiry Date", "Refund / Warranty", "Note"];
+  const rows = records.map((record) => activeExpenseTab === "daily"
+    ? [record.date, record.name, record.quantity, record.amount.toFixed(2), record.payment, record.note]
+    : [record.date, record.name, record.amount.toFixed(2), record.validity, record.seller, record.expiry, record.warranty, record.note]);
   const csv = [header, ...rows].map((row) => row.map((cell) => `"${String(cell || "").replaceAll('"', '""')}"`).join(",")).join("\n");
   const link = document.createElement("a"); link.href = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" })); link.download = `office-${activeExpenseTab}-expenses-${el("expenseMonth").value || currentMonth()}.csv`; link.click(); URL.revokeObjectURL(link.href); showToast("Expense CSV created");
 }
@@ -1560,6 +1633,8 @@ async function initializeApp() {
   el("captureDate").value = localDate();
   el("expenseDate").value = localDate();
   el("expenseMonth").value = currentMonth();
+  el("expenseBudgetMonth").value = currentMonth();
+  el("expenseYear").value = localDate().slice(0, 4);
   el("leaveFrom").value = localDate();
   el("leaveTo").value = localDate();
   el("officeHolidayFrom").value = localDate();

@@ -70,6 +70,7 @@ async function handleApi(request, env, url) {
   if (url.pathname === "/api/account/password" && request.method === "PATCH") return changeOwnPassword(request, env, auth);
   if (url.pathname === "/api/office/expenses" && request.method === "GET") return listExpenses(env, auth, url);
   if (url.pathname === "/api/office/expenses" && request.method === "POST") return createExpense(request, env, auth);
+  if (url.pathname === "/api/office/budget" && request.method === "PUT") return saveExpenseBudget(request, env, auth);
   const expenseMatch = url.pathname.match(/^\/api\/office\/expenses\/(\d+)$/);
   if (expenseMatch && request.method === "PATCH") return updateExpense(request, env, auth, Number(expenseMatch[1]));
   if (expenseMatch && request.method === "DELETE") return deleteExpense(env, auth, Number(expenseMatch[1]));
@@ -134,6 +135,13 @@ async function ensureFeatureTables(env) {
       updated_at VARCHAR(40) NOT NULL,
       INDEX idx_office_expenses_date (expense_date),
       INDEX idx_office_expenses_kind (expense_kind)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS office_expense_budgets (
+      month_key CHAR(7) NOT NULL PRIMARY KEY,
+      daily_budget DECIMAL(12,2) NOT NULL DEFAULT 0,
+      subscription_budget DECIMAL(12,2) NOT NULL DEFAULT 0,
+      updated_by BIGINT UNSIGNED NOT NULL,
+      updated_at VARCHAR(40) NOT NULL
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS shared_subscriptions (
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -823,7 +831,22 @@ async function listExpenses(env, auth, url) {
   const rows = await env.DB.prepare(`SELECT id, expense_kind, expense_date, product_name, quantity, amount, payment_method, seller_name,
     validity, expiry_date, warranty_note, note, created_at, updated_at FROM office_expenses
     ${conditions.length ? `WHERE ${conditions.join(" AND ")}` : ""} ORDER BY expense_date DESC, id DESC LIMIT 2000`).bind(...values).all();
-  return json({ records: rows.results });
+  const budgets = await env.DB.prepare("SELECT month_key, daily_budget, subscription_budget, updated_at FROM office_expense_budgets ORDER BY month_key DESC LIMIT 120").all();
+  return json({ records: rows.results, budgets: budgets.results });
+}
+
+async function saveExpenseBudget(request, env, auth) {
+  requireAdmin(auth);
+  const body = await readJson(request);
+  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(body.month || "")) ? String(body.month) : "";
+  const dailyBudget = Math.max(0, Math.min(100_000_000, Number(body.dailyBudget) || 0));
+  const subscriptionBudget = Math.max(0, Math.min(100_000_000, Number(body.subscriptionBudget) || 0));
+  if (!month) throw new HttpError(400, "A valid budget month is required.");
+  const now = new Date().toISOString();
+  await env.DB.prepare(`INSERT INTO office_expense_budgets (month_key, daily_budget, subscription_budget, updated_by, updated_at)
+    VALUES (?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE daily_budget = VALUES(daily_budget), subscription_budget = VALUES(subscription_budget), updated_by = VALUES(updated_by), updated_at = VALUES(updated_at)`)
+    .bind(month, dailyBudget, subscriptionBudget, auth.userId, now).run();
+  return json({ ok: true });
 }
 
 async function createExpense(request, env, auth) {
