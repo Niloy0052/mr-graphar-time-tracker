@@ -1,5 +1,6 @@
 const $ = (id) => document.getElementById(id);
 let state;
+document.documentElement.dataset.platform = window.mrGraphar.platform;
 
 window.mrGraphar.onState(render);
 window.mrGraphar.getState().then(render);

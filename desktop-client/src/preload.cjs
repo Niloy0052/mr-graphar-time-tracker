@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("mrGraphar", {
+  platform: process.platform,
   getState: () => ipcRenderer.invoke("monitor:get-state"),
   login: (credentials) => ipcRenderer.invoke("monitor:login", credentials),
   logout: () => ipcRenderer.invoke("monitor:logout"),
