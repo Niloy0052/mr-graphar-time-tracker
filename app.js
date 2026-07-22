@@ -738,9 +738,15 @@ function money(value) { return `৳${Number(value || 0).toLocaleString("en-BD", 
 function setExpenseTab(kind) {
   activeExpenseTab = kind === "subscription" ? "subscription" : "daily";
   el("expenseKind").value = activeExpenseTab;
-  document.querySelectorAll("[data-expense-tab]").forEach((button) => button.classList.toggle("active", button.dataset.expenseTab === activeExpenseTab));
+  document.querySelectorAll("[data-expense-tab]").forEach((button) => {
+    const selected = button.dataset.expenseTab === activeExpenseTab;
+    button.classList.toggle("active", selected);
+    button.setAttribute("aria-selected", String(selected));
+  });
   document.querySelectorAll(".daily-expense-field").forEach((node) => node.hidden = activeExpenseTab !== "daily");
   document.querySelectorAll(".subscription-expense-field").forEach((node) => node.hidden = activeExpenseTab !== "subscription");
+  el("expenseFormTitle").textContent = activeExpenseTab === "daily" ? "Add Daily Expense" : "Add Subscription Purchase";
+  el("expenseFormHint").textContent = activeExpenseTab === "daily" ? "Record an office expense in a few simple fields." : "Track a purchased service, validity, expiry and warranty details.";
   resetExpenseForm(false);
   renderExpenses();
 }
@@ -768,7 +774,19 @@ function renderExpenses() {
   if (!el("expenseTableBody")) return;
   const month = el("expenseMonth").value || currentMonth();
   const query = el("expenseSearch").value.trim().toLowerCase();
-  const records = businessData.expenses.map(expenseClientRecord).filter((record) => record.kind === activeExpenseTab && (!month || record.date.startsWith(month)) && (!query || `${record.name} ${record.seller} ${record.note}`.toLowerCase().includes(query)));
+  const allRecords = businessData.expenses.map(expenseClientRecord);
+  const dailyRecords = allRecords.filter((record) => record.kind === "daily");
+  const subscriptionRecords = allRecords.filter((record) => record.kind === "subscription");
+  const monthRecords = allRecords.filter((record) => !month || record.date.startsWith(month));
+  el("expenseOverallTotal").textContent = money(allRecords.reduce((sum, record) => sum + record.amount, 0));
+  el("expenseOverallCount").textContent = `${allRecords.length} saved ${allRecords.length === 1 ? "record" : "records"}`;
+  el("expenseDailyTotal").textContent = money(dailyRecords.reduce((sum, record) => sum + record.amount, 0));
+  el("expenseDailyCount").textContent = `${dailyRecords.length} ${dailyRecords.length === 1 ? "entry" : "entries"}`;
+  el("expenseSubscriptionTotal").textContent = money(subscriptionRecords.reduce((sum, record) => sum + record.amount, 0));
+  el("expenseSubscriptionCount").textContent = `${subscriptionRecords.length} ${subscriptionRecords.length === 1 ? "purchase" : "purchases"}`;
+  el("expenseMonthTotal").textContent = money(monthRecords.reduce((sum, record) => sum + record.amount, 0));
+  el("expenseMonthCount").textContent = `${monthRecords.length} ${monthRecords.length === 1 ? "record" : "records"}`;
+  const records = allRecords.filter((record) => record.kind === activeExpenseTab && (!month || record.date.startsWith(month)) && (!query || `${record.name} ${record.seller} ${record.note}`.toLowerCase().includes(query)));
   el("expenseTotal").textContent = money(records.reduce((sum, record) => sum + record.amount, 0));
   el("expenseTableHead").innerHTML = activeExpenseTab === "daily"
     ? `<tr><th>Date</th><th>Product / Expense</th><th>Quantity</th><th>Amount</th><th>Payment</th><th>Seller / Shop</th><th>Note</th><th></th></tr>`
@@ -795,6 +813,10 @@ function subscriptionInitial(brand) { return String(brand || "S").slice(0, 2).to
 function renderSubscriptions() {
   if (!el("subscriptionGrid")) return;
   const records = businessData.subscriptions || [];
+  const active = records.filter((record) => (record.status || "Active") === "Active").length;
+  const expiring = records.filter((record) => record.status === "Expiring").length;
+  const expired = records.filter((record) => record.status === "Expired").length;
+  el("subscriptionSummary").innerHTML = `<article><span>Available services</span><strong>${records.length}</strong><small>Visible to your account</small></article><article><span>Active</span><strong>${active}</strong><small>Ready to use</small></article><article><span>Expiring</span><strong>${expiring}</strong><small>Needs attention</small></article><article><span>Expired</span><strong>${expired}</strong><small>Renew or replace</small></article>`;
   el("subscriptionGrid").innerHTML = records.length ? records.map((record) => `<article class="subscription-card">
     <div class="subscription-card-head"><div class="service-logo ${subscriptionBrandClass(record.brand)}">${subscriptionInitial(record.brand)}</div><div><strong>${escapeHtml(record.name)}</strong><small>${escapeHtml(record.brand || "Office service")}</small></div>${statusBadge(record.status || "Active")}</div>
     <div class="credential-row"><span>Login</span><code>${escapeHtml(record.login)}</code><button class="icon-button copy-credential" data-copy-value="${escapeHtml(record.login)}" title="Copy login"><i data-lucide="copy"></i></button></div>
@@ -802,7 +824,7 @@ function renderSubscriptions() {
     <div class="subscription-meta"><span><i data-lucide="calendar-days"></i>${record.expiry ? formatStoredDate(normalizedRecordDate(record.expiry)) : "No expiry"}</span><span><i data-lucide="users"></i>${record.everyone ? "Everyone" : `${record.members?.length || 0} employees`}</span></div>
     ${record.note ? `<p class="subscription-note">${escapeHtml(record.note)}</p>` : ""}
     ${isAdmin() ? `<button class="secondary-button edit-subscription" data-edit-subscription="${record.id}"><i data-lucide="pencil"></i> Edit</button>` : ""}
-  </article>`).join("") : `<div class="empty-business-state"><i data-lucide="key-round"></i><strong>No subscription access added yet</strong><span>An administrator can add the first office subscription.</span></div>`;
+  </article>`).join("") : `<div class="empty-business-state"><i data-lucide="key-round"></i><strong>No subscription access added yet</strong><span>An administrator can add the first office subscription.</span>${isAdmin() ? `<button class="primary-button" type="button" data-open-subscription><i data-lucide="plus"></i> Add First Subscription</button>` : ""}</div>`;
 }
 
 function openSubscriptionDialog(id = "") {
@@ -810,6 +832,7 @@ function openSubscriptionDialog(id = "") {
   el("subscriptionForm").reset(); el("subscriptionId").value = record?.id || ""; el("subscriptionDialogTitle").textContent = record ? "Edit Subscription" : "Add Subscription";
   el("subscriptionName").value = record?.name || ""; el("subscriptionBrand").value = record?.brand || "Other"; el("subscriptionLogin").value = record?.login || "";
   el("subscriptionSecret").value = ""; el("subscriptionExpiry").value = normalizedRecordDate(record?.expiry); el("subscriptionStatus").value = record?.status || "Active"; el("subscriptionNote").value = record?.note || "";
+  el("subscriptionSecret").required = !record;
   el("subscriptionEveryone").checked = record ? Boolean(record.everyone) : true;
   el("subscriptionMemberAccess").innerHTML = state.members.map((member) => `<label><input type="checkbox" value="${member.id}" ${record?.members?.includes(member.id) ? "checked" : ""} /> ${escapeHtml(member.name)}</label>`).join("");
   el("deleteSubscription").hidden = !record; el("subscriptionMemberAccess").classList.toggle("is-disabled", el("subscriptionEveryone").checked);
@@ -1187,6 +1210,8 @@ function bindEvents() {
     if (editExpenseButton) editExpense(editExpenseButton.dataset.editExpense);
     const editSubscriptionButton = event.target.closest("[data-edit-subscription]");
     if (editSubscriptionButton) openSubscriptionDialog(editSubscriptionButton.dataset.editSubscription);
+    const openSubscriptionButton = event.target.closest("[data-open-subscription]");
+    if (openSubscriptionButton && isAdmin()) openSubscriptionDialog();
     const revealCredential = event.target.closest(".reveal-credential");
     if (revealCredential) {
       const value = revealCredential.parentElement.querySelector(".secret-value");

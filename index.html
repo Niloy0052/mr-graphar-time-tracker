@@ -9,7 +9,7 @@
     <meta http-equiv="Expires" content="0" />
     <title>MR GRAPHAR | Employee Time Tracker</title>
     <link rel="icon" type="image/png" href="assets/mr-graphar-logo.png" />
-    <link rel="stylesheet" href="styles.css?v=20260721-03" />
+    <link rel="stylesheet" href="styles.css?v=20260722-04" />
   </head>
   <body class="booting">
     <div class="app-loading" id="appLoading" role="status" aria-live="polite">
@@ -320,13 +320,20 @@
               <div><p class="eyebrow">OFFICE FINANCE</p><h2>Expenses</h2><p>Add and manage daily costs and subscription purchases without using a separate spreadsheet.</p></div>
               <button class="secondary-button" id="exportExpenses"><i data-lucide="download"></i> Export CSV</button>
             </div>
+            <div class="finance-overview" aria-label="Expense overview">
+              <article class="finance-summary-card finance-summary-primary"><span>Overall expenses</span><strong id="expenseOverallTotal">৳0.00</strong><small id="expenseOverallCount">0 saved records</small><i data-lucide="wallet-cards"></i></article>
+              <article class="finance-summary-card"><span>Daily expenses</span><strong id="expenseDailyTotal">৳0.00</strong><small id="expenseDailyCount">0 entries</small><i data-lucide="shopping-basket"></i></article>
+              <article class="finance-summary-card"><span>Subscriptions & purchases</span><strong id="expenseSubscriptionTotal">৳0.00</strong><small id="expenseSubscriptionCount">0 purchases</small><i data-lucide="badge-dollar-sign"></i></article>
+              <article class="finance-summary-card"><span>This month</span><strong id="expenseMonthTotal">৳0.00</strong><small id="expenseMonthCount">0 records</small><i data-lucide="calendar-range"></i></article>
+            </div>
             <div class="business-tabs" role="tablist">
-              <button class="business-tab active" type="button" data-expense-tab="daily">Daily Expenses</button>
-              <button class="business-tab" type="button" data-expense-tab="subscription">Subscriptions & Purchases</button>
+              <button class="business-tab active" type="button" role="tab" aria-selected="true" data-expense-tab="daily"><i data-lucide="receipt-text"></i><span><strong>Daily Expenses</strong><small>Office costs and purchases</small></span></button>
+              <button class="business-tab" type="button" role="tab" aria-selected="false" data-expense-tab="subscription"><i data-lucide="calendar-sync"></i><span><strong>Subscriptions & Purchases</strong><small>Validity, seller and warranty</small></span></button>
             </div>
             <form class="panel business-form" id="expenseForm">
               <input type="hidden" id="expenseId" />
               <input type="hidden" id="expenseKind" value="daily" />
+              <div class="business-form-heading"><div class="business-form-icon"><i data-lucide="plus"></i></div><div><h3 id="expenseFormTitle">Add Daily Expense</h3><p id="expenseFormHint">Record an office expense in a few simple fields.</p></div></div>
               <label class="field"><span>Date</span><input type="date" id="expenseDate" required /></label>
               <label class="field"><span>Product / Expense name</span><input type="text" id="expenseName" maxlength="120" required /></label>
               <label class="field daily-expense-field"><span>Quantity</span><input type="text" id="expenseQuantity" maxlength="40" placeholder="e.g. 2 pcs" /></label>
@@ -352,6 +359,8 @@
               <div><p class="eyebrow">SHARED OFFICE TOOLS</p><h2>Subscription Access</h2><p>Approved login access for Adobe, ChatGPT, Magnific and other office services.</p></div>
               <button class="primary-button admin-only" id="addSubscription" type="button"><i data-lucide="plus"></i> Add Subscription</button>
             </div>
+            <div class="subscription-summary" id="subscriptionSummary"></div>
+            <div class="subscription-admin-note admin-only"><i data-lucide="shield-check"></i><div><strong>Administrator controls</strong><span>Use “Add Subscription” to save a service, login instructions and employee access.</span></div><button class="secondary-button" type="button" data-open-subscription><i data-lucide="plus"></i> Add New</button></div>
             <div class="subscription-grid" id="subscriptionGrid"></div>
             <dialog class="business-dialog" id="subscriptionDialog">
               <form method="dialog" id="subscriptionForm">
@@ -465,6 +474,6 @@
 
     <div class="toast" id="toast" role="status"></div>
     <script src="lucide.min.js?v=20260720-25"></script>
-    <script src="app.js?v=20260721-27"></script>
+    <script src="app.js?v=20260722-04"></script>
   </body>
 </html>
