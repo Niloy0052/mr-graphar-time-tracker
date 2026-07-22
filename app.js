@@ -841,7 +841,7 @@ async function renderCaptures() {
       const captured = new Date(item.requested_at);
       const time = Number.isNaN(captured.getTime()) ? "Unknown time" : captured.toLocaleTimeString("en-US", { timeZone: TIME_ZONE, hour: "2-digit", minute: "2-digit" });
       const imageUrl = `/api/admin/captures/${item.id}/image`;
-      return `<article class="screenshot-card"><a href="${imageUrl}" target="_blank" rel="noopener"><img loading="lazy" src="${imageUrl}" alt="Work screenshot from ${escapeHtml(item.employee_name || item.employee_id)} at ${time}" /></a><div class="screenshot-card-body"><div><strong>${escapeHtml(item.employee_name || item.employee_id)}</strong><small>${time} · ${escapeHtml(item.app_name || "Desktop Screen")}</small></div><span class="status-badge status-completed">Saved</span></div></article>`;
+      return `<article class="screenshot-card"><a href="${imageUrl}" target="_blank" rel="noopener"><img loading="lazy" src="${imageUrl}" alt="Work screenshot from ${escapeHtml(item.employee_name || item.employee_id)} at ${time}" /></a><div class="screenshot-card-body"><div><strong>${escapeHtml(item.employee_name || item.employee_id)}</strong><small>${time} · ${escapeHtml(item.app_name || "Desktop Screen")}</small></div><div class="screenshot-card-actions"><span class="status-badge status-completed">Saved</span><button class="icon-button screenshot-delete" type="button" data-delete-capture="${item.id}" aria-label="Delete screenshot"><i data-lucide="trash-2"></i></button></div></div></article>`;
     }).join("") : `<div class="screenshot-empty"><i data-lucide="image-off"></i><strong>No screenshots for this selection</strong><span>Captures appear here after the desktop app records active work.</span></div>`;
     refreshIcons();
   } catch (error) {
@@ -1057,6 +1057,10 @@ function bindEvents() {
     }
     const review = event.target.closest("[data-review-request]");
     if (review) apiFetch(`/api/admin/requests/${review.dataset.reviewRequest}`, { method: "PATCH", body: JSON.stringify({ status: review.dataset.reviewStatus }) }).then(() => reloadSecureData()).then(() => showToast(`Request ${review.dataset.reviewStatus.toLowerCase()}`)).catch((error) => showToast(error.message));
+    const deleteCapture = event.target.closest("[data-delete-capture]");
+    if (deleteCapture && window.confirm("Delete this screenshot permanently?")) {
+      apiFetch(`/api/admin/captures/${deleteCapture.dataset.deleteCapture}`, { method: "DELETE" }).then(renderCaptures).then(() => showToast("Screenshot deleted")).catch((error) => showToast(error.message));
+    }
     const removeLeave = event.target.closest("[data-remove-leave]");
     if (removeLeave) {
       const key = entryKey(removeLeave.dataset.date, removeLeave.dataset.removeLeave);

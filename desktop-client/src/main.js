@@ -151,10 +151,16 @@ function pauseCapture(status) { runtime.active = false; runtime.status = status;
 async function captureNow(manual) {
   await syncStatus();
   if (!shouldCapture({ authenticated: Boolean(config.token), monitoringEnabled: config.monitoringEnabled, screenLocked, serverActive: runtime.active })) throw new Error(`Screenshot paused: ${runtime.status}`);
-  updatePermission();
-  if (process.platform === "darwin" && runtime.permission !== "granted") throw new Error("Allow Screen Recording in macOS Privacy & Security, then reopen the app.");
   const displays = screen.getAllDisplays();
+  // On macOS, asking for desktop sources is what registers the app with the
+  // Screen Recording privacy panel and triggers the one-time system prompt.
+  // Checking the status before this call prevents a newly installed app from
+  // ever appearing in that panel.
   const sources = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 1920, height: 1080 }, fetchWindowIcons: false });
+  updatePermission();
+  if (process.platform === "darwin" && runtime.permission !== "granted") {
+    throw new Error("Allow Screen Recording in macOS Privacy & Security, then reopen the app.");
+  }
   if (!sources.length) throw new Error("No screen is available for capture.");
   const recordedAt = new Date();
   let uploaded = 0;
