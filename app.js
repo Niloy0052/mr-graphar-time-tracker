@@ -808,8 +808,40 @@ function editExpense(id) {
   el("expenseSaveLabel").textContent = "Update Record"; el("cancelExpenseEdit").hidden = false; el("deleteExpense").hidden = false; el("expenseForm").scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
-function subscriptionBrandClass(brand) { return `brand-${String(brand || "other").toLowerCase().replace(/[^a-z0-9]+/g, "-")}`; }
-function subscriptionInitial(brand) { return String(brand || "S").slice(0, 2).toUpperCase(); }
+function subscriptionServiceClass(name) { return `brand-${String(name || "other").toLowerCase().replace(/[^a-z0-9]+/g, "-")}`; }
+function subscriptionInitial(name) { return String(name || "S").slice(0, 2).toUpperCase(); }
+function setSubscriptionLogoPreview(value = "") {
+  el("subscriptionLogoData").value = value;
+  el("subscriptionLogoImage").src = value || "";
+  el("subscriptionLogoImage").hidden = !value;
+  el("subscriptionLogoPreview").classList.toggle("has-image", Boolean(value));
+  el("clearSubscriptionLogo").hidden = !value;
+}
+function resizeSubscriptionLogo(file) {
+  return new Promise((resolve, reject) => {
+    if (!file || !/^image\/(png|jpe?g|webp)$/i.test(file.type)) { reject(new Error("Choose a PNG, JPG or WebP logo")); return; }
+    if (file.size > 4_000_000) { reject(new Error("Logo file must be smaller than 4 MB")); return; }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("The logo could not be read"));
+    reader.onload = () => {
+      const image = new Image();
+      image.onerror = () => reject(new Error("The selected logo is not a valid image"));
+      image.onload = () => {
+        const size = 256;
+        const scale = Math.min(size / image.width, size / image.height, 1);
+        const width = Math.max(1, Math.round(image.width * scale));
+        const height = Math.max(1, Math.round(image.height * scale));
+        const canvas = document.createElement("canvas"); canvas.width = size; canvas.height = size;
+        const context = canvas.getContext("2d");
+        context.clearRect(0, 0, size, size);
+        context.drawImage(image, Math.round((size - width) / 2), Math.round((size - height) / 2), width, height);
+        resolve(canvas.toDataURL("image/webp", .86));
+      };
+      image.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
 function renderSubscriptions() {
   if (!el("subscriptionGrid")) return;
   const records = businessData.subscriptions || [];
@@ -818,7 +850,7 @@ function renderSubscriptions() {
   const expired = records.filter((record) => record.status === "Expired").length;
   el("subscriptionSummary").innerHTML = `<article><span>Available services</span><strong>${records.length}</strong><small>Visible to your account</small></article><article><span>Active</span><strong>${active}</strong><small>Ready to use</small></article><article><span>Expiring</span><strong>${expiring}</strong><small>Needs attention</small></article><article><span>Expired</span><strong>${expired}</strong><small>Renew or replace</small></article>`;
   el("subscriptionGrid").innerHTML = records.length ? records.map((record) => `<article class="subscription-card">
-    <div class="subscription-card-head"><div class="service-logo ${subscriptionBrandClass(record.brand)}">${subscriptionInitial(record.brand)}</div><div><strong>${escapeHtml(record.name)}</strong><small>${escapeHtml(record.brand || "Office service")}</small></div>${statusBadge(record.status || "Active")}</div>
+    <div class="subscription-card-head"><div class="service-logo ${subscriptionServiceClass(record.name)}">${record.logo ? `<img src="${escapeHtml(record.logo)}" alt="${escapeHtml(record.name)} logo" />` : subscriptionInitial(record.name)}</div><div><strong>${escapeHtml(record.name)}</strong><small>Office service</small></div>${statusBadge(record.status || "Active")}</div>
     <div class="credential-row"><span>Login</span><code>${escapeHtml(record.login)}</code><button class="icon-button copy-credential" data-copy-value="${escapeHtml(record.login)}" title="Copy login"><i data-lucide="copy"></i></button></div>
     <div class="credential-row"><span>Password / Instruction</span><code class="secret-value" data-secret-value="${escapeHtml(record.secret || "")}">••••••••</code><button class="icon-button reveal-credential" title="Show or hide"><i data-lucide="eye"></i></button><button class="icon-button copy-credential" data-copy-value="${escapeHtml(record.secret || "")}" title="Copy"><i data-lucide="copy"></i></button></div>
     <div class="subscription-meta"><span><i data-lucide="calendar-days"></i>${record.expiry ? formatStoredDate(normalizedRecordDate(record.expiry)) : "No expiry"}</span><span><i data-lucide="users"></i>${record.everyone ? "Everyone" : `${record.members?.length || 0} employees`}</span></div>
@@ -830,7 +862,7 @@ function renderSubscriptions() {
 function openSubscriptionDialog(id = "") {
   const record = businessData.subscriptions.find((item) => Number(item.id) === Number(id));
   el("subscriptionForm").reset(); el("subscriptionId").value = record?.id || ""; el("subscriptionDialogTitle").textContent = record ? "Edit Subscription" : "Add Subscription";
-  el("subscriptionName").value = record?.name || ""; el("subscriptionBrand").value = record?.brand || "Other"; el("subscriptionLogin").value = record?.login || "";
+  el("subscriptionName").value = record?.name || ""; el("subscriptionLogin").value = record?.login || ""; setSubscriptionLogoPreview(record?.logo || "");
   el("subscriptionSecret").value = ""; el("subscriptionExpiry").value = normalizedRecordDate(record?.expiry); el("subscriptionStatus").value = record?.status || "Active"; el("subscriptionNote").value = record?.note || "";
   el("subscriptionSecret").required = !record;
   el("subscriptionEveryone").checked = record ? Boolean(record.everyone) : true;
@@ -1347,10 +1379,17 @@ function bindEvents() {
   el("closeSubscriptionDialog").addEventListener("click", () => el("subscriptionDialog").close());
   el("cancelSubscription").addEventListener("click", () => el("subscriptionDialog").close());
   el("subscriptionEveryone").addEventListener("change", () => el("subscriptionMemberAccess").classList.toggle("is-disabled", el("subscriptionEveryone").checked));
+  el("subscriptionLogoFile").addEventListener("change", async () => {
+    const file = el("subscriptionLogoFile").files?.[0];
+    if (!file) return;
+    try { setSubscriptionLogoPreview(await resizeSubscriptionLogo(file)); refreshIcons(); }
+    catch (error) { el("subscriptionLogoFile").value = ""; showToast(error.message); }
+  });
+  el("clearSubscriptionLogo").addEventListener("click", () => { el("subscriptionLogoFile").value = ""; setSubscriptionLogoPreview(""); refreshIcons(); });
   el("subscriptionForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     const id = el("subscriptionId").value;
-    const payload = { name: el("subscriptionName").value.trim(), brand: el("subscriptionBrand").value, login: el("subscriptionLogin").value.trim(), secret: el("subscriptionSecret").value, expiry: el("subscriptionExpiry").value, status: el("subscriptionStatus").value, note: el("subscriptionNote").value.trim(), everyone: el("subscriptionEveryone").checked, members: [...el("subscriptionMemberAccess").querySelectorAll("input:checked")].map((input) => input.value) };
+    const payload = { name: el("subscriptionName").value.trim(), logo: el("subscriptionLogoData").value, login: el("subscriptionLogin").value.trim(), secret: el("subscriptionSecret").value, expiry: el("subscriptionExpiry").value, status: el("subscriptionStatus").value, note: el("subscriptionNote").value.trim(), everyone: el("subscriptionEveryone").checked, members: [...el("subscriptionMemberAccess").querySelectorAll("input:checked")].map((input) => input.value) };
     try {
       if (API_MODE) await apiFetch(id ? `/api/subscriptions/${id}` : "/api/subscriptions", { method: id ? "PATCH" : "POST", body: JSON.stringify(payload) });
       else {
