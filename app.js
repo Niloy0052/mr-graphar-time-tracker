@@ -31,7 +31,7 @@ function formatStoredDate(value) {
 function defaultState() {
   const members = Array.from({ length: 8 }, (_, i) => ({ id: `E${pad(i + 1)}`, name: DEFAULT_EMPLOYEE_NAMES[i], color: COLORS[i] }));
   const entries = {};
-  return { members, entries, normalHours: 8, officeStart: "10:00", officeEnd: "17:00", weeklyOffDays: ["5"] };
+  return { members, entries, normalHours: 8, officeStart: "10:00", officeEnd: "17:00", weeklyOffDays: ["5"], appPresence: {} };
 }
 
 let state;
@@ -72,6 +72,8 @@ let requestNotificationsReady = false;
 let attendanceAutomationPrompt = null;
 let attendanceAutomationBusy = false;
 let attendanceAutomationCountdownTimer = null;
+let businessData = { expenses: [], subscriptions: [] };
+let activeExpenseTab = "daily";
 
 const el = (id) => document.getElementById(id);
 function refreshIcons() {
@@ -100,7 +102,7 @@ function renderRequestNotification(announce = false) {
   knownPendingRequestIds = currentIds;
   requestNotificationsReady = true;
 }
-const pageTitles = { checkin: "Time Clock", reports: "Monthly Timesheet", lateoverview: "Late Overview", overall: "Overall Insights", workreports: "Daily Work Reports", captures: "Work Screenshots", leave: "Leave Register", schedule: "Office Schedule", team: "Team Members", account: "My Account", requests: "Requests", overview: "Today's Office", attendance: "Daily Report" };
+const pageTitles = { checkin: "Time Clock", reports: "Monthly Timesheet", lateoverview: "Late Overview", workreports: "Daily Work Reports", captures: "Work Screenshots", leave: "Leave Register", schedule: "Office Schedule", account: "My Account", requests: "Requests", overview: "Today's Office", attendance: "Daily Report", expenses: "Expenses", subscriptions: "Subscription Access" };
 let selectedSelfMemberId = null;
 const avatarInitials = (name) => name.trim().split(/\s+/).slice(0, 2).map((p) => p[0] || "").join("").toUpperCase();
 const entryKey = (date, memberId) => `${date}_${memberId}`;
@@ -584,8 +586,10 @@ function renderOverviewMembers() {
     const punctuality = punctualityStatus(entry);
     const reportDetail = activePersonal ? `Personal Out: ${activePersonal.reason || "No reason"}` : reportSubmitted(entry) ? entry.work || entry.completedWork || "Report submitted" : "Report pending";
     const detail = punctuality.startsWith("Late") ? `${punctuality} · ${reportDetail}` : reportDetail;
+    const appActive = Boolean(state.appPresence?.[member.id]);
     return `<div class="member-row">
       <div class="member-name">${avatar(member)}<div><strong>${member.name}</strong><small>${member.id} · ${entry.morningIn ? `In ${formatPunchTime(entry.morningIn)}` : "No check-in"}</small></div></div>
+      <div class="app-presence ${appActive ? "is-active" : "is-offline"}"><i></i>${appActive ? "Active" : "Offline"}</div>
       <div class="time-cell">${statusBadge(status)}</div>
       <div class="time-cell"><span class="cell-label">Out</span>${entry.finalOut ? formatPunchTime(entry.finalOut) : "—"}</div>
       <div class="hours-cell" data-live-hours-member="${member.id}" title="Effective work time">${formatDuration(hours)}</div>
@@ -663,7 +667,7 @@ function reportRows(period) {
       away: lunch + personal,
       regular: own.reduce((sum, entry) => sum + Math.min(reportableHours(entry), state.normalHours), 0),
       overtime: own.reduce((sum, entry) => sum + Math.max(reportableHours(entry) - state.normalHours, 0), 0),
-      late: attendanceEntries.filter((entry) => entry.attendance === "Present" && minutesAt(entry.morningIn) > minutesAt(scheduledStart(entry.date))).length,
+      late: attendanceEntries.filter((entry) => entry.attendance === "Present" && entry.morningIn && minutesAt(entry.morningIn) > minutesAt(scheduledStart(entry.date)) && minutesAt(entry.morningIn) <= minutesAt(scheduledCutoff(entry.date))).length,
       onTime: attendanceEntries.filter((entry) => entry.attendance === "Present" && entry.morningIn && minutesAt(entry.morningIn) <= minutesAt(scheduledStart(entry.date))).length,
       afterCutoff: attendanceEntries.filter((entry) => entry.attendance === "Present" && minutesAt(entry.morningIn) > minutesAt(scheduledCutoff(entry.date))).length,
       lateReturn: own.filter(isLateLunchReturn).length,
@@ -690,7 +694,7 @@ function renderReports() {
     const present = dailyEntries.filter((entry) => entry.attendance === "Present").length;
     return `<div class="month-cell"><span>Day ${day}</span><strong>${hours.toFixed(1)}h</strong><small>${present} present</small></div>`;
   }).join("");
-  el("reportTableBody").innerHTML = rows.map((r) => `<tr><td><div class="table-member">${avatar(r.member)}<div><strong>${r.member.name}</strong><small>${r.member.id}</small></div></div></td><td>${r.present}</td><td>${r.leave}</td><td><strong>${r.total.toFixed(2)}</strong></td><td>${r.lunch.toFixed(2)}</td><td>${r.personal.toFixed(2)}</td><td>${r.late}</td><td>${r.lateReturn}</td><td>${r.early}</td><td>${r.overtime.toFixed(2)}</td><td>${r.completed}</td><td><div class="summary-cell" title="${escapeHtml(r.summary || "No work summary")}">${escapeHtml(r.summary || "No submitted work summary")}</div></td></tr>`).join("");
+  el("reportTableBody").innerHTML = rows.map((r) => `<tr><td><div class="table-member">${avatar(r.member)}<div><strong>${r.member.name}</strong><small>${r.member.id}</small></div></div></td><td>${r.present}</td><td>${r.leave}</td><td><strong>${r.total.toFixed(2)}</strong></td><td>${r.lunch.toFixed(2)}</td><td>${r.personal.toFixed(2)}</td><td>${r.late}</td><td>${r.lateReturn}</td><td>${r.early}</td><td>${r.overtime.toFixed(2)}</td><td>${r.completed}</td></tr>`).join("");
 }
 
 function renderLateOverview() {
@@ -700,9 +704,9 @@ function renderLateOverview() {
   const totalCutoff = rows.reduce((sum, row) => sum + row.afterCutoff, 0);
   const totalOnTime = rows.reduce((sum, row) => sum + row.onTime, 0);
   const highest = rows[0];
-  const cards = [["Total late days", totalLate, "Across all employees"], ["After daily cutoff", totalCutoff, "Cutoff arrivals"], ["Total on-time days", totalOnTime, "Arrived by scheduled start"], ["Highest late count", highest?.late || 0, highest?.late ? highest.member.name : "No late employee"]];
+  const cards = [["Late check-in days", totalLate, "After start, by cutoff"], ["After daily cutoff", totalCutoff, "Arrived after check-in closed"], ["Total on-time days", totalOnTime, "Arrived by scheduled start"], ["Highest late count", highest?.late || 0, highest?.late ? highest.member.name : "No late employee"]];
   el("lateOverviewStats").innerHTML = cards.map(([label, value, note]) => `<article class="stat-card"><div><p>${label}</p><strong>${value}</strong><small>${escapeHtml(note)}</small></div></article>`).join("");
-  el("monthlyPunctualityList").innerHTML = rows.map((row) => `<div class="punctuality-overview-row"><div class="punctuality-person">${avatar(row.member)}<div><strong>${escapeHtml(row.member.name)}</strong><small>${row.member.id} · ${row.present} attended days</small></div></div><div class="punctuality-metric on-time"><span>On time</span><strong>${row.onTime} days</strong></div><div class="punctuality-metric late"><span>After scheduled start</span><strong>${row.late} days</strong></div><div class="punctuality-metric cutoff"><span>After daily cutoff</span><strong>${row.afterCutoff} days</strong></div></div>`).join("");
+  el("monthlyPunctualityList").innerHTML = rows.map((row) => `<div class="punctuality-overview-row"><div class="punctuality-person">${avatar(row.member)}<div><strong>${escapeHtml(row.member.name)}</strong><small>${row.member.id} · ${row.present} attended days</small></div></div><div class="punctuality-metric on-time"><span>On time</span><strong>${row.onTime} days</strong></div><div class="punctuality-metric late"><span>Late check-in</span><strong>${row.late} days</strong></div><div class="punctuality-metric cutoff"><span>After 10:20 cutoff</span><strong>${row.afterCutoff} days</strong></div></div>`).join("");
 }
 
 function renderOverall() {
@@ -711,6 +715,105 @@ function renderOverall() {
   const cards = [["Total present days", totals.present, "all time"], ["Total work hours", totals.hours.toFixed(2), "all time"], ["Total away time", totals.away.toFixed(2), "all time"], ["Total overtime", totals.overtime.toFixed(2), "all time"]];
   el("overallStats").innerHTML = cards.map(([label, value, unit]) => `<article class="stat-card"><div><p>${label}</p><strong>${value}</strong><small>${unit}</small></div></article>`).join("");
   el("overallTableBody").innerHTML = rows.map((row) => `<tr><td><div class="table-member">${avatar(row.member)}<div><strong>${row.member.name}</strong><small>${row.member.id}</small></div></div></td><td>${row.present}</td><td>${row.absent}</td><td>${row.leave}</td><td>${row.late}</td><td>${row.lateReturn}</td><td>${row.regular.toFixed(2)}</td><td>${row.away.toFixed(2)}</td><td>${row.overtime.toFixed(2)}</td><td><strong>${row.total.toFixed(2)}</strong></td><td>${row.completed}</td></tr>`).join("");
+}
+
+async function refreshBusinessData() {
+  if (!session) return;
+  if (!API_MODE) {
+    businessData.expenses = state.officeExpenses || [];
+    businessData.subscriptions = state.sharedSubscriptions || [];
+    return;
+  }
+  const subscriptionResult = await apiFetch("/api/subscriptions");
+  businessData.subscriptions = subscriptionResult.records || [];
+  if (isAdmin()) {
+    const expenseResult = await apiFetch("/api/office/expenses");
+    businessData.expenses = expenseResult.records || [];
+  } else businessData.expenses = [];
+}
+
+function normalizedRecordDate(value) { return String(value || "").slice(0, 10); }
+function money(value) { return `৳${Number(value || 0).toLocaleString("en-BD", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`; }
+
+function setExpenseTab(kind) {
+  activeExpenseTab = kind === "subscription" ? "subscription" : "daily";
+  el("expenseKind").value = activeExpenseTab;
+  document.querySelectorAll("[data-expense-tab]").forEach((button) => button.classList.toggle("active", button.dataset.expenseTab === activeExpenseTab));
+  document.querySelectorAll(".daily-expense-field").forEach((node) => node.hidden = activeExpenseTab !== "daily");
+  document.querySelectorAll(".subscription-expense-field").forEach((node) => node.hidden = activeExpenseTab !== "subscription");
+  resetExpenseForm(false);
+  renderExpenses();
+}
+
+function resetExpenseForm(clearTab = false) {
+  el("expenseForm").reset();
+  el("expenseId").value = "";
+  if (clearTab) activeExpenseTab = "daily";
+  el("expenseKind").value = activeExpenseTab;
+  el("expenseDate").value = localDate();
+  el("expenseSaveLabel").textContent = activeExpenseTab === "daily" ? "Save Expense" : "Save Purchase";
+  el("cancelExpenseEdit").hidden = true; el("deleteExpense").hidden = true;
+}
+
+function expenseClientRecord(record) {
+  return {
+    id: Number(record.id), kind: record.expense_kind || record.kind || "daily", date: normalizedRecordDate(record.expense_date || record.date),
+    name: record.product_name || record.name || "", quantity: record.quantity || "", amount: Number(record.amount || 0),
+    payment: record.payment_method || record.payment || "", seller: record.seller_name || record.seller || "", validity: record.validity || "",
+    expiry: normalizedRecordDate(record.expiry_date || record.expiry), warranty: record.warranty_note || record.warranty || "", note: record.note || "",
+  };
+}
+
+function renderExpenses() {
+  if (!el("expenseTableBody")) return;
+  const month = el("expenseMonth").value || currentMonth();
+  const query = el("expenseSearch").value.trim().toLowerCase();
+  const records = businessData.expenses.map(expenseClientRecord).filter((record) => record.kind === activeExpenseTab && (!month || record.date.startsWith(month)) && (!query || `${record.name} ${record.seller} ${record.note}`.toLowerCase().includes(query)));
+  el("expenseTotal").textContent = money(records.reduce((sum, record) => sum + record.amount, 0));
+  el("expenseTableHead").innerHTML = activeExpenseTab === "daily"
+    ? `<tr><th>Date</th><th>Product / Expense</th><th>Quantity</th><th>Amount</th><th>Payment</th><th>Seller / Shop</th><th>Note</th><th></th></tr>`
+    : `<tr><th>Purchase Date</th><th>Product / Service</th><th>Price</th><th>Validity</th><th>Seller</th><th>Expiry</th><th>Refund / Warranty</th><th></th></tr>`;
+  el("expenseTableBody").innerHTML = records.length ? records.map((record) => activeExpenseTab === "daily" ? `<tr>
+    <td>${formatStoredDate(record.date)}</td><td><strong>${escapeHtml(record.name)}</strong></td><td>${escapeHtml(record.quantity || "—")}</td><td><strong>${money(record.amount)}</strong></td><td>${escapeHtml(record.payment || "—")}</td><td>${escapeHtml(record.seller || "—")}</td><td>${escapeHtml(record.note || "—")}</td><td><button class="icon-button" data-edit-expense="${record.id}"><i data-lucide="pencil"></i></button></td>
+  </tr>` : `<tr>
+    <td>${formatStoredDate(record.date)}</td><td><strong>${escapeHtml(record.name)}</strong></td><td><strong>${money(record.amount)}</strong></td><td>${escapeHtml(record.validity || "—")}</td><td>${escapeHtml(record.seller || "—")}</td><td>${record.expiry ? formatStoredDate(record.expiry) : "—"}</td><td>${escapeHtml(record.warranty || "—")}</td><td><button class="icon-button" data-edit-expense="${record.id}"><i data-lucide="pencil"></i></button></td>
+  </tr>`).join("") : `<tr><td colspan="8"><div class="empty-table-state">No records found for this month.</div></td></tr>`;
+}
+
+function editExpense(id) {
+  const record = businessData.expenses.map(expenseClientRecord).find((item) => item.id === Number(id));
+  if (!record) return;
+  if (record.kind !== activeExpenseTab) setExpenseTab(record.kind);
+  el("expenseId").value = record.id; el("expenseKind").value = record.kind; el("expenseDate").value = record.date; el("expenseName").value = record.name;
+  el("expenseQuantity").value = record.quantity; el("expenseAmount").value = record.amount; el("expensePayment").value = record.payment || "Cash"; el("expenseSeller").value = record.seller;
+  el("expenseValidity").value = record.validity; el("expenseExpiry").value = record.expiry; el("expenseWarranty").value = record.warranty; el("expenseNote").value = record.note;
+  el("expenseSaveLabel").textContent = "Update Record"; el("cancelExpenseEdit").hidden = false; el("deleteExpense").hidden = false; el("expenseForm").scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+function subscriptionBrandClass(brand) { return `brand-${String(brand || "other").toLowerCase().replace(/[^a-z0-9]+/g, "-")}`; }
+function subscriptionInitial(brand) { return String(brand || "S").slice(0, 2).toUpperCase(); }
+function renderSubscriptions() {
+  if (!el("subscriptionGrid")) return;
+  const records = businessData.subscriptions || [];
+  el("subscriptionGrid").innerHTML = records.length ? records.map((record) => `<article class="subscription-card">
+    <div class="subscription-card-head"><div class="service-logo ${subscriptionBrandClass(record.brand)}">${subscriptionInitial(record.brand)}</div><div><strong>${escapeHtml(record.name)}</strong><small>${escapeHtml(record.brand || "Office service")}</small></div>${statusBadge(record.status || "Active")}</div>
+    <div class="credential-row"><span>Login</span><code>${escapeHtml(record.login)}</code><button class="icon-button copy-credential" data-copy-value="${escapeHtml(record.login)}" title="Copy login"><i data-lucide="copy"></i></button></div>
+    <div class="credential-row"><span>Password / Instruction</span><code class="secret-value" data-secret-value="${escapeHtml(record.secret || "")}">••••••••</code><button class="icon-button reveal-credential" title="Show or hide"><i data-lucide="eye"></i></button><button class="icon-button copy-credential" data-copy-value="${escapeHtml(record.secret || "")}" title="Copy"><i data-lucide="copy"></i></button></div>
+    <div class="subscription-meta"><span><i data-lucide="calendar-days"></i>${record.expiry ? formatStoredDate(normalizedRecordDate(record.expiry)) : "No expiry"}</span><span><i data-lucide="users"></i>${record.everyone ? "Everyone" : `${record.members?.length || 0} employees`}</span></div>
+    ${record.note ? `<p class="subscription-note">${escapeHtml(record.note)}</p>` : ""}
+    ${isAdmin() ? `<button class="secondary-button edit-subscription" data-edit-subscription="${record.id}"><i data-lucide="pencil"></i> Edit</button>` : ""}
+  </article>`).join("") : `<div class="empty-business-state"><i data-lucide="key-round"></i><strong>No subscription access added yet</strong><span>An administrator can add the first office subscription.</span></div>`;
+}
+
+function openSubscriptionDialog(id = "") {
+  const record = businessData.subscriptions.find((item) => Number(item.id) === Number(id));
+  el("subscriptionForm").reset(); el("subscriptionId").value = record?.id || ""; el("subscriptionDialogTitle").textContent = record ? "Edit Subscription" : "Add Subscription";
+  el("subscriptionName").value = record?.name || ""; el("subscriptionBrand").value = record?.brand || "Other"; el("subscriptionLogin").value = record?.login || "";
+  el("subscriptionSecret").value = ""; el("subscriptionExpiry").value = normalizedRecordDate(record?.expiry); el("subscriptionStatus").value = record?.status || "Active"; el("subscriptionNote").value = record?.note || "";
+  el("subscriptionEveryone").checked = record ? Boolean(record.everyone) : true;
+  el("subscriptionMemberAccess").innerHTML = state.members.map((member) => `<label><input type="checkbox" value="${member.id}" ${record?.members?.includes(member.id) ? "checked" : ""} /> ${escapeHtml(member.name)}</label>`).join("");
+  el("deleteSubscription").hidden = !record; el("subscriptionMemberAccess").classList.toggle("is-disabled", el("subscriptionEveryone").checked);
+  el("subscriptionDialog").showModal(); refreshIcons();
 }
 
 function escapeHtml(value = "") {
@@ -853,12 +956,12 @@ async function renderCaptures() {
 
 function populateMemberSelect() { el("entryMember").innerHTML = state.members.map((m) => `<option value="${m.id}">${m.id} · ${m.name}</option>`).join(""); }
 
-function renderAll() { renderSelfCheckin(); renderStats(); renderOverviewMembers(); renderCoverage(); renderActivities(); renderAttendance(); renderReports(); renderLateOverview(); renderOverall(); renderWorkReports(); renderLeave(); renderSchedule(); renderTeam(); renderRequests(); renderRequestNotification(); populateMemberSelect(); populateCaptureMembers(); refreshIcons(); }
+function renderAll() { renderSelfCheckin(); renderStats(); renderOverviewMembers(); renderCoverage(); renderActivities(); renderAttendance(); renderReports(); renderLateOverview(); renderOverall(); renderWorkReports(); renderLeave(); renderSchedule(); renderTeam(); renderRequests(); renderRequestNotification(); renderExpenses(); renderSubscriptions(); populateMemberSelect(); populateCaptureMembers(); refreshIcons(); }
 
 function switchView(view) {
   if (isAdmin() && view === "checkin") view = "overview";
   if (isAdmin() && view === "account") view = "overview";
-  if (!isAdmin() && ["overview", "attendance", "lateoverview", "overall", "captures", "leave", "schedule", "team"].includes(view)) view = "checkin";
+  if (!isAdmin() && ["overview", "attendance", "lateoverview", "overall", "captures", "leave", "schedule", "team", "expenses"].includes(view)) view = "checkin";
   document.querySelectorAll(".view").forEach((node) => node.classList.toggle("active", node.id === `${view}View`));
   document.querySelectorAll(".nav-item").forEach((node) => node.classList.toggle("active", node.dataset.view === view));
   el("pageTitle").textContent = pageTitles[view];
@@ -875,6 +978,8 @@ function switchView(view) {
   if (view === "captures") renderCaptures();
   refreshIcons();
   if (view === "team") renderTeam();
+  if (view === "expenses") { refreshBusinessData().then(() => { renderExpenses(); refreshIcons(); }).catch((error) => showToast(error.message)); }
+  if (view === "subscriptions") { refreshBusinessData().then(() => { renderSubscriptions(); refreshIcons(); }).catch((error) => showToast(error.message)); }
   if (view === "checkin") renderSelfCheckin();
 }
 
@@ -943,7 +1048,7 @@ function bindEvents() {
   el("logoutButton").addEventListener("click", async () => {
     if (API_MODE) await apiFetch("/api/logout", { method: "POST", body: "{}" }).catch(() => {});
     else sessionStorage.removeItem(SESSION_KEY);
-    session = null; selectedSelfMemberId = null; workflow = { requests: [], holidays: [], weeklyOffDays: ["5"] }; knownPendingRequestIds = new Set(); requestNotificationsReady = false; applySession(); el("loginForm").reset();
+    session = null; selectedSelfMemberId = null; workflow = { requests: [], holidays: [], weeklyOffDays: ["5"] }; businessData = { expenses: [], subscriptions: [] }; knownPendingRequestIds = new Set(); requestNotificationsReady = false; applySession(); el("loginForm").reset();
   });
   el("loginForm").addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -961,6 +1066,7 @@ function bindEvents() {
         sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
       }
       await refreshWorkflowData();
+      await refreshBusinessData();
     } catch (error) { el("loginError").textContent = error.message; return; }
     el("loginError").textContent = "";
     applySession();
@@ -1077,6 +1183,19 @@ function bindEvents() {
       };
       remove().catch((error) => showToast(error.message));
     }
+    const editExpenseButton = event.target.closest("[data-edit-expense]");
+    if (editExpenseButton) editExpense(editExpenseButton.dataset.editExpense);
+    const editSubscriptionButton = event.target.closest("[data-edit-subscription]");
+    if (editSubscriptionButton) openSubscriptionDialog(editSubscriptionButton.dataset.editSubscription);
+    const revealCredential = event.target.closest(".reveal-credential");
+    if (revealCredential) {
+      const value = revealCredential.parentElement.querySelector(".secret-value");
+      const showing = value.dataset.showing === "true";
+      value.textContent = showing ? "••••••••" : value.dataset.secretValue || "No password saved";
+      value.dataset.showing = String(!showing);
+    }
+    const copyCredential = event.target.closest(".copy-credential");
+    if (copyCredential) navigator.clipboard.writeText(copyCredential.dataset.copyValue || "").then(() => showToast("Copied securely")).catch(() => showToast("Copy was not available"));
   });
   el("saveSelfReport").addEventListener("click", () => {
     if (!selectedSelfMemberId) return;
@@ -1172,15 +1291,78 @@ function bindEvents() {
   ["officeStart", "officeEnd"].forEach((id) => el(id).addEventListener("change", () => {
     state[id] = el(id).value; saveState(); renderAll(); showToast("Office schedule updated");
   }));
+  document.querySelectorAll("[data-expense-tab]").forEach((button) => button.addEventListener("click", () => setExpenseTab(button.dataset.expenseTab)));
+  ["expenseMonth", "expenseSearch"].forEach((id) => el(id).addEventListener("input", renderExpenses));
+  el("cancelExpenseEdit").addEventListener("click", () => resetExpenseForm());
+  el("deleteExpense").addEventListener("click", async () => {
+    const id = el("expenseId").value;
+    if (!id || !window.confirm("Delete this expense record?")) return;
+    try {
+      if (API_MODE) await apiFetch(`/api/office/expenses/${id}`, { method: "DELETE" });
+      else { businessData.expenses = businessData.expenses.filter((item) => Number(item.id) !== Number(id)); state.officeExpenses = businessData.expenses; saveState(); }
+      await refreshBusinessData(); resetExpenseForm(); renderExpenses(); refreshIcons(); showToast("Expense deleted");
+    } catch (error) { showToast(error.message); }
+  });
+  el("expenseForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const id = el("expenseId").value;
+    const payload = { kind: activeExpenseTab, date: el("expenseDate").value, name: el("expenseName").value.trim(), quantity: el("expenseQuantity").value.trim(), amount: Number(el("expenseAmount").value), payment: el("expensePayment").value, seller: el("expenseSeller").value.trim(), validity: el("expenseValidity").value.trim(), expiry: el("expenseExpiry").value, warranty: el("expenseWarranty").value.trim(), note: el("expenseNote").value.trim() };
+    try {
+      if (API_MODE) await apiFetch(id ? `/api/office/expenses/${id}` : "/api/office/expenses", { method: id ? "PATCH" : "POST", body: JSON.stringify(payload) });
+      else {
+        const record = { id: id ? Number(id) : Date.now(), ...payload };
+        businessData.expenses = id ? businessData.expenses.map((item) => Number(item.id) === Number(id) ? record : item) : [record, ...businessData.expenses];
+        state.officeExpenses = businessData.expenses; saveState();
+      }
+      await refreshBusinessData(); resetExpenseForm(); renderExpenses(); refreshIcons(); showToast(id ? "Expense updated" : "Expense saved");
+    } catch (error) { showToast(error.message); }
+  });
+  el("exportExpenses").addEventListener("click", exportExpensesCsv);
+  el("addSubscription").addEventListener("click", () => openSubscriptionDialog());
+  el("closeSubscriptionDialog").addEventListener("click", () => el("subscriptionDialog").close());
+  el("cancelSubscription").addEventListener("click", () => el("subscriptionDialog").close());
+  el("subscriptionEveryone").addEventListener("change", () => el("subscriptionMemberAccess").classList.toggle("is-disabled", el("subscriptionEveryone").checked));
+  el("subscriptionForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const id = el("subscriptionId").value;
+    const payload = { name: el("subscriptionName").value.trim(), brand: el("subscriptionBrand").value, login: el("subscriptionLogin").value.trim(), secret: el("subscriptionSecret").value, expiry: el("subscriptionExpiry").value, status: el("subscriptionStatus").value, note: el("subscriptionNote").value.trim(), everyone: el("subscriptionEveryone").checked, members: [...el("subscriptionMemberAccess").querySelectorAll("input:checked")].map((input) => input.value) };
+    try {
+      if (API_MODE) await apiFetch(id ? `/api/subscriptions/${id}` : "/api/subscriptions", { method: id ? "PATCH" : "POST", body: JSON.stringify(payload) });
+      else {
+        const existing = businessData.subscriptions.find((item) => Number(item.id) === Number(id));
+        const record = { id: id ? Number(id) : Date.now(), ...payload, secret: payload.secret || existing?.secret || "" };
+        businessData.subscriptions = id ? businessData.subscriptions.map((item) => Number(item.id) === Number(id) ? record : item) : [record, ...businessData.subscriptions];
+        state.sharedSubscriptions = businessData.subscriptions; saveState();
+      }
+      await refreshBusinessData(); el("subscriptionDialog").close(); renderSubscriptions(); refreshIcons(); showToast(id ? "Subscription updated" : "Subscription added");
+    } catch (error) { showToast(error.message); }
+  });
+  el("deleteSubscription").addEventListener("click", async () => {
+    const id = el("subscriptionId").value;
+    if (!id || !window.confirm("Delete this subscription access?")) return;
+    try {
+      if (API_MODE) await apiFetch(`/api/subscriptions/${id}`, { method: "DELETE" });
+      else { businessData.subscriptions = businessData.subscriptions.filter((item) => Number(item.id) !== Number(id)); state.sharedSubscriptions = businessData.subscriptions; saveState(); }
+      await refreshBusinessData(); el("subscriptionDialog").close(); renderSubscriptions(); refreshIcons(); showToast("Subscription deleted");
+    } catch (error) { showToast(error.message); }
+  });
   el("exportButton").addEventListener("click", exportCsv);
   el("exportLateOverview").addEventListener("click", exportLateOverviewCsv);
   el("exportOverallButton").addEventListener("click", exportOverallCsv);
 }
 
+function exportExpensesCsv() {
+  const records = businessData.expenses.map(expenseClientRecord).filter((record) => record.kind === activeExpenseTab && record.date.startsWith(el("expenseMonth").value || currentMonth()));
+  const header = ["Type", "Date", "Product / Expense", "Quantity", "Amount BDT", "Payment", "Seller", "Validity", "Expiry", "Refund / Warranty", "Note"];
+  const rows = records.map((record) => [record.kind, record.date, record.name, record.quantity, record.amount.toFixed(2), record.payment, record.seller, record.validity, record.expiry, record.warranty, record.note]);
+  const csv = [header, ...rows].map((row) => row.map((cell) => `"${String(cell || "").replaceAll('"', '""')}"`).join(",")).join("\n");
+  const link = document.createElement("a"); link.href = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" })); link.download = `office-${activeExpenseTab}-expenses-${el("expenseMonth").value || currentMonth()}.csv`; link.click(); URL.revokeObjectURL(link.href); showToast("Expense CSV created");
+}
+
 function exportCsv() {
   const month = el("reportMonth").value || currentMonth();
-  const header = ["Employee ID", "Employee Name", "Working Days", "Leave Days", "Work Hours", "Lunch Hours", "Personal Out Hours", "Late Entry", "Late Lunch Return", "Early Leave", "Overtime", "Submitted Reports", "Monthly Work Summary"];
-  const rows = reportRows(month).map((r) => [r.member.id, r.member.name, r.present, r.leave, r.total.toFixed(2), r.lunch.toFixed(2), r.personal.toFixed(2), r.late, r.lateReturn, r.early, r.overtime.toFixed(2), r.completed, r.summary]);
+  const header = ["Employee ID", "Employee Name", "Working Days", "Leave Days", "Work Hours", "Lunch Hours", "Personal Out Hours", "Late Entry", "Late Lunch Return", "Early Leave", "Overtime", "Submitted Reports"];
+  const rows = reportRows(month).map((r) => [r.member.id, r.member.name, r.present, r.leave, r.total.toFixed(2), r.lunch.toFixed(2), r.personal.toFixed(2), r.late, r.lateReturn, r.early, r.overtime.toFixed(2), r.completed]);
   const csv = [header, ...rows].map((row) => row.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(",")).join("\n");
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
@@ -1300,6 +1482,8 @@ async function initializeApp() {
   el("lateOverviewMonth").value = currentMonth();
   el("workReportDate").value = localDate();
   el("captureDate").value = localDate();
+  el("expenseDate").value = localDate();
+  el("expenseMonth").value = currentMonth();
   el("leaveFrom").value = localDate();
   el("leaveTo").value = localDate();
   el("officeHolidayFrom").value = localDate();
@@ -1316,7 +1500,7 @@ async function initializeApp() {
       const bootstrap = await apiFetch("/api/bootstrap");
       state = { ...defaultState(), ...bootstrap.state };
       const restored = await apiFetch("/api/session");
-      if (restored.session) { session = restored.session; state = restored.state; await refreshWorkflowData(); }
+      if (restored.session) { session = restored.session; state = restored.state; await refreshWorkflowData(); await refreshBusinessData(); }
     } catch (error) {
       el("loginError").textContent = "The secure service is temporarily unavailable. Please refresh the page.";
     }

@@ -16,6 +16,7 @@ export function createMysqlD1(env = process.env) {
     queueLimit: 0,
     charset: "utf8mb4",
     timezone: "Z",
+    dateStrings: true,
     ssl: String(env.MYSQL_SSL || "").toLowerCase() === "true" ? {} : undefined,
   });
 
@@ -98,4 +99,3 @@ export function normalizeSql(value) {
   sql = sql.replace(/resolved_at = datetime\('now'\)/gi, "resolved_at = DATE_FORMAT(UTC_TIMESTAMP(), '%Y-%m-%dT%H:%i:%s.000Z')");
   return sql;
 }
-

@@ -8,6 +8,8 @@ const CHECK_IN_CUTOFF = "10:20";
 const EMPLOYEES = ["Niloy", "Shipto", "Ornob", "Tanmoy", "Nondo", "Srabonti", "Sanjida", "Roudra"];
 const COLORS = ["#0080ff", "#32cd32", "#006fdc", "#22b82a", "#3499ff", "#189b21", "#0064c8", "#51d751"];
 const encoder = new TextEncoder();
+const DESKTOP_ACTIVE_WINDOW_MS = 2 * 60 * 1000;
+let featureTablesReady = false;
 
 export default {
   async fetch(request, env) {
@@ -31,6 +33,7 @@ export default {
 
 async function handleApi(request, env, url) {
   await ensureSeeded(env);
+  await ensureFeatureTables(env);
   if (!["GET", "HEAD"].includes(request.method)) assertSameOrigin(request);
 
   if (url.pathname === "/api/bootstrap" && request.method === "GET") {
@@ -65,6 +68,16 @@ async function handleApi(request, env, url) {
   const scheduleMatch = url.pathname.match(/^\/api\/admin\/schedule\/(\d+)$/);
   if (scheduleMatch && request.method === "DELETE") return deleteScheduleItem(env, auth, Number(scheduleMatch[1]));
   if (url.pathname === "/api/account/password" && request.method === "PATCH") return changeOwnPassword(request, env, auth);
+  if (url.pathname === "/api/office/expenses" && request.method === "GET") return listExpenses(env, auth, url);
+  if (url.pathname === "/api/office/expenses" && request.method === "POST") return createExpense(request, env, auth);
+  const expenseMatch = url.pathname.match(/^\/api\/office\/expenses\/(\d+)$/);
+  if (expenseMatch && request.method === "PATCH") return updateExpense(request, env, auth, Number(expenseMatch[1]));
+  if (expenseMatch && request.method === "DELETE") return deleteExpense(env, auth, Number(expenseMatch[1]));
+  if (url.pathname === "/api/subscriptions" && request.method === "GET") return listSubscriptions(env, auth);
+  if (url.pathname === "/api/subscriptions" && request.method === "POST") return createSubscription(request, env, auth);
+  const subscriptionMatch = url.pathname.match(/^\/api\/subscriptions\/(\d+)$/);
+  if (subscriptionMatch && request.method === "PATCH") return updateSubscription(request, env, auth, Number(subscriptionMatch[1]));
+  if (subscriptionMatch && request.method === "DELETE") return deleteSubscription(env, auth, Number(subscriptionMatch[1]));
   if (url.pathname === "/api/admin/password" && request.method === "PATCH") return changeAdminPassword(request, env, auth);
   const reviewMatch = url.pathname.match(/^\/api\/admin\/requests\/(\d+)$/);
   if (reviewMatch && request.method === "PATCH") return reviewWorkflowRequest(request, env, auth, Number(reviewMatch[1]));
@@ -95,6 +108,53 @@ async function ensureSeeded(env) {
   await env.DB.batch(queries);
 }
 
+async function ensureFeatureTables(env) {
+  if (featureTablesReady) return;
+  await env.DB.batch([
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS desktop_presence (
+      employee_id VARCHAR(10) NOT NULL PRIMARY KEY,
+      last_seen_at VARCHAR(40) NOT NULL,
+      updated_at VARCHAR(40) NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS office_expenses (
+      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      expense_kind VARCHAR(30) NOT NULL DEFAULT 'daily',
+      expense_date DATE NOT NULL,
+      product_name VARCHAR(120) NOT NULL,
+      quantity VARCHAR(40) NOT NULL DEFAULT '',
+      amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+      payment_method VARCHAR(40) NOT NULL DEFAULT '',
+      seller_name VARCHAR(120) NOT NULL DEFAULT '',
+      validity VARCHAR(60) NOT NULL DEFAULT '',
+      expiry_date DATE NULL,
+      warranty_note VARCHAR(180) NOT NULL DEFAULT '',
+      note VARCHAR(240) NOT NULL DEFAULT '',
+      created_by BIGINT UNSIGNED NOT NULL,
+      created_at VARCHAR(40) NOT NULL,
+      updated_at VARCHAR(40) NOT NULL,
+      INDEX idx_office_expenses_date (expense_date),
+      INDEX idx_office_expenses_kind (expense_kind)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS shared_subscriptions (
+      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      service_name VARCHAR(80) NOT NULL,
+      brand VARCHAR(40) NOT NULL DEFAULT 'Other',
+      login_name VARCHAR(160) NOT NULL,
+      secret_cipher TEXT NULL,
+      expiry_date DATE NULL,
+      status VARCHAR(20) NOT NULL DEFAULT 'Active',
+      usage_note VARCHAR(240) NOT NULL DEFAULT '',
+      access_everyone TINYINT(1) NOT NULL DEFAULT 1,
+      access_members_json TEXT NOT NULL,
+      created_by BIGINT UNSIGNED NOT NULL,
+      created_at VARCHAR(40) NOT NULL,
+      updated_at VARCHAR(40) NOT NULL,
+      INDEX idx_shared_subscriptions_status (status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`),
+  ]);
+  featureTablesReady = true;
+}
+
 async function loadState(env, auth, publicOnly = false) {
   const users = await env.DB.prepare("SELECT employee_id, display_name, color FROM users WHERE role = 'employee' AND active = 1 ORDER BY employee_id").all();
   const settings = await env.DB.prepare("SELECT normal_hours, office_start, office_end, weekly_off_days FROM settings WHERE id = 1").first();
@@ -102,6 +162,7 @@ async function loadState(env, auth, publicOnly = false) {
     .filter((user) => !auth || auth.role === "admin" || user.employee_id === auth.employeeId || publicOnly)
     .map((user) => ({ id: user.employee_id, name: user.display_name, color: user.color }));
   let entries = {};
+  let appPresence = {};
   if (!publicOnly && auth) {
     const result = auth.role === "admin"
       ? await env.DB.prepare("SELECT data_json FROM entries ORDER BY date, member_id").all()
@@ -109,6 +170,14 @@ async function loadState(env, auth, publicOnly = false) {
     for (const row of result.results) {
       const entry = JSON.parse(row.data_json);
       entries[`${entry.date}_${entry.memberId}`] = entry;
+    }
+    if (auth.role === "admin") {
+      const presenceRows = await env.DB.prepare("SELECT employee_id, last_seen_at FROM desktop_presence").all();
+      const now = Date.now();
+      for (const row of presenceRows.results) {
+        const lastSeen = new Date(row.last_seen_at).getTime();
+        appPresence[row.employee_id] = Number.isFinite(lastSeen) && now - lastSeen <= DESKTOP_ACTIVE_WINDOW_MS;
+      }
     }
   }
   return {
@@ -118,6 +187,7 @@ async function loadState(env, auth, publicOnly = false) {
     officeStart: settings?.office_start || "10:00",
     officeEnd: settings?.office_end || "17:00",
     weeklyOffDays: String(settings?.weekly_off_days || "5").split(",").filter(Boolean),
+    appPresence,
   };
 }
 
@@ -191,6 +261,7 @@ async function logout(request, env) {
 async function desktopLogout(request, env, auth) {
   const token = bearerToken(request);
   if (token) await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await sha256(token)).run();
+  if (auth.employeeId) await env.DB.prepare("DELETE FROM desktop_presence WHERE employee_id = ?").bind(auth.employeeId).run();
   await env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'desktop_logout', ?, ?)").bind(auth.userId, auth.employeeId, new Date().toISOString()).run();
   return json({ ok: true });
 }
@@ -268,6 +339,9 @@ async function loadWorkflow(env, auth) {
 async function desktopStatus(env, auth) {
   if (!auth.employeeId) throw new HttpError(403, "Employee access is required.");
   await runAttendanceAutomation(env);
+  const seenAt = new Date().toISOString();
+  await env.DB.prepare(`INSERT INTO desktop_presence (employee_id, last_seen_at, updated_at) VALUES (?, ?, ?)
+    ON DUPLICATE KEY UPDATE last_seen_at = VALUES(last_seen_at), updated_at = VALUES(updated_at)`).bind(auth.employeeId, seenAt, seenAt).run();
   const now = dhakaDateTime();
   const stored = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(now.date, auth.employeeId).first();
   const entry = stored?.data_json ? JSON.parse(stored.data_json) : null;
@@ -707,6 +781,137 @@ async function reviewWorkflowRequest(request, env, auth, requestId) {
   statements.push(env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'review_request', ?, ?)").bind(auth.userId, `${requestId}:${status}`, now));
   await env.DB.batch(statements);
   return json({ ok: true });
+}
+
+function expensePayload(body) {
+  const kind = body.kind === "subscription" ? "subscription" : "daily";
+  const date = cleanString(body.date, 10);
+  const name = cleanString(body.name, 120);
+  const amount = Math.max(0, Math.min(100_000_000, Number(body.amount) || 0));
+  if (!validDate(date) || !name) throw new HttpError(400, "Date and product name are required.");
+  return {
+    kind, date, name, amount,
+    quantity: cleanString(body.quantity, 40),
+    payment: cleanString(body.payment, 40),
+    seller: cleanString(body.seller, 120),
+    validity: cleanString(body.validity, 60),
+    expiry: validDate(body.expiry) ? body.expiry : null,
+    warranty: cleanString(body.warranty, 180),
+    note: cleanString(body.note, 240),
+  };
+}
+
+async function listExpenses(env, auth, url) {
+  requireAdmin(auth);
+  const month = /^\d{4}-\d{2}$/.test(url.searchParams.get("month") || "") ? url.searchParams.get("month") : "";
+  const kind = ["daily", "subscription"].includes(url.searchParams.get("kind")) ? url.searchParams.get("kind") : "";
+  const conditions = [];
+  const values = [];
+  if (month) { conditions.push("expense_date >= ? AND expense_date < DATE_ADD(?, INTERVAL 1 MONTH)"); values.push(`${month}-01`, `${month}-01`); }
+  if (kind) { conditions.push("expense_kind = ?"); values.push(kind); }
+  const rows = await env.DB.prepare(`SELECT id, expense_kind, expense_date, product_name, quantity, amount, payment_method, seller_name,
+    validity, expiry_date, warranty_note, note, created_at, updated_at FROM office_expenses
+    ${conditions.length ? `WHERE ${conditions.join(" AND ")}` : ""} ORDER BY expense_date DESC, id DESC LIMIT 2000`).bind(...values).all();
+  return json({ records: rows.results });
+}
+
+async function createExpense(request, env, auth) {
+  requireAdmin(auth);
+  const item = expensePayload(await readJson(request));
+  const now = new Date().toISOString();
+  const result = await env.DB.prepare(`INSERT INTO office_expenses
+    (expense_kind, expense_date, product_name, quantity, amount, payment_method, seller_name, validity, expiry_date, warranty_note, note, created_by, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(item.kind, item.date, item.name, item.quantity, item.amount, item.payment, item.seller, item.validity, item.expiry, item.warranty, item.note, auth.userId, now, now).run();
+  return json({ ok: true, id: Number(result.meta.last_row_id) });
+}
+
+async function updateExpense(request, env, auth, expenseId) {
+  requireAdmin(auth);
+  const item = expensePayload(await readJson(request));
+  const result = await env.DB.prepare(`UPDATE office_expenses SET expense_kind = ?, expense_date = ?, product_name = ?, quantity = ?, amount = ?, payment_method = ?, seller_name = ?, validity = ?, expiry_date = ?, warranty_note = ?, note = ?, updated_at = ? WHERE id = ?`).bind(item.kind, item.date, item.name, item.quantity, item.amount, item.payment, item.seller, item.validity, item.expiry, item.warranty, item.note, new Date().toISOString(), expenseId).run();
+  if (!result.meta.changes) throw new HttpError(404, "Expense record was not found.");
+  return json({ ok: true });
+}
+
+async function deleteExpense(env, auth, expenseId) {
+  requireAdmin(auth);
+  await env.DB.prepare("DELETE FROM office_expenses WHERE id = ?").bind(expenseId).run();
+  return json({ ok: true });
+}
+
+function subscriptionPayload(body) {
+  const name = cleanString(body.name, 80);
+  const login = cleanString(body.login, 160);
+  const status = ["Active", "Expiring", "Expired"].includes(body.status) ? body.status : "Active";
+  if (!name || !login) throw new HttpError(400, "Service name and login are required.");
+  const members = Array.isArray(body.members) ? [...new Set(body.members.filter((id) => /^E\d{2}$/.test(id)))].slice(0, 20) : [];
+  return { name, login, status, members, brand: cleanString(body.brand, 40) || "Other", expiry: validDate(body.expiry) ? body.expiry : null, note: cleanString(body.note, 240), everyone: Boolean(body.everyone), secret: String(body.secret || "").slice(0, 240) };
+}
+
+async function listSubscriptions(env, auth) {
+  const rows = await env.DB.prepare(`SELECT id, service_name, brand, login_name, secret_cipher, expiry_date, status, usage_note, access_everyone, access_members_json, updated_at
+    FROM shared_subscriptions ORDER BY status = 'Expired', service_name, id`).all();
+  const records = [];
+  for (const row of rows.results) {
+    let members = [];
+    try { members = JSON.parse(row.access_members_json || "[]"); } catch { members = []; }
+    const allowed = auth.role === "admin" || Number(row.access_everyone) === 1 || members.includes(auth.employeeId);
+    if (!allowed) continue;
+    records.push({
+      id: Number(row.id), name: row.service_name, brand: row.brand, login: row.login_name,
+      secret: row.secret_cipher ? await decryptOfficeSecret(row.secret_cipher, env) : "",
+      expiry: row.expiry_date || "", status: row.status, note: row.usage_note || "",
+      everyone: Number(row.access_everyone) === 1, members, updatedAt: row.updated_at,
+    });
+  }
+  return json({ records });
+}
+
+async function createSubscription(request, env, auth) {
+  requireAdmin(auth);
+  const item = subscriptionPayload(await readJson(request));
+  if (!item.secret) throw new HttpError(400, "Password or login instruction is required.");
+  const now = new Date().toISOString();
+  const result = await env.DB.prepare(`INSERT INTO shared_subscriptions
+    (service_name, brand, login_name, secret_cipher, expiry_date, status, usage_note, access_everyone, access_members_json, created_by, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(item.name, item.brand, item.login, await encryptOfficeSecret(item.secret, env), item.expiry, item.status, item.note, item.everyone ? 1 : 0, JSON.stringify(item.members), auth.userId, now, now).run();
+  return json({ ok: true, id: Number(result.meta.last_row_id) });
+}
+
+async function updateSubscription(request, env, auth, subscriptionId) {
+  requireAdmin(auth);
+  const item = subscriptionPayload(await readJson(request));
+  const current = await env.DB.prepare("SELECT secret_cipher FROM shared_subscriptions WHERE id = ?").bind(subscriptionId).first();
+  if (!current) throw new HttpError(404, "Subscription was not found.");
+  const cipher = item.secret ? await encryptOfficeSecret(item.secret, env) : current.secret_cipher;
+  await env.DB.prepare(`UPDATE shared_subscriptions SET service_name = ?, brand = ?, login_name = ?, secret_cipher = ?, expiry_date = ?, status = ?, usage_note = ?, access_everyone = ?, access_members_json = ?, updated_at = ? WHERE id = ?`).bind(item.name, item.brand, item.login, cipher, item.expiry, item.status, item.note, item.everyone ? 1 : 0, JSON.stringify(item.members), new Date().toISOString(), subscriptionId).run();
+  return json({ ok: true });
+}
+
+async function deleteSubscription(env, auth, subscriptionId) {
+  requireAdmin(auth);
+  await env.DB.prepare("DELETE FROM shared_subscriptions WHERE id = ?").bind(subscriptionId).run();
+  return json({ ok: true });
+}
+
+async function officeSecretKey(env) {
+  const material = String(env.CREDENTIALS_ENCRYPTION_KEY || env.BOOTSTRAP_ADMIN_PASSWORD || "");
+  if (material.length < 12) throw new HttpError(503, "Secure credential encryption is not configured.");
+  return crypto.subtle.importKey("raw", await crypto.subtle.digest("SHA-256", encoder.encode(material)), { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+}
+
+async function encryptOfficeSecret(value, env) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await officeSecretKey(env), encoder.encode(value));
+  return `${toBase64(iv)}.${toBase64(new Uint8Array(encrypted))}`;
+}
+
+async function decryptOfficeSecret(value, env) {
+  try {
+    const [iv, cipher] = String(value).split(".");
+    const decrypted = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromBase64(iv) }, await officeSecretKey(env), fromBase64(cipher));
+    return new TextDecoder().decode(decrypted);
+  } catch { return ""; }
 }
 
 async function updateMember(request, env, auth, memberId) {
