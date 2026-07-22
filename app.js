@@ -749,6 +749,7 @@ function setExpenseTab(kind) {
   });
   document.querySelectorAll(".daily-expense-field").forEach((node) => node.hidden = activeExpenseTab !== "daily");
   document.querySelectorAll(".subscription-expense-field").forEach((node) => node.hidden = activeExpenseTab !== "subscription");
+  el("expenseDateLabel").textContent = activeExpenseTab === "daily" ? "Date" : "Purchase Date";
   el("expenseSearch").placeholder = activeExpenseTab === "daily" ? "Product or note" : "Product, seller or note";
   el("expenseFormTitle").textContent = activeExpenseTab === "daily" ? "Add Daily Expense" : "Add Subscription Purchase";
   el("expenseFormHint").textContent = activeExpenseTab === "daily" ? "Record an office expense in a few simple fields." : "Track a purchased service, validity, expiry and warranty details.";
@@ -804,23 +805,20 @@ function renderExpenses() {
   const monthlySpent = monthRecords.reduce((sum, record) => sum + record.amount, 0);
   const monthlyRemaining = Math.max(0, monthlyAllocated - monthlySpent);
   const monthlyExtra = Math.max(0, monthlySpent - monthlyAllocated);
-  const selectedYear = String(el("expenseYear").value || localDate().slice(0, 4));
+  const selectedYear = month.slice(0, 4) || localDate().slice(0, 4);
   const yearRecords = allRecords.filter((record) => record.date.startsWith(`${selectedYear}-`));
   const yearDaily = yearRecords.filter((record) => record.kind === "daily").reduce((sum, record) => sum + record.amount, 0);
   const yearSubscriptions = yearRecords.filter((record) => record.kind === "subscription").reduce((sum, record) => sum + record.amount, 0);
-  el("expenseOverallTotal").textContent = money(allRecords.reduce((sum, record) => sum + record.amount, 0));
-  el("expenseOverallCount").textContent = `${allRecords.length} saved ${allRecords.length === 1 ? "record" : "records"}`;
   el("expenseMonthBudget").textContent = money(monthlyAllocated);
   el("expenseMonthSpent").textContent = money(monthlySpent);
   el("expenseMonthSpentNote").textContent = `${monthDailyRecords.length} daily · ${monthSubscriptionRecords.length} subscription`;
   el("expenseMonthRemaining").textContent = money(monthlyRemaining);
   el("expenseMonthExtra").textContent = money(monthlyExtra);
+  el("expenseMonthExtraNote").textContent = `${month} monthly report`;
   el("expenseMonthRemaining").closest(".finance-summary-card").classList.toggle("has-no-balance", monthlyRemaining === 0 && monthlySpent > 0);
   el("expenseMonthExtra").closest(".finance-summary-card").classList.toggle("has-extra", monthlyExtra > 0);
   el("expenseYearTotal").textContent = money(yearDaily + yearSubscriptions);
-  el("expenseYearCount").textContent = `${yearRecords.length} ${yearRecords.length === 1 ? "record" : "records"} in ${selectedYear}`;
-  el("expenseYearDaily").textContent = money(yearDaily);
-  el("expenseYearSubscription").textContent = money(yearSubscriptions);
+  el("expenseYearCount").textContent = `${selectedYear}: Daily ${money(yearDaily)} · Subscription ${money(yearSubscriptions)}`;
   const records = allRecords.filter((record) => record.kind === activeExpenseTab && (!month || record.date.startsWith(month)) && (!query || `${record.name} ${record.seller} ${record.note}`.toLowerCase().includes(query)));
   el("expenseTotal").textContent = money(records.reduce((sum, record) => sum + record.amount, 0));
   el("expenseTableHead").innerHTML = activeExpenseTab === "daily"
@@ -1409,7 +1407,6 @@ function bindEvents() {
     renderExpenses();
   });
   el("expenseSearch").addEventListener("input", renderExpenses);
-  el("expenseYear").addEventListener("input", renderExpenses);
   el("expenseBudgetForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     const payload = {
@@ -1634,7 +1631,6 @@ async function initializeApp() {
   el("expenseDate").value = localDate();
   el("expenseMonth").value = currentMonth();
   el("expenseBudgetMonth").value = currentMonth();
-  el("expenseYear").value = localDate().slice(0, 4);
   el("leaveFrom").value = localDate();
   el("leaveTo").value = localDate();
   el("officeHolidayFrom").value = localDate();

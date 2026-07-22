@@ -9,7 +9,7 @@
     <meta http-equiv="Expires" content="0" />
     <title>MR GRAPHAR | Employee Time Tracker</title>
     <link rel="icon" type="image/png" href="assets/mr-graphar-logo.png" />
-    <link rel="stylesheet" href="styles.css?v=20260722-07" />
+    <link rel="stylesheet" href="styles.css?v=20260722-08" />
   </head>
   <body class="booting">
     <div class="app-loading" id="appLoading" role="status" aria-live="polite">
@@ -333,17 +333,9 @@
               <article class="finance-summary-card finance-summary-primary"><span>Monthly allocated</span><strong id="expenseMonthBudget">৳0.00</strong><small>Daily + subscription fund</small><i data-lucide="banknote"></i></article>
               <article class="finance-summary-card"><span>Spent this month</span><strong id="expenseMonthSpent">৳0.00</strong><small id="expenseMonthSpentNote">0 saved records</small><i data-lucide="receipt"></i></article>
               <article class="finance-summary-card finance-remaining-card"><span>Remaining balance</span><strong id="expenseMonthRemaining">৳0.00</strong><small>Available office cash</small><i data-lucide="circle-dollar-sign"></i></article>
-              <article class="finance-summary-card finance-extra-card"><span>Extra needed</span><strong id="expenseMonthExtra">৳0.00</strong><small>Amount above the fund</small><i data-lucide="triangle-alert"></i></article>
+              <article class="finance-summary-card finance-extra-card"><span>Extra needed</span><strong id="expenseMonthExtra">৳0.00</strong><small id="expenseMonthExtraNote">Amount above the fund</small><i data-lucide="triangle-alert"></i></article>
+              <article class="finance-summary-card"><span>Year total</span><strong id="expenseYearTotal">৳0.00</strong><small id="expenseYearCount">0 records this year</small><i data-lucide="chart-no-axes-combined"></i></article>
             </div>
-            <section class="annual-expense-section">
-              <div class="annual-expense-heading"><div><p class="eyebrow">YEARLY EXPENSE OVERVIEW</p><h3>Annual Spending Summary</h3></div><label class="field compact-field"><span>Year</span><input type="number" id="expenseYear" min="2020" max="2100" step="1" /></label></div>
-              <div class="finance-overview annual-overview" aria-label="Annual expense overview">
-                <article class="finance-summary-card finance-summary-primary"><span>Year total</span><strong id="expenseYearTotal">৳0.00</strong><small id="expenseYearCount">0 records this year</small><i data-lucide="chart-no-axes-combined"></i></article>
-                <article class="finance-summary-card"><span>Yearly daily expenses</span><strong id="expenseYearDaily">৳0.00</strong><small>Daily office costs</small><i data-lucide="shopping-basket"></i></article>
-                <article class="finance-summary-card"><span>Yearly subscriptions</span><strong id="expenseYearSubscription">৳0.00</strong><small>Subscriptions & purchases</small><i data-lucide="calendar-sync"></i></article>
-                <article class="finance-summary-card"><span>All-time expenses</span><strong id="expenseOverallTotal">৳0.00</strong><small id="expenseOverallCount">0 saved records</small><i data-lucide="wallet-cards"></i></article>
-              </div>
-            </section>
             <div class="business-tabs" role="tablist">
               <button class="business-tab active" type="button" role="tab" aria-selected="true" data-expense-tab="daily"><i data-lucide="receipt-text"></i><span><strong>Daily Expenses</strong><small>Office costs and purchases</small></span></button>
               <button class="business-tab" type="button" role="tab" aria-selected="false" data-expense-tab="subscription"><i data-lucide="calendar-sync"></i><span><strong>Subscriptions & Purchases</strong><small>Validity, seller and warranty</small></span></button>
@@ -352,14 +344,14 @@
               <input type="hidden" id="expenseId" />
               <input type="hidden" id="expenseKind" value="daily" />
               <div class="business-form-heading"><div class="business-form-icon"><i data-lucide="plus"></i></div><div><h3 id="expenseFormTitle">Add Daily Expense</h3><p id="expenseFormHint">Record an office expense in a few simple fields.</p></div></div>
-              <label class="field"><span>Date</span><input type="date" id="expenseDate" required /></label>
+              <label class="field"><span id="expenseDateLabel">Date</span><input type="date" id="expenseDate" required /></label>
               <label class="field"><span>Product / Expense name</span><input type="text" id="expenseName" maxlength="120" required /></label>
               <label class="field daily-expense-field"><span>Quantity</span><input type="text" id="expenseQuantity" maxlength="40" placeholder="e.g. 2 pcs" /></label>
               <label class="field"><span>Amount (BDT)</span><input type="number" id="expenseAmount" min="0" step="0.01" required /></label>
               <label class="field daily-expense-field"><span>Payment method</span><select id="expensePayment"><option>Cash</option><option>Bank</option><option>Card</option><option>bKash</option><option>Nagad</option><option>Other</option></select></label>
               <label class="field subscription-expense-field" hidden><span>Seller / Shop</span><input type="text" id="expenseSeller" maxlength="120" /></label>
               <label class="field subscription-expense-field" hidden><span>Validity</span><input type="text" id="expenseValidity" maxlength="60" placeholder="e.g. 30 days" /></label>
-              <label class="field subscription-expense-field" hidden><span>Expiry / Last date</span><input type="date" id="expenseExpiry" /></label>
+              <label class="field subscription-expense-field" hidden><span>Expiry Date</span><input type="date" id="expenseExpiry" /></label>
               <label class="field subscription-expense-field" hidden><span>Refund / Warranty</span><input type="text" id="expenseWarranty" maxlength="180" /></label>
               <label class="field business-note-field"><span>Note</span><input type="text" id="expenseNote" maxlength="240" /></label>
               <div class="business-form-actions"><button class="danger-text-button" type="button" id="deleteExpense" hidden>Delete</button><button class="secondary-button" type="button" id="cancelExpenseEdit" hidden>Cancel</button><button class="primary-button" type="submit"><i data-lucide="save"></i> <span id="expenseSaveLabel">Save Expense</span></button></div>
@@ -494,6 +486,6 @@
 
     <div class="toast" id="toast" role="status"></div>
     <script src="lucide.min.js?v=20260720-25"></script>
-    <script src="app.js?v=20260722-07"></script>
+    <script src="app.js?v=20260722-08"></script>
   </body>
 </html>
