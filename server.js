@@ -12,6 +12,7 @@ const env = {
   WORK_CAPTURES: createCaptureStore(process.env),
   CAPTURE_INTERVAL_MINUTES: Number(process.env.CAPTURE_INTERVAL_MINUTES || 20),
   BOOTSTRAP_ADMIN_PASSWORD: process.env.BOOTSTRAP_ADMIN_PASSWORD || "",
+  CREDENTIALS_ENCRYPTION_KEY: process.env.CREDENTIALS_ENCRYPTION_KEY || [process.env.MYSQL_DATABASE, process.env.MYSQL_USER, process.env.MYSQL_PASSWORD, "mr-graphar-credentials-v1"].filter(Boolean).join("|"),
 };
 
 const server = createServer(async (incoming, outgoing) => {
