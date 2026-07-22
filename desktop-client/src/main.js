@@ -16,11 +16,12 @@ let quitting = false;
 let screenLocked = false;
 let statusTimer;
 let captureTimer;
-let config = { token: "", deviceId: "", member: null, monitoringEnabled: true, consentAt: "" };
-let runtime = { status: "Signed Out", active: false, nextCaptureAt: null, lastCaptureAt: null, error: "", permission: "unknown", intervalMinutes: 20 };
+let config = { token: "", deviceId: "", member: null, consentAt: "" };
+let runtime = { status: "Signed Out", active: false, nextCaptureAt: null, lastCaptureAt: null, error: "", permission: "unknown" };
 
 app.whenReady().then(async () => {
   await loadConfig();
+  if (config.token) app.setLoginItemSettings({ openAtLogin: true, openAsHidden: true });
   await syncWebSession();
   createWindow();
   createTray();
@@ -82,8 +83,6 @@ function updateTray() {
     { label: `Status: ${runtime.status}`, enabled: false },
     { label: "Open MR Graphar Monitor", click: showWindow },
     { label: "Open Time Tracker", click: () => shell.openExternal(APP_URL) },
-    { type: "separator" },
-    { label: "Quit Monitoring App", click: () => { quitting = true; app.quit(); } },
   ]));
   tray.setToolTip(`MR Graphar · ${runtime.status}`);
 }
@@ -102,9 +101,7 @@ ipcMain.handle("monitor:login", async (_event, credentials) => {
   const payload = await api("/api/desktop/login", { method: "POST", auth: false, json: { ...credentials, deviceName: computerName(), platform: process.platform, consent: Boolean(credentials.consent) } });
   config.token = payload.token;
   config.member = payload.member;
-  config.monitoringEnabled = true;
   config.consentAt = new Date().toISOString();
-  runtime.intervalMinutes = payload.intervalMinutes || 20;
   await saveConfig();
   await syncWebSession();
   if (workspaceContents && !workspaceContents.isDestroyed()) await workspaceContents.loadURL(APP_URL);
@@ -121,12 +118,6 @@ ipcMain.handle("monitor:logout", async () => {
   pauseCapture("Signed Out");
   return publicState();
 });
-ipcMain.handle("monitor:toggle", async (_event, enabled) => {
-  config.monitoringEnabled = Boolean(enabled);
-  await saveConfig();
-  await syncStatus();
-  return publicState();
-});
 ipcMain.handle("monitor:capture-now", async () => captureNow(true));
 ipcMain.handle("monitor:open-web", () => shell.openExternal(APP_URL));
 ipcMain.handle("monitor:reload-web", () => workspaceContents && !workspaceContents.isDestroyed() ? workspaceContents.reload() : false);
@@ -141,9 +132,8 @@ async function syncStatus() {
     const value = await api("/api/desktop/status");
     runtime.active = Boolean(value.active);
     runtime.status = value.status;
-    runtime.intervalMinutes = value.intervalMinutes || 20;
     runtime.error = "";
-    if (shouldCapture({ authenticated: true, monitoringEnabled: config.monitoringEnabled, screenLocked, serverActive: runtime.active })) scheduleCapture();
+    if (shouldCapture({ authenticated: true, screenLocked, serverActive: runtime.active })) scheduleCapture();
     else clearScheduledCapture();
   } catch (error) {
     runtime.active = false;
@@ -158,7 +148,7 @@ async function syncStatus() {
 
 function scheduleCapture() {
   if (captureTimer) return;
-  const delay = captureDelay(runtime.intervalMinutes);
+  const delay = captureDelay();
   runtime.nextCaptureAt = new Date(Date.now() + delay).toISOString();
   captureTimer = setTimeout(async () => {
     captureTimer = null; runtime.nextCaptureAt = null;
@@ -175,7 +165,7 @@ function pauseCapture(status) { runtime.active = false; runtime.status = status;
 
 async function captureNow(manual) {
   await syncStatus();
-  if (!shouldCapture({ authenticated: Boolean(config.token), monitoringEnabled: config.monitoringEnabled, screenLocked, serverActive: runtime.active })) throw new Error(`Screenshot paused: ${runtime.status}`);
+  if (!shouldCapture({ authenticated: Boolean(config.token), screenLocked, serverActive: runtime.active })) throw new Error(`Screenshot paused: ${runtime.status}`);
   const displays = screen.getAllDisplays();
   // On macOS, asking for desktop sources is what registers the app with the
   // Screen Recording privacy panel and triggers the one-time system prompt.
@@ -222,8 +212,8 @@ function updatePermission() {
   runtime.permission = process.platform === "darwin" ? systemPreferences.getMediaAccessStatus("screen") : "granted";
 }
 function publicState() {
-  const { nextCaptureAt: _nextCaptureAt, intervalMinutes: _intervalMinutes, ...visibleRuntime } = runtime;
-  return { authenticated: Boolean(config.token), member: config.member, monitoringEnabled: config.monitoringEnabled, consentAt: config.consentAt, ...visibleRuntime, screenLocked, appUrl: APP_URL };
+  const { nextCaptureAt: _nextCaptureAt, ...visibleRuntime } = runtime;
+  return { authenticated: Boolean(config.token), member: config.member, consentAt: config.consentAt, ...visibleRuntime, screenLocked, appUrl: APP_URL };
 }
 function broadcast() { updateTray(); if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("monitor:state", publicState()); }
 function computerName() { return `${process.env.COMPUTERNAME || process.env.HOSTNAME || "Office Computer"}`.slice(0, 100); }
@@ -232,7 +222,8 @@ async function loadConfig() {
   const file = configFile();
   try {
     const stored = JSON.parse(await readFile(file, "utf8"));
-    config = { ...config, ...stored, token: decryptToken(stored.token || "") };
+    const { monitoringEnabled: _legacyMonitoringEnabled, ...current } = stored;
+    config = { ...config, ...current, token: decryptToken(stored.token || "") };
   } catch {}
   if (!config.deviceId) { config.deviceId = randomUUID(); await saveConfig(); }
 }
