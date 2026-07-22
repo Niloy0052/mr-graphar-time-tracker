@@ -139,6 +139,7 @@ async function ensureFeatureTables(env) {
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
       service_name VARCHAR(80) NOT NULL,
       brand VARCHAR(40) NOT NULL DEFAULT 'Other',
+      purchase_date DATE NULL,
       login_name VARCHAR(160) NOT NULL,
       secret_cipher TEXT NULL,
       expiry_date DATE NULL,
@@ -154,6 +155,11 @@ async function ensureFeatureTables(env) {
   ]);
   try {
     await env.DB.prepare("ALTER TABLE shared_subscriptions ADD COLUMN logo_data MEDIUMTEXT NULL AFTER brand").run();
+  } catch (error) {
+    if (!/duplicate column/i.test(String(error?.message || error))) throw error;
+  }
+  try {
+    await env.DB.prepare("ALTER TABLE shared_subscriptions ADD COLUMN purchase_date DATE NULL AFTER logo_data").run();
   } catch (error) {
     if (!/duplicate column/i.test(String(error?.message || error))) throw error;
   }
@@ -852,11 +858,11 @@ function subscriptionPayload(body) {
   const members = Array.isArray(body.members) ? [...new Set(body.members.filter((id) => /^E\d{2}$/.test(id)))].slice(0, 20) : [];
   const logo = String(body.logo || "").trim();
   if (logo && (!/^data:image\/(png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(logo) || logo.length > 500_000)) throw new HttpError(400, "The service logo is not valid or is too large.");
-  return { name, login, status, members, logo, expiry: validDate(body.expiry) ? body.expiry : null, note: cleanString(body.note, 240), everyone: Boolean(body.everyone), secret: String(body.secret || "").slice(0, 240) };
+  return { name, login, status, members, logo, purchaseDate: validDate(body.purchaseDate) ? body.purchaseDate : null, expiry: validDate(body.expiry) ? body.expiry : null, note: cleanString(body.note, 240), everyone: Boolean(body.everyone), secret: String(body.secret || "").slice(0, 240) };
 }
 
 async function listSubscriptions(env, auth) {
-  const rows = await env.DB.prepare(`SELECT id, service_name, logo_data, login_name, secret_cipher, expiry_date, status, usage_note, access_everyone, access_members_json, updated_at
+  const rows = await env.DB.prepare(`SELECT id, service_name, logo_data, purchase_date, login_name, secret_cipher, expiry_date, status, usage_note, access_everyone, access_members_json, updated_at
     FROM shared_subscriptions ORDER BY status = 'Expired', service_name, id`).all();
   const records = [];
   for (const row of rows.results) {
@@ -865,7 +871,7 @@ async function listSubscriptions(env, auth) {
     const allowed = auth.role === "admin" || Number(row.access_everyone) === 1 || members.includes(auth.employeeId);
     if (!allowed) continue;
     records.push({
-      id: Number(row.id), name: row.service_name, logo: row.logo_data || "", login: row.login_name,
+      id: Number(row.id), name: row.service_name, logo: row.logo_data || "", purchaseDate: row.purchase_date || "", login: row.login_name,
       secret: row.secret_cipher ? await decryptOfficeSecret(row.secret_cipher, env) : "",
       expiry: row.expiry_date || "", status: row.status, note: row.usage_note || "",
       everyone: Number(row.access_everyone) === 1, members, updatedAt: row.updated_at,
@@ -880,8 +886,8 @@ async function createSubscription(request, env, auth) {
   if (!item.secret) throw new HttpError(400, "Password or login instruction is required.");
   const now = new Date().toISOString();
   const result = await env.DB.prepare(`INSERT INTO shared_subscriptions
-    (service_name, brand, logo_data, login_name, secret_cipher, expiry_date, status, usage_note, access_everyone, access_members_json, created_by, created_at, updated_at)
-    VALUES (?, 'Other', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(item.name, item.logo || null, item.login, await encryptOfficeSecret(item.secret, env), item.expiry, item.status, item.note, item.everyone ? 1 : 0, JSON.stringify(item.members), auth.userId, now, now).run();
+    (service_name, brand, logo_data, purchase_date, login_name, secret_cipher, expiry_date, status, usage_note, access_everyone, access_members_json, created_by, created_at, updated_at)
+    VALUES (?, 'Other', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(item.name, item.logo || null, item.purchaseDate, item.login, await encryptOfficeSecret(item.secret, env), item.expiry, item.status, item.note, item.everyone ? 1 : 0, JSON.stringify(item.members), auth.userId, now, now).run();
   return json({ ok: true, id: Number(result.meta.last_row_id) });
 }
 
@@ -891,7 +897,7 @@ async function updateSubscription(request, env, auth, subscriptionId) {
   const current = await env.DB.prepare("SELECT secret_cipher FROM shared_subscriptions WHERE id = ?").bind(subscriptionId).first();
   if (!current) throw new HttpError(404, "Subscription was not found.");
   const cipher = item.secret ? await encryptOfficeSecret(item.secret, env) : current.secret_cipher;
-  await env.DB.prepare(`UPDATE shared_subscriptions SET service_name = ?, logo_data = ?, login_name = ?, secret_cipher = ?, expiry_date = ?, status = ?, usage_note = ?, access_everyone = ?, access_members_json = ?, updated_at = ? WHERE id = ?`).bind(item.name, item.logo || null, item.login, cipher, item.expiry, item.status, item.note, item.everyone ? 1 : 0, JSON.stringify(item.members), new Date().toISOString(), subscriptionId).run();
+  await env.DB.prepare(`UPDATE shared_subscriptions SET service_name = ?, logo_data = ?, purchase_date = ?, login_name = ?, secret_cipher = ?, expiry_date = ?, status = ?, usage_note = ?, access_everyone = ?, access_members_json = ?, updated_at = ? WHERE id = ?`).bind(item.name, item.logo || null, item.purchaseDate, item.login, cipher, item.expiry, item.status, item.note, item.everyone ? 1 : 0, JSON.stringify(item.members), new Date().toISOString(), subscriptionId).run();
   return json({ ok: true });
 }
 

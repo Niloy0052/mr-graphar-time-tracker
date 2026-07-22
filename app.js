@@ -810,6 +810,16 @@ function editExpense(id) {
 
 function subscriptionServiceClass(name) { return `brand-${String(name || "other").toLowerCase().replace(/[^a-z0-9]+/g, "-")}`; }
 function subscriptionInitial(name) { return String(name || "S").slice(0, 2).toUpperCase(); }
+function subscriptionExpiryInfo(expiry = "") {
+  const normalized = normalizedRecordDate(expiry);
+  if (!normalized) return { label: "No expiry date", tone: "neutral" };
+  const today = new Date(`${localDate()}T00:00:00Z`);
+  const target = new Date(`${normalized}T00:00:00Z`);
+  const days = Math.round((target - today) / 86400000);
+  if (days < 0) return { label: `Expired ${Math.abs(days)} ${Math.abs(days) === 1 ? "day" : "days"} ago`, tone: "expired" };
+  if (days === 0) return { label: "Expires today", tone: "warning" };
+  return { label: `${days} ${days === 1 ? "day" : "days"} remaining`, tone: days <= 7 ? "warning" : "active" };
+}
 function setSubscriptionLogoPreview(value = "") {
   el("subscriptionLogoData").value = value;
   el("subscriptionLogoImage").src = value || "";
@@ -849,21 +859,23 @@ function renderSubscriptions() {
   const expiring = records.filter((record) => record.status === "Expiring").length;
   const expired = records.filter((record) => record.status === "Expired").length;
   el("subscriptionSummary").innerHTML = `<article><span>Available services</span><strong>${records.length}</strong><small>Visible to your account</small></article><article><span>Active</span><strong>${active}</strong><small>Ready to use</small></article><article><span>Expiring</span><strong>${expiring}</strong><small>Needs attention</small></article><article><span>Expired</span><strong>${expired}</strong><small>Renew or replace</small></article>`;
-  el("subscriptionGrid").innerHTML = records.length ? records.map((record) => `<article class="subscription-card">
+  el("subscriptionGrid").innerHTML = records.length ? records.map((record) => { const expiryInfo = subscriptionExpiryInfo(record.expiry); return `<article class="subscription-card">
     <div class="subscription-card-head"><div class="service-logo ${subscriptionServiceClass(record.name)}">${record.logo ? `<img src="${escapeHtml(record.logo)}" alt="${escapeHtml(record.name)} logo" />` : subscriptionInitial(record.name)}</div><div><strong>${escapeHtml(record.name)}</strong><small>Office service</small></div>${statusBadge(record.status || "Active")}</div>
     <div class="credential-row"><span>Login</span><code>${escapeHtml(record.login)}</code><button class="icon-button copy-credential" data-copy-value="${escapeHtml(record.login)}" title="Copy login"><i data-lucide="copy"></i></button></div>
     <div class="credential-row"><span>Password / Instruction</span><code class="secret-value" data-secret-value="${escapeHtml(record.secret || "")}">••••••••</code><button class="icon-button reveal-credential" title="Show or hide"><i data-lucide="eye"></i></button><button class="icon-button copy-credential" data-copy-value="${escapeHtml(record.secret || "")}" title="Copy"><i data-lucide="copy"></i></button></div>
-    <div class="subscription-meta"><span><i data-lucide="calendar-days"></i>${record.expiry ? formatStoredDate(normalizedRecordDate(record.expiry)) : "No expiry"}</span><span><i data-lucide="users"></i>${record.everyone ? "Everyone" : `${record.members?.length || 0} employees`}</span></div>
+    <div class="subscription-date-grid"><div><span><i data-lucide="shopping-bag"></i>Purchased</span><strong>${record.purchaseDate ? formatStoredDate(normalizedRecordDate(record.purchaseDate)) : "Not recorded"}</strong></div><div><span><i data-lucide="calendar-days"></i>Expires</span><strong>${record.expiry ? formatStoredDate(normalizedRecordDate(record.expiry)) : "No expiry"}</strong></div></div>
+    <div class="subscription-expiry-state ${expiryInfo.tone}"><i data-lucide="timer"></i>${expiryInfo.label}</div>
+    <div class="subscription-meta"><span><i data-lucide="users"></i>${record.everyone ? "Everyone" : `${record.members?.length || 0} employees`}</span></div>
     ${record.note ? `<p class="subscription-note">${escapeHtml(record.note)}</p>` : ""}
     ${isAdmin() ? `<button class="secondary-button edit-subscription" data-edit-subscription="${record.id}"><i data-lucide="pencil"></i> Edit</button>` : ""}
-  </article>`).join("") : `<div class="empty-business-state"><i data-lucide="key-round"></i><strong>No subscription access added yet</strong><span>An administrator can add the first office subscription.</span>${isAdmin() ? `<button class="primary-button" type="button" data-open-subscription><i data-lucide="plus"></i> Add First Subscription</button>` : ""}</div>`;
+  </article>`; }).join("") : `<div class="empty-business-state"><i data-lucide="key-round"></i><strong>No subscription access added yet</strong><span>An administrator can add the first office subscription.</span>${isAdmin() ? `<button class="primary-button" type="button" data-open-subscription><i data-lucide="plus"></i> Add First Subscription</button>` : ""}</div>`;
 }
 
 function openSubscriptionDialog(id = "") {
   const record = businessData.subscriptions.find((item) => Number(item.id) === Number(id));
   el("subscriptionForm").reset(); el("subscriptionId").value = record?.id || ""; el("subscriptionDialogTitle").textContent = record ? "Edit Subscription" : "Add Subscription";
   el("subscriptionName").value = record?.name || ""; el("subscriptionLogin").value = record?.login || ""; setSubscriptionLogoPreview(record?.logo || "");
-  el("subscriptionSecret").value = ""; el("subscriptionExpiry").value = normalizedRecordDate(record?.expiry); el("subscriptionStatus").value = record?.status || "Active"; el("subscriptionNote").value = record?.note || "";
+  el("subscriptionSecret").value = ""; el("subscriptionPurchaseDate").value = record ? normalizedRecordDate(record.purchaseDate) : localDate(); el("subscriptionExpiry").value = normalizedRecordDate(record?.expiry); el("subscriptionStatus").value = record?.status || "Active"; el("subscriptionNote").value = record?.note || "";
   el("subscriptionSecret").required = !record;
   el("subscriptionEveryone").checked = record ? Boolean(record.everyone) : true;
   el("subscriptionMemberAccess").innerHTML = state.members.map((member) => `<label><input type="checkbox" value="${member.id}" ${record?.members?.includes(member.id) ? "checked" : ""} /> ${escapeHtml(member.name)}</label>`).join("");
@@ -1389,7 +1401,7 @@ function bindEvents() {
   el("subscriptionForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     const id = el("subscriptionId").value;
-    const payload = { name: el("subscriptionName").value.trim(), logo: el("subscriptionLogoData").value, login: el("subscriptionLogin").value.trim(), secret: el("subscriptionSecret").value, expiry: el("subscriptionExpiry").value, status: el("subscriptionStatus").value, note: el("subscriptionNote").value.trim(), everyone: el("subscriptionEveryone").checked, members: [...el("subscriptionMemberAccess").querySelectorAll("input:checked")].map((input) => input.value) };
+    const payload = { name: el("subscriptionName").value.trim(), logo: el("subscriptionLogoData").value, purchaseDate: el("subscriptionPurchaseDate").value, login: el("subscriptionLogin").value.trim(), secret: el("subscriptionSecret").value, expiry: el("subscriptionExpiry").value, status: el("subscriptionStatus").value, note: el("subscriptionNote").value.trim(), everyone: el("subscriptionEveryone").checked, members: [...el("subscriptionMemberAccess").querySelectorAll("input:checked")].map((input) => input.value) };
     try {
       if (API_MODE) await apiFetch(id ? `/api/subscriptions/${id}` : "/api/subscriptions", { method: id ? "PATCH" : "POST", body: JSON.stringify(payload) });
       else {
