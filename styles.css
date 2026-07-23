@@ -184,6 +184,13 @@ button { cursor: pointer; }
 .account-heading { max-width: 620px; margin: 0 auto 16px; }
 .account-heading h2 { margin: 4px 0 6px; font-size: 22px; }
 .account-heading p:last-child { margin: 0; color: var(--muted); font-size: 11px; }
+.account-password-heading { margin-top: 18px; }
+.account-photo-card { width: min(620px, 100%); margin: 0 auto; padding: 22px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 16px; align-items: center; box-shadow: none; }
+.account-photo-preview .avatar { width: 72px; height: 72px; font-size: 18px; box-shadow: 0 10px 24px rgba(8,124,255,.14); }
+.account-photo-copy h3 { margin: 3px 0 5px; font-size: 18px; }
+.account-photo-copy p:last-child { margin: 0; color: var(--muted); font-size: 10px; line-height: 1.6; }
+.account-photo-actions { display: grid; gap: 8px; min-width: 150px; }
+.account-photo-actions .secondary-button { width: 100%; min-height: 36px; font-size: 10px; }
 .account-password-card { width: min(620px, 100%); margin: 0 auto; padding: 24px; display: grid; gap: 16px; box-shadow: none; }
 .account-security-icon { width: 48px; height: 48px; display: grid; place-items: center; border-radius: 12px; color: var(--brand-blue); background: var(--teal-soft); }
 .account-security-icon svg { width: 24px; height: 24px; }
@@ -358,6 +365,7 @@ button { cursor: pointer; }
   .team-intro { align-items: stretch; flex-direction: column; }.normal-hours { justify-content: space-between; }.admin-security-panel { grid-template-columns: 1fr; }.team-grid { grid-template-columns: 1fr; gap: 9px; }.team-account-fields { grid-template-columns: 1fr; }.daily-report-grid { grid-template-columns: 1fr; }
   .simple-checkin-layout { max-width: none; }.simple-member-select { max-width: none; }.overall-heading { align-items: stretch; flex-direction: column; }.overall-heading .secondary-button { align-self: flex-start; }
   .work-report-toolbar { overflow: visible; flex-wrap: wrap; }.work-report-card-body { grid-template-columns: 1fr; gap: 14px; }.report-date-status { align-items: flex-end; flex-direction: column; }.break-action-row { align-items: stretch; flex-direction: column; }.break-button { width: 100%; }
+  .account-photo-card { grid-template-columns: 1fr; text-align: center; justify-items: center; }.account-photo-actions { width: 100%; }
   .leave-form { grid-template-columns: 1fr; }.leave-summary { grid-template-columns: 1fr 1fr 1fr; gap: 8px; }.leave-summary article { min-height: 82px; padding: 12px; }
   .four-col { grid-template-columns: repeat(2, 1fr); }.entry-dialog { width: calc(100vw - 16px); max-height: calc(100vh - 16px); }.dialog-header, .dialog-footer { padding: 14px; }.dialog-body { padding: 14px; max-height: calc(100vh - 164px); }.dialog-footer { align-items: center; }.dialog-footer #cancelDialogButton { display: none; }
   .toast { left: 12px; right: 12px; bottom: 12px; text-align: center; }

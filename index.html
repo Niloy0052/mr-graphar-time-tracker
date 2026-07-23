@@ -402,7 +402,20 @@
           </section>
 
           <section class="view" id="accountView">
-            <div class="account-heading"><p class="eyebrow">ACCOUNT SECURITY</p><h2>Change Your Password</h2><p>Use your current password to create a new private login password.</p></div>
+            <div class="account-heading"><p class="eyebrow">MY PROFILE</p><h2>Account Settings</h2><p>Manage your profile photo and private login password.</p></div>
+            <div class="panel account-photo-card">
+              <div class="account-photo-preview" id="employeePhotoPreview"></div>
+              <div class="account-photo-copy">
+                <p class="eyebrow">Profile picture</p>
+                <h3 id="employeePhotoName">Employee</h3>
+                <p>This photo will appear beside your name in the admin dashboard, reports, leave, and attendance views.</p>
+              </div>
+              <div class="account-photo-actions">
+                <label class="secondary-button"><i data-lucide="image-plus"></i> Add / Change<input type="file" id="employeePhotoInput" accept="image/png,image/jpeg,image/webp" hidden /></label>
+                <button class="secondary-button danger-soft-button" type="button" id="removeEmployeePhoto"><i data-lucide="trash-2"></i> Remove</button>
+              </div>
+            </div>
+            <div class="account-heading account-password-heading"><p class="eyebrow">ACCOUNT SECURITY</p><h2>Change Your Password</h2><p>Use your current password to create a new private login password.</p></div>
             <form class="panel account-password-card" id="employeePasswordForm">
               <div class="account-security-icon"><i data-lucide="shield-check"></i></div>
               <label class="field"><span>Current password</span><input type="password" id="currentEmployeePassword" autocomplete="current-password" required /></label>

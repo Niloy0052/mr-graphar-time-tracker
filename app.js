@@ -1224,6 +1224,27 @@ async function updateMemberPhoto(member, photo) {
   renderAll();
 }
 
+async function updateOwnPhoto(photo) {
+  const member = memberById(session?.memberId);
+  if (!member) throw new Error("Employee account was not found.");
+  member.photo = photo;
+  if (API_MODE) await apiFetch("/api/account/photo", { method: "PATCH", body: JSON.stringify({ photo }) });
+  else saveState();
+  el("sessionAvatar").className = `avatar avatar-admin${member.photo ? " has-photo" : ""}`;
+  el("sessionAvatar").innerHTML = member.photo ? `<img src="${escapeHtml(member.photo)}" alt="${escapeHtml(member.name)} photo" />` : avatarInitials(member.name);
+  renderAll();
+  showToast(photo ? "Profile photo updated" : "Profile photo removed");
+}
+
+function renderAccount() {
+  const member = memberById(session?.memberId);
+  const preview = el("employeePhotoPreview");
+  if (!preview || !member) return;
+  preview.innerHTML = avatar(member);
+  el("employeePhotoName").textContent = member.name;
+  el("removeEmployeePhoto").disabled = !member.photo;
+}
+
 let captureLoadToken = 0;
 function populateCaptureMembers() {
   const select = el("captureMember");
@@ -1273,7 +1294,7 @@ async function renderCaptures() {
 
 function populateMemberSelect() { el("entryMember").innerHTML = state.members.map((m) => `<option value="${m.id}">${m.id} · ${m.name}</option>`).join(""); }
 
-function renderAll() { renderSelfCheckin(); renderStats(); renderOverviewMembers(); renderCoverage(); renderActivities(); renderAttendance(); renderReports(); renderLateOverview(); renderOverall(); renderWorkReports(); renderLeave(); renderSchedule(); renderTeam(); renderRequests(); renderRequestNotification(); renderExpenses(); renderSubscriptions(); populateMemberSelect(); populateCaptureMembers(); refreshIcons(); }
+function renderAll() { renderSelfCheckin(); renderStats(); renderOverviewMembers(); renderCoverage(); renderActivities(); renderAttendance(); renderReports(); renderLateOverview(); renderOverall(); renderWorkReports(); renderLeave(); renderSchedule(); renderTeam(); renderAccount(); renderRequests(); renderRequestNotification(); renderExpenses(); renderSubscriptions(); populateMemberSelect(); populateCaptureMembers(); refreshIcons(); }
 
 function switchView(view) {
   if (isAdmin() && view === "checkin") view = "overview";
@@ -1619,6 +1640,15 @@ function bindEvents() {
       catch (error) { showToast(error.message); return; }
     } else { state.adminPassword = password; saveState(); }
     el("adminPasswordInput").value = ""; showToast("Admin password updated");
+  });
+  el("employeePhotoInput").addEventListener("change", async (event) => {
+    try { await updateOwnPhoto(await readProfilePhoto(event.target.files?.[0])); }
+    catch (error) { showToast(error.message); }
+    event.target.value = "";
+  });
+  el("removeEmployeePhoto").addEventListener("click", async () => {
+    try { await updateOwnPhoto(""); }
+    catch (error) { showToast(error.message); }
   });
   el("employeePasswordForm").addEventListener("submit", async (event) => {
     event.preventDefault();

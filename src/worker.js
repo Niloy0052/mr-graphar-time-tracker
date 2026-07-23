@@ -69,6 +69,7 @@ async function handleApi(request, env, url) {
   const scheduleMatch = url.pathname.match(/^\/api\/admin\/schedule\/(\d+)$/);
   if (scheduleMatch && request.method === "DELETE") return deleteScheduleItem(env, auth, Number(scheduleMatch[1]));
   if (url.pathname === "/api/account/password" && request.method === "PATCH") return changeOwnPassword(request, env, auth);
+  if (url.pathname === "/api/account/photo" && request.method === "PATCH") return changeOwnPhoto(request, env, auth);
   if (url.pathname === "/api/office/expenses" && request.method === "GET") return listExpenses(env, auth, url);
   if (url.pathname === "/api/office/expenses" && request.method === "POST") return createExpense(request, env, auth);
   if (url.pathname === "/api/office/budget" && request.method === "PUT") return saveExpenseBudget(request, env, auth);
@@ -1068,6 +1069,18 @@ async function changeOwnPassword(request, env, auth) {
     env.DB.prepare("UPDATE users SET password_hash = ?, password_salt = ?, password_iterations = ?, failed_attempts = 0, locked_until = NULL, updated_at = ? WHERE id = ?").bind(created.hash, created.salt, PASSWORD_ITERATIONS, now, auth.userId),
     env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?").bind(auth.userId, currentTokenHash),
     env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'change_own_password', ?, ?)").bind(auth.userId, auth.employeeId || "admin", now),
+  ]);
+  return json({ ok: true });
+}
+
+async function changeOwnPhoto(request, env, auth) {
+  if (!auth.employeeId) return json({ error: "Only employee accounts can update profile photos." }, 403);
+  const body = await readJson(request);
+  const photo = cleanProfilePhoto(body.photo);
+  const now = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare("UPDATE users SET avatar_data = ?, updated_at = ? WHERE id = ?").bind(photo || null, now, auth.userId),
+    env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'change_own_photo', ?, ?)").bind(auth.userId, auth.employeeId, now),
   ]);
   return json({ ok: true });
 }
