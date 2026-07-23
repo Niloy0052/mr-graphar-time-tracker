@@ -374,21 +374,36 @@ async function saveState(request, env, auth) {
 }
 
 async function loadWorkflow(env, auth) {
-  await ensureComplaintBoxTable(env);
   const requestRows = auth.role === "admin"
     ? await env.DB.prepare(`SELECT r.*, u.display_name AS employee_name FROM workflow_requests r
-        LEFT JOIN users u ON u.employee_id = r.employee_id ORDER BY r.created_at DESC LIMIT 300`).all()
+        LEFT JOIN users u ON u.employee_id = r.employee_id WHERE r.kind <> 'complaint' ORDER BY r.created_at DESC LIMIT 300`).all()
     : await env.DB.prepare(`SELECT r.*, u.display_name AS employee_name FROM workflow_requests r
-        LEFT JOIN users u ON u.employee_id = r.employee_id WHERE r.employee_id = ? ORDER BY r.created_at DESC LIMIT 100`).bind(auth.employeeId).all();
-  const complaintRows = auth.role === "admin"
-    ? await env.DB.prepare(`SELECT c.*, u.display_name AS employee_name FROM complaint_box c
-        LEFT JOIN users u ON u.employee_id = c.employee_id ORDER BY c.created_at DESC LIMIT 300`).all()
-    : await env.DB.prepare(`SELECT c.*, u.display_name AS employee_name FROM complaint_box c
-        LEFT JOIN users u ON u.employee_id = c.employee_id WHERE c.employee_id = ? ORDER BY c.created_at DESC LIMIT 100`).bind(auth.employeeId).all();
+        LEFT JOIN users u ON u.employee_id = r.employee_id WHERE r.employee_id = ? AND r.kind <> 'complaint' ORDER BY r.created_at DESC LIMIT 100`).bind(auth.employeeId).all();
+  const complaintRows = await loadComplaints(env, auth);
   const scheduleRows = await env.DB.prepare(`SELECT id, date, name, day_type, start_time, end_time, check_in_cutoff
     FROM holidays ORDER BY date DESC LIMIT 500`).all();
   const settings = await env.DB.prepare("SELECT weekly_off_days FROM settings WHERE id = 1").first();
-  return { requests: requestRows.results, complaints: complaintRows.results, holidays: scheduleRows.results, weeklyOffDays: String(settings?.weekly_off_days || "5").split(",").filter(Boolean) };
+  return { requests: requestRows.results, complaints: complaintRows, holidays: scheduleRows.results, weeklyOffDays: String(settings?.weekly_off_days || "5").split(",").filter(Boolean) };
+}
+
+async function loadComplaints(env, auth) {
+  const complaintRequests = auth.role === "admin"
+    ? await env.DB.prepare(`SELECT r.id, r.employee_id, u.display_name AS employee_name, r.leave_type AS subject, r.request_type AS priority, r.reason AS message, r.status, '' AS admin_note, r.created_at
+        FROM workflow_requests r LEFT JOIN users u ON u.employee_id = r.employee_id WHERE r.kind = 'complaint' ORDER BY r.created_at DESC LIMIT 300`).all()
+    : await env.DB.prepare(`SELECT r.id, r.employee_id, u.display_name AS employee_name, r.leave_type AS subject, r.request_type AS priority, r.reason AS message, r.status, '' AS admin_note, r.created_at
+        FROM workflow_requests r LEFT JOIN users u ON u.employee_id = r.employee_id WHERE r.employee_id = ? AND r.kind = 'complaint' ORDER BY r.created_at DESC LIMIT 100`).bind(auth.employeeId).all();
+  let legacyComplaints = [];
+  try {
+    const rows = auth.role === "admin"
+      ? await env.DB.prepare(`SELECT c.*, u.display_name AS employee_name FROM complaint_box c
+          LEFT JOIN users u ON u.employee_id = c.employee_id ORDER BY c.created_at DESC LIMIT 300`).all()
+      : await env.DB.prepare(`SELECT c.*, u.display_name AS employee_name FROM complaint_box c
+          LEFT JOIN users u ON u.employee_id = c.employee_id WHERE c.employee_id = ? ORDER BY c.created_at DESC LIMIT 100`).bind(auth.employeeId).all();
+    legacyComplaints = rows.results || [];
+  } catch (error) {
+    console.warn("Legacy complaint table skipped", error);
+  }
+  return [...(complaintRequests.results || []), ...legacyComplaints].sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""))).slice(0, auth.role === "admin" ? 300 : 100);
 }
 
 async function desktopStatus(env, auth) {
@@ -856,7 +871,6 @@ async function createWorkflowRequest(request, env, auth) {
 
 async function createComplaint(request, env, auth) {
   if (!auth.employeeId) throw new HttpError(403, "Employee access is required.");
-  await ensureComplaintBoxTable(env);
   const body = await readJson(request);
   const subject = cleanString(body.subject, 120);
   const priority = ["Low", "Normal", "High", "Urgent"].includes(cleanString(body.priority, 20)) ? cleanString(body.priority, 20) : "Normal";
@@ -864,8 +878,9 @@ async function createComplaint(request, env, auth) {
   if (!subject) return json({ error: "Complaint subject is required." }, 400);
   if (!message) return json({ error: "Write the problem details." }, 400);
   const now = new Date().toISOString();
-  const result = await env.DB.prepare(`INSERT INTO complaint_box (employee_id, subject, priority, message, status, admin_note, created_at, updated_at)
-    VALUES (?, ?, ?, ?, 'Pending', '', ?, ?)`).bind(auth.employeeId, subject, priority, message, now, now).run();
+  const today = now.slice(0, 10);
+  const result = await env.DB.prepare(`INSERT INTO workflow_requests (employee_id, kind, date_from, date_to, request_type, requested_time, leave_type, reason, status, created_at)
+    VALUES (?, 'complaint', ?, ?, ?, '', ?, ?, 'Pending', ?)`).bind(auth.employeeId, today, today, priority, subject, message, now).run();
   const complaintId = Number(result?.meta?.last_row_id || result?.insertId || result?.lastInsertRowid || 0);
   try {
     await env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'create_complaint', ?, ?)").bind(auth.userId, `${auth.employeeId}:${complaintId || "saved"}`, now).run();
@@ -881,15 +896,14 @@ async function createComplaint(request, env, auth) {
 
 async function reviewComplaint(request, env, auth, complaintId) {
   requireAdmin(auth);
-  await ensureComplaintBoxTable(env);
   const body = await readJson(request);
   const status = cleanString(body.status, 20);
   if (!["In Review", "Resolved"].includes(status)) return json({ error: "Choose In Review or Resolved." }, 400);
-  const item = await env.DB.prepare("SELECT id FROM complaint_box WHERE id = ?").bind(complaintId).first();
+  const item = await env.DB.prepare("SELECT id FROM workflow_requests WHERE id = ? AND kind = 'complaint'").bind(complaintId).first();
   if (!item) return json({ error: "Complaint not found." }, 404);
   const adminNote = cleanString(body.adminNote, 500);
   const now = new Date().toISOString();
-  await env.DB.prepare("UPDATE complaint_box SET status = ?, admin_note = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ? WHERE id = ?").bind(status, adminNote, auth.userId, now, now, complaintId).run();
+  await env.DB.prepare("UPDATE workflow_requests SET status = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?").bind(status, auth.userId, now, complaintId).run();
   try {
     await env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'review_complaint', ?, ?)").bind(auth.userId, `${complaintId}:${status}`, now).run();
   } catch (error) {
