@@ -94,6 +94,7 @@ export function normalizeSql(value) {
   );
   sql = sql.replace(/datetime\(\?, '-45 seconds'\)/gi, "DATE_FORMAT(DATE_SUB(?, INTERVAL 45 SECOND), '%Y-%m-%dT%H:%i:%s.000Z')");
   sql = sql.replace(/datetime\(recorded_at\) < datetime\('now', '-180 days'\)/gi, "recorded_at < DATE_FORMAT(DATE_SUB(UTC_TIMESTAMP(), INTERVAL 180 DAY), '%Y-%m-%dT%H:%i:%s.000Z')");
+  sql = sql.replace(/datetime\(requested_at\) < datetime\('now', '-7 days'\)/gi, "requested_at < DATE_FORMAT(DATE_SUB(UTC_TIMESTAMP(), INTERVAL 7 DAY), '%Y-%m-%dT%H:%i:%s.000Z')");
   sql = sql.replace(/datetime\(requested_at\) < datetime\('now', '-30 days'\)/gi, "requested_at < DATE_FORMAT(DATE_SUB(UTC_TIMESTAMP(), INTERVAL 30 DAY), '%Y-%m-%dT%H:%i:%s.000Z')");
   sql = sql.replace(/datetime\(due_at\) < datetime\('now'\)/gi, "due_at < DATE_FORMAT(UTC_TIMESTAMP(), '%Y-%m-%dT%H:%i:%s.000Z')");
   sql = sql.replace(/resolved_at = datetime\('now'\)/gi, "resolved_at = DATE_FORMAT(UTC_TIMESTAMP(), '%Y-%m-%dT%H:%i:%s.000Z')");

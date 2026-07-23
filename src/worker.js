@@ -466,9 +466,9 @@ async function listActivity(env, auth, url) {
 
 async function cleanupStoredData(env) {
   await env.DB.prepare("DELETE FROM activity_events WHERE datetime(recorded_at) < datetime('now', '-180 days')").run();
-  const old = await env.DB.prepare("SELECT object_key FROM work_verifications WHERE datetime(requested_at) < datetime('now', '-30 days') AND object_key IS NOT NULL LIMIT 1000").all();
+  const old = await env.DB.prepare("SELECT object_key FROM work_verifications WHERE datetime(requested_at) < datetime('now', '-7 days') AND object_key IS NOT NULL LIMIT 1000").all();
   if (env.WORK_CAPTURES && old.results.length) await Promise.all(old.results.map((row) => env.WORK_CAPTURES.delete(row.object_key)));
-  await env.DB.prepare("DELETE FROM work_verifications WHERE datetime(requested_at) < datetime('now', '-30 days')").run();
+  await env.DB.prepare("DELETE FROM work_verifications WHERE datetime(requested_at) < datetime('now', '-7 days')").run();
 }
 
 async function runAttendanceAutomation(env) {

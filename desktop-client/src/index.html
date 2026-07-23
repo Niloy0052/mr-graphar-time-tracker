@@ -5,7 +5,7 @@
     <section id="loginView" class="card login-card">
       <p class="eyebrow">DESKTOP OFFICE APP</p><h1>Connect your work account</h1><p class="intro">Use attendance, daily reports, requests, and your complete MR Graphar employee workspace in this app.</p>
       <form id="loginForm"><label>Employee account<input id="account" placeholder="E01" maxlength="3" required></label><label>Password<input id="password" type="password" autocomplete="current-password" required></label>
-        <label class="consent"><input id="consent" type="checkbox" required><span>I understand that my full desktop screen will be captured automatically during active work and shown privately to the company administrator for up to 30 days.</span></label>
+        <label class="consent"><input id="consent" type="checkbox" required><span>I understand that my full desktop screen will be captured automatically during active work and shown privately to the company administrator for up to 7 days.</span></label>
         <p id="loginError" class="error"></p><button class="primary" type="submit">Connect & Allow Monitoring</button>
       </form>
     </section>
@@ -20,7 +20,7 @@
     <section id="permissionWarning" class="permission" hidden><strong>Screen Recording permission is required.</strong><span>Allow MR Graphar in macOS Privacy & Security, then reopen this app.</span><button id="openPermission">Open Settings</button></section>
     <div id="webLoading" class="web-loading">Loading your MR Graphar workspace…</div>
     <webview id="trackerWeb" src="https://office.mrgraphar.com"></webview>
-    <div class="monitor-disclosure">Screen monitoring is visible and runs periodically only during active checked-in work. Captures are private and retained for 30 days.</div>
+    <div class="monitor-disclosure">Screen monitoring is visible and runs periodically only during active checked-in work. Captures are private and retained for 7 days.</div>
   </section>
   <script src="renderer.js"></script>
 </body></html>

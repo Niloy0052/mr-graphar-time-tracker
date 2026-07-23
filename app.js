@@ -1222,7 +1222,7 @@ async function renderCaptures() {
     const totalBytes = records.reduce((sum, item) => sum + Number(item.size_bytes || 0), 0);
     el("captureSummary").innerHTML = [
       ["Screenshots", records.length], ["Employees", employeeCount],
-      ["Storage", totalBytes >= 1_000_000 ? `${(totalBytes / 1_000_000).toFixed(1)} MB` : `${Math.round(totalBytes / 1000)} KB`], ["Retention", "30 days"],
+      ["Storage", totalBytes >= 1_000_000 ? `${(totalBytes / 1_000_000).toFixed(1)} MB` : `${Math.round(totalBytes / 1000)} KB`], ["Retention", "7 days"],
     ].map(([label, value]) => `<article><span>${label}</span><strong>${value}</strong></article>`).join("");
     el("captureGrid").innerHTML = records.length ? records.map((item) => {
       const captured = new Date(item.requested_at);
