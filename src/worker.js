@@ -475,12 +475,20 @@ async function runAttendanceAutomation(env) {
   const now = automationNow();
   const rows = await env.DB.prepare("SELECT member_id, data_json FROM entries WHERE date = ?").bind(now.date).all();
   for (const row of rows.results) {
-    const before = JSON.parse(row.data_json);
-    const result = applyDueAttendanceAutomation(before, now);
-    if (!result) continue;
-    await persistAutomatedEntry(env, row.member_id, now.date, before, result);
+    try {
+      const before = JSON.parse(row.data_json);
+      const result = applyDueAttendanceAutomation(before, now);
+      if (!result) continue;
+      await persistAutomatedEntry(env, row.member_id, now.date, before, result);
+    } catch (error) {
+      console.error("Attendance automation skipped", row.member_id, error);
+    }
   }
-  await applyDesktopOfflinePauses(env, now);
+  try {
+    await applyDesktopOfflinePauses(env, now);
+  } catch (error) {
+    console.error("Desktop offline pause skipped", error);
+  }
 }
 
 async function applyDesktopOfflinePauses(env, now) {
@@ -492,15 +500,19 @@ async function applyDesktopOfflinePauses(env, now) {
     const lastSeen = new Date(row.last_seen_at);
     if (!Number.isFinite(lastSeen.getTime()) || new Date(now.iso).getTime() - lastSeen.getTime() < DESKTOP_AUTO_PAUSE_MS) continue;
     if (dhakaDateTime(lastSeen).date !== now.date) continue;
-    const before = JSON.parse(row.data_json);
-    if (!isActivelyWorking(before)) continue;
-    const pauseAtDate = new Date(lastSeen.getTime() + DESKTOP_AUTO_PAUSE_MS);
-    const pauseAt = dhakaDateTime(pauseAtDate).time;
-    const entry = { ...before, offlineBreaks: Array.isArray(before.offlineBreaks) ? [...before.offlineBreaks] : [] };
-    if (entry.offlineBreaks.some((item) => item.start && !item.end)) continue;
-    entry.offlineBreaks.push({ start: pauseAt, end: "", reason: "App Offline", type: "offline" });
-    entry.updatedAt = new Date().toISOString();
-    await persistAutomatedEntry(env, row.member_id, now.date, before, { entry, action: "Automatic App Offline Pause", reason: `Desktop app stopped sending signal after ${formatTimeLabel(pauseAt)}` });
+    try {
+      const before = JSON.parse(row.data_json);
+      if (!isActivelyWorking(before)) continue;
+      const pauseAtDate = new Date(lastSeen.getTime() + DESKTOP_AUTO_PAUSE_MS);
+      const pauseAt = dhakaDateTime(pauseAtDate).time;
+      const entry = { ...before, offlineBreaks: Array.isArray(before.offlineBreaks) ? [...before.offlineBreaks] : [] };
+      if (entry.offlineBreaks.some((item) => item.start && !item.end)) continue;
+      entry.offlineBreaks.push({ start: pauseAt, end: "", reason: "App Offline", type: "offline" });
+      entry.updatedAt = new Date().toISOString();
+      await persistAutomatedEntry(env, row.member_id, now.date, before, { entry, action: "Automatic App Offline Pause", reason: `Desktop app stopped sending signal after ${formatTimeLabel(pauseAt)}` });
+    } catch (error) {
+      console.error("Offline pause skipped for employee", row.member_id, error);
+    }
   }
 }
 
