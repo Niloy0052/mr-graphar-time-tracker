@@ -220,6 +220,10 @@
               <div class="panel-heading"><div><h2>Employee Punctuality</h2><p>Highest late count appears first</p></div></div>
               <div class="monthly-punctuality-list" id="monthlyPunctualityList"></div>
             </section>
+            <section class="panel monthly-punctuality-panel">
+              <div class="panel-heading"><div><h2>Lunch Return Overview</h2><p>Who came back after lunch late this month</p></div></div>
+              <div class="monthly-punctuality-list" id="lunchLateOverviewList"></div>
+            </section>
           </section>
 
           <section class="view" id="overallView">
@@ -308,7 +312,7 @@
               <div><h2>Office Team & Accounts</h2><p>Set each employee's real name and individual password.</p></div>
               <div class="settings-row"><div class="normal-hours"><span>Normal daily hours</span><input type="number" id="normalHours" min="1" max="24" step="0.5" /><b>hours</b></div><div class="normal-hours"><span>Office start</span><input type="time" id="officeStart" /></div><div class="normal-hours"><span>Office end</span><input type="time" id="officeEnd" /></div></div>
             </div>
-            <section class="panel attendance-policy"><i data-lucide="clock-alert"></i><div><strong>Attendance timing rules</strong><p>Office starts at 10:00 AM. Check In after 10:00 AM is Late; employee Check In closes at 10:20 AM. Lunch is 2:00 PM–3:00 PM, and returning after 3:00 PM is marked Late Return.</p></div></section>
+            <section class="panel attendance-policy"><i data-lucide="clock-alert"></i><div><strong>Attendance timing rules</strong><p>Office starts at 10:00 AM. Check In after 10:00 AM is Late; employee Check In closes at 10:20 AM. Lunch is 2:00 PM–3:00 PM, returning after 3:00 PM is Late Return, and after 3:30 PM requires Admin approval.</p></div></section>
             <section class="panel admin-security-panel">
               <div><p class="eyebrow">ADMIN SECURITY</p><h3>Change Admin Password</h3><p>Use at least 8 characters and keep it private.</p></div>
               <label class="field"><span>Admin password</span><input type="password" id="adminPasswordInput" minlength="8" autocomplete="new-password" /></label>
@@ -478,7 +482,7 @@
         <p class="eyebrow">Automatic time control</p>
         <h2 id="attendanceAutomationTitle">Tracker reminder</h2>
         <p id="attendanceAutomationMessage"></p>
-        <div class="attendance-automation-countdown"><span>Automatic action in</span><strong id="attendanceAutomationCountdown">01:00</strong></div>
+        <div class="attendance-automation-countdown"><span>Automatic action in</span><strong id="attendanceAutomationCountdown">05:00</strong></div>
         <p class="attendance-automation-note"><i data-lucide="shield-check"></i> Bangladesh Time is used for this rule.</p>
         <div class="attendance-automation-actions">
           <button type="button" class="secondary-button" id="attendanceAutomationContinue"><i data-lucide="play"></i><span>Continue Working</span></button>

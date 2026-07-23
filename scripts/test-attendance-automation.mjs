@@ -7,11 +7,12 @@ const entry = {
 };
 const at = (time) => ({ date: entry.date, time, iso: `2026-07-21T${time}:00+06:00` });
 
-assert.equal(getAttendanceAutomationPrompt(entry, at("13:58")), null);
-assert.equal(getAttendanceAutomationPrompt(entry, at("13:59")).kind, "lunch");
+assert.equal(getAttendanceAutomationPrompt(entry, at("13:54")), null);
+assert.equal(getAttendanceAutomationPrompt(entry, at("13:55")).kind, "lunch");
 
-const continuedLunch = applyAttendanceAutomationResponse(entry, at("13:59"), "lunch", "continue").entry;
+const continuedLunch = applyAttendanceAutomationResponse(entry, at("13:55"), "lunch", "continue").entry;
 assert.equal(continuedLunch.automation.lunchDeadline, "14:30");
+assert.equal(getAttendanceAutomationPrompt(continuedLunch, at("14:24")), null);
 assert.equal(getAttendanceAutomationPrompt(continuedLunch, at("14:29")).kind, "lunch");
 assert.equal(applyDueAttendanceAutomation(continuedLunch, at("14:30")).entry.lunchOut, "14:30");
 
@@ -20,17 +21,11 @@ assert.equal(automaticLunch.action, "Automatic Lunch Break");
 assert.equal(automaticLunch.entry.lunchOut, "14:00");
 
 const postLunchEntry = { ...entry, lunchOut: "14:00", afternoonIn: "15:00" };
-const overtimePrompt = getAttendanceAutomationPrompt(postLunchEntry, at("19:59"));
-assert.equal(overtimePrompt.kind, "checkout");
-const continuedOvertime = applyAttendanceAutomationResponse(postLunchEntry, at("19:59"), "checkout", "continue").entry;
-assert.equal(continuedOvertime.automation.checkoutDeadline, "20:30");
-assert.equal(applyDueAttendanceAutomation(continuedOvertime, at("20:29")), null);
-assert.equal(applyDueAttendanceAutomation(continuedOvertime, at("20:30")).entry.finalOut, "20:30");
+assert.equal(getAttendanceAutomationPrompt(postLunchEntry, at("19:59")), null);
+assert.equal(applyDueAttendanceAutomation(postLunchEntry, at("20:30")), null);
 
 const openPersonalOut = { ...entry, personalBreaks: [{ start: "19:50", end: "", reason: "Bank", type: "personal" }] };
-const checkedOut = applyDueAttendanceAutomation(openPersonalOut, at("20:00")).entry;
-assert.equal(checkedOut.finalOut, "20:00");
-assert.equal(checkedOut.personalBreaks[0].end, "20:00");
+assert.equal(applyDueAttendanceAutomation(openPersonalOut, at("20:00")), null);
 
 const lateShift = { ...entry, morningIn: "14:05" };
 assert.equal(applyDueAttendanceAutomation(lateShift, at("14:06")), null);

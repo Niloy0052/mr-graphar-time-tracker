@@ -1,4 +1,4 @@
-import { applyAttendanceAutomationResponse, applyDueAttendanceAutomation, getAttendanceAutomationPrompt, sanitizeAutomation } from "./attendance-automation.js";
+import { applyAttendanceAutomationResponse, applyDueAttendanceAutomation, getAttendanceAutomationPrompt, isActivelyWorking, sanitizeAutomation } from "./attendance-automation.js";
 
 const COOKIE_NAME = "mr_graphar_session";
 const SESSION_SECONDS = 60 * 60 * 12;
@@ -9,6 +9,7 @@ const EMPLOYEES = ["Niloy", "Shipto", "Ornob", "Tanmoy", "Nondo", "Srabonti", "S
 const COLORS = ["#0080ff", "#32cd32", "#006fdc", "#22b82a", "#3499ff", "#189b21", "#0064c8", "#51d751"];
 const encoder = new TextEncoder();
 const DESKTOP_ACTIVE_WINDOW_MS = 2 * 60 * 1000;
+const DESKTOP_AUTO_PAUSE_MS = 5 * 60 * 1000;
 let featureTablesReady = false;
 
 export default {
@@ -204,7 +205,7 @@ async function loadState(env, auth, publicOnly = false) {
     entries,
     normalHours: Number(settings?.normal_hours || 8),
     officeStart: settings?.office_start || "10:00",
-    officeEnd: settings?.office_end || "17:00",
+    officeEnd: settings?.office_end || "20:00",
     weeklyOffDays: String(settings?.weekly_off_days || "5").split(",").filter(Boolean),
     appPresence,
   };
@@ -310,7 +311,7 @@ async function saveState(request, env, auth) {
     }
     const normalHours = Math.min(24, Math.max(1, Number(incoming.normalHours) || 8));
     const officeStart = validTime(incoming.officeStart) ? incoming.officeStart : "10:00";
-    const officeEnd = validTime(incoming.officeEnd) ? incoming.officeEnd : "17:00";
+    const officeEnd = validTime(incoming.officeEnd) ? incoming.officeEnd : "20:00";
     statements.push(env.DB.prepare("UPDATE settings SET normal_hours = ?, office_start = ?, office_end = ?, updated_at = ? WHERE id = 1").bind(normalHours, officeStart, officeEnd, now));
   }
   for (const rawEntry of allowedEntries) {
@@ -362,8 +363,9 @@ async function desktopStatus(env, auth) {
   await env.DB.prepare(`INSERT INTO desktop_presence (employee_id, last_seen_at, updated_at) VALUES (?, ?, ?)
     ON DUPLICATE KEY UPDATE last_seen_at = VALUES(last_seen_at), updated_at = VALUES(updated_at)`).bind(auth.employeeId, seenAt, seenAt).run();
   const now = dhakaDateTime();
-  const stored = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(now.date, auth.employeeId).first();
-  const entry = stored?.data_json ? JSON.parse(stored.data_json) : null;
+  const closedOfflineEntry = await closeDesktopOfflineBreak(env, auth.employeeId, { ...now, iso: seenAt });
+  const stored = closedOfflineEntry ? null : await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(now.date, auth.employeeId).first();
+  const entry = closedOfflineEntry || (stored?.data_json ? JSON.parse(stored.data_json) : null);
   return json({
     active: entryIsActivelyWorking(entry),
     status: desktopTrackingStatus(entry),
@@ -412,6 +414,7 @@ function desktopTrackingStatus(entry) {
   if (!entry?.morningIn) return "Not Checked In";
   if (entry.finalOut) return "Checked Out";
   if (entry.lunchOut && !entry.afternoonIn) return "Lunch Break";
+  if ((entry.offlineBreaks || []).some((item) => item?.start && !item?.end)) return "App Offline";
   const breaks = [...(entry.breaks || []), ...(entry.personalBreaks || [])];
   if (breaks.some((item) => item?.start && !item?.end)) return "Personal Out";
   return entryIsActivelyWorking(entry) ? "Monitoring Active" : "Tracking Paused";
@@ -477,6 +480,41 @@ async function runAttendanceAutomation(env) {
     if (!result) continue;
     await persistAutomatedEntry(env, row.member_id, now.date, before, result);
   }
+  await applyDesktopOfflinePauses(env, now);
+}
+
+async function applyDesktopOfflinePauses(env, now) {
+  const rows = await env.DB.prepare(`SELECT e.member_id, e.data_json, p.last_seen_at
+    FROM entries e LEFT JOIN desktop_presence p ON p.employee_id = e.member_id
+    WHERE e.date = ?`).bind(now.date).all();
+  for (const row of rows.results) {
+    if (!row.last_seen_at) continue;
+    const lastSeen = new Date(row.last_seen_at);
+    if (!Number.isFinite(lastSeen.getTime()) || new Date(now.iso).getTime() - lastSeen.getTime() < DESKTOP_AUTO_PAUSE_MS) continue;
+    if (dhakaDateTime(lastSeen).date !== now.date) continue;
+    const before = JSON.parse(row.data_json);
+    if (!isActivelyWorking(before)) continue;
+    const pauseAtDate = new Date(lastSeen.getTime() + DESKTOP_AUTO_PAUSE_MS);
+    const pauseAt = dhakaDateTime(pauseAtDate).time;
+    const entry = { ...before, offlineBreaks: Array.isArray(before.offlineBreaks) ? [...before.offlineBreaks] : [] };
+    if (entry.offlineBreaks.some((item) => item.start && !item.end)) continue;
+    entry.offlineBreaks.push({ start: pauseAt, end: "", reason: "App Offline", type: "offline" });
+    entry.updatedAt = new Date().toISOString();
+    await persistAutomatedEntry(env, row.member_id, now.date, before, { entry, action: "Automatic App Offline Pause", reason: `Desktop app stopped sending signal after ${formatTimeLabel(pauseAt)}` });
+  }
+}
+
+async function closeDesktopOfflineBreak(env, employeeId, now) {
+  const row = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(now.date, employeeId).first();
+  if (!row?.data_json) return null;
+  const before = JSON.parse(row.data_json);
+  const offlineBreaks = Array.isArray(before.offlineBreaks) ? [...before.offlineBreaks] : [];
+  const active = offlineBreaks.findLast((item) => item.start && !item.end);
+  if (!active) return before;
+  active.end = now.time;
+  const entry = { ...before, offlineBreaks, updatedAt: new Date().toISOString() };
+  await persistAutomatedEntry(env, employeeId, now.date, before, { entry, action: "App Online Again", reason: "Desktop app signal returned" });
+  return entry;
 }
 
 async function getAutomationStatus(env, auth) {
@@ -662,7 +700,7 @@ async function deleteVerification(env, auth, verificationId) {
 
 function entryIsActivelyWorking(entry) {
   if (!entry || entry.attendance !== "Present" || !entry.morningIn || entry.finalOut) return false;
-  const breaks = [...(Array.isArray(entry.breaks) ? entry.breaks : []), ...(Array.isArray(entry.personalBreaks) ? entry.personalBreaks : [])];
+  const breaks = [...(Array.isArray(entry.breaks) ? entry.breaks : []), ...(Array.isArray(entry.personalBreaks) ? entry.personalBreaks : []), ...(Array.isArray(entry.offlineBreaks) ? entry.offlineBreaks : [])];
   if (breaks.some((item) => item?.start && !item?.end)) return false;
   if (entry.lunchOut && !entry.afternoonIn) return false;
   return true;
@@ -720,7 +758,7 @@ async function resolveOfficeDay(env, date) {
   const settings = await env.DB.prepare("SELECT office_start, office_end, weekly_off_days FROM settings WHERE id = 1").first();
   if (special?.day_type === "holiday") return { closed: true, name: special.name || "Office Holiday" };
   const start = special?.day_type === "working_day" && validTime(special.start_time) ? special.start_time : settings?.office_start || "10:00";
-  const end = special?.day_type === "working_day" && validTime(special.end_time) ? special.end_time : settings?.office_end || "17:00";
+  const end = special?.day_type === "working_day" && validTime(special.end_time) ? special.end_time : settings?.office_end || "20:00";
   const checkInCutoff = special?.day_type === "working_day" && validTime(special.check_in_cutoff) ? special.check_in_cutoff : CHECK_IN_CUTOFF;
   if (special?.day_type === "working_day") return { closed: false, name: special.name || "Special Office Hours", start, end, checkInCutoff };
   const weekday = String(new Date(`${date}T00:00:00Z`).getUTCDay());
@@ -1057,7 +1095,7 @@ function datesBetween(from, to, limit = 31) {
   return dates;
 }
 function blankEntry(date, memberId) {
-  return { date, memberId, morningIn: "", lunchOut: "", afternoonIn: "", finalOut: "", attendance: "Pending", work: "", workStatus: "In Progress", notes: "", leaveType: "", leaveDuration: "", leaveSession: "", leaveReason: "", breaks: [], personalBreaks: [] };
+  return { date, memberId, morningIn: "", lunchOut: "", afternoonIn: "", finalOut: "", attendance: "Pending", work: "", workStatus: "In Progress", notes: "", leaveType: "", leaveDuration: "", leaveSession: "", leaveReason: "", breaks: [], personalBreaks: [], offlineBreaks: [], lateLunchAttemptAt: "", lateLunchAttemptedAt: "" };
 }
 function historyStatement(env, employeeId, date, action, before, after, reason, userId, now) {
   return env.DB.prepare("INSERT INTO change_history (employee_id, entry_date, action, before_json, after_json, reason, changed_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(employeeId, date, action, JSON.stringify(before || {}), JSON.stringify(after || {}), cleanString(reason, 300) || action, userId, now);
@@ -1068,8 +1106,11 @@ function sanitizeEntry(entry, includeUndo = true) {
   const timeFields = ["morningIn", "lunchOut", "afternoonIn", "finalOut"];
   timeFields.forEach((key) => safe[key] = validTime(safe[key]) ? safe[key] : "");
   ["work", "notes", "leaveReason", "leaveType", "leaveDuration", "leaveSession", "workStatus", "attendance", "reportSubmittedAt", "updatedAt"].forEach((key) => safe[key] = cleanString(safe[key], key === "work" ? 5000 : 300));
+  safe.lateLunchAttemptAt = validTime(safe.lateLunchAttemptAt) ? safe.lateLunchAttemptAt : "";
+  safe.lateLunchAttemptedAt = cleanString(safe.lateLunchAttemptedAt, 50);
   safe.breaks = sanitizeBreaks(safe.breaks);
   safe.personalBreaks = sanitizeBreaks(safe.personalBreaks);
+  safe.offlineBreaks = sanitizeBreaks(safe.offlineBreaks);
   safe.automation = sanitizeAutomation(safe.automation);
   delete safe.pin;
   delete safe.adminPassword;
@@ -1086,7 +1127,7 @@ function sanitizeEntry(entry, includeUndo = true) {
 }
 function sanitizeBreaks(value) {
   if (!Array.isArray(value)) return [];
-  return value.slice(0, 20).map((item) => ({ start: validTime(item?.start) ? item.start : "", end: validTime(item?.end) ? item.end : "", reason: cleanString(item?.reason, 80), type: item?.type === "lunch" ? "lunch" : "personal" })).filter((item) => item.start);
+  return value.slice(0, 20).map((item) => ({ start: validTime(item?.start) ? item.start : "", end: validTime(item?.end) ? item.end : "", reason: cleanString(item?.reason, 80), type: item?.type === "lunch" ? "lunch" : item?.type === "offline" ? "offline" : "personal" })).filter((item) => item.start);
 }
 function cleanString(value, max = 200) { return String(value || "").trim().slice(0, max); }
 

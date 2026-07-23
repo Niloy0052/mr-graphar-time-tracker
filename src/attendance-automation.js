@@ -1,7 +1,7 @@
 export const AUTOMATIC_LUNCH_TIME = "14:00";
 export const AUTOMATIC_CHECKOUT_TIME = "20:00";
 export const AUTOMATION_EXTENSION_MINUTES = 30;
-export const AUTOMATION_PROMPT_MINUTES = 1;
+export const AUTOMATION_PROMPT_MINUTES = 5;
 
 const validTime = (value) => /^([01]\d|2[0-3]):[0-5]\d$/.test(value || "");
 const minutesAt = (value) => {
@@ -24,30 +24,19 @@ export function isActivelyWorking(entry) {
   if (!entry || entry.attendance !== "Present" || !entry.morningIn || entry.finalOut) return false;
   if ((entry.breaks || []).some((item) => item.start && !item.end)) return false;
   if ((entry.personalBreaks || []).some((item) => item.start && !item.end)) return false;
+  if ((entry.offlineBreaks || []).some((item) => item.start && !item.end)) return false;
   if (entry.lunchOut && !entry.afternoonIn) return false;
   return true;
 }
 
 function activeDeadline(entry, kind) {
   const automation = sanitizeAutomation(entry.automation);
-  return kind === "lunch"
-    ? automation.lunchDeadline || AUTOMATIC_LUNCH_TIME
-    : automation.checkoutDeadline || AUTOMATIC_CHECKOUT_TIME;
+  return kind === "lunch" ? automation.lunchDeadline || AUTOMATIC_LUNCH_TIME : automation.checkoutDeadline || AUTOMATIC_CHECKOUT_TIME;
 }
 
 export function getAttendanceAutomationPrompt(entry, now) {
   if (!entry?.morningIn || entry.finalOut) return null;
   const current = minutesAt(now.time);
-  const checkoutDeadline = activeDeadline(entry, "checkout");
-  const checkoutMinutes = minutesAt(checkoutDeadline);
-  if (current >= checkoutMinutes - AUTOMATION_PROMPT_MINUTES && current < checkoutMinutes) {
-    return {
-      kind: "checkout",
-      deadline: checkoutDeadline,
-      title: "Workday checkout reminder",
-      message: `Your tracker will stop automatically at ${formatTime(checkoutDeadline)}. Continue only if you are still working overtime.`,
-    };
-  }
   if (!isActivelyWorking(entry) || entry.lunchOut || minutesAt(entry.morningIn) >= minutesAt(AUTOMATIC_LUNCH_TIME)) return null;
   const lunchDeadline = activeDeadline(entry, "lunch");
   const lunchMinutes = minutesAt(lunchDeadline);
@@ -66,14 +55,6 @@ export function applyDueAttendanceAutomation(source, now) {
   if (!source?.morningIn || source.finalOut) return null;
   const entry = structuredClone(source);
   const current = minutesAt(now.time);
-  const checkoutDeadline = activeDeadline(entry, "checkout");
-  if (current >= minutesAt(checkoutDeadline)) {
-    closeOpenBreaks(entry, checkoutDeadline);
-    entry.finalOut = checkoutDeadline;
-    entry.attendance = "Present";
-    entry.automation = { ...sanitizeAutomation(entry.automation), checkoutDeadline: "", autoCheckoutAt: now.iso };
-    return { entry, action: "Automatic Check Out", reason: `No response received before ${formatTime(checkoutDeadline)}` };
-  }
   if (!isActivelyWorking(entry) || entry.lunchOut || minutesAt(entry.morningIn) >= minutesAt(AUTOMATIC_LUNCH_TIME)) return null;
   const lunchDeadline = activeDeadline(entry, "lunch");
   if (current < minutesAt(lunchDeadline)) return null;
