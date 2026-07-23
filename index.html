@@ -9,7 +9,7 @@
     <meta http-equiv="Expires" content="0" />
     <title>MR GRAPHAR | Employee Time Tracker</title>
     <link rel="icon" type="image/png" href="assets/mr-graphar-logo.png" />
-    <link rel="stylesheet" href="styles.css?v=20260723-02" />
+    <link rel="stylesheet" href="styles.css?v=20260723-03" />
   </head>
   <body class="booting">
     <div class="app-loading" id="appLoading" role="status" aria-live="polite">
@@ -423,8 +423,8 @@
               <form class="panel workflow-form" id="leaveRequestForm">
                 <div class="workflow-form-title"><i data-lucide="calendar-plus-2"></i><div><strong>Request Leave</strong><small>Send leave dates for approval</small></div></div>
                 <div class="form-grid two-col"><label class="field"><span>From</span><input type="date" id="leaveRequestFrom" required /></label><label class="field"><span>To</span><input type="date" id="leaveRequestTo" required /></label></div>
-                <label class="field"><span>Leave type</span><select id="leaveRequestType"><option>Sick Leave</option><option>Casual Leave</option><option>Annual Leave</option><option>Emergency Leave</option><option>Unpaid Leave</option><option>Other</option></select></label>
-                <div class="form-grid two-col"><label class="field"><span>Duration</span><select id="leaveRequestDuration"><option value="full">Full Day</option><option value="half">Half Day</option></select></label><label class="field"><span>Half day part</span><select id="leaveRequestSession"><option value="morning">Morning</option><option value="afternoon">Afternoon</option></select></label></div>
+                <div class="form-grid two-col"><label class="field"><span>Leave type</span><select id="leaveRequestType"><option>Sick Leave</option><option>Casual Leave</option><option>Annual Leave</option><option>Emergency Leave</option><option>Unpaid Leave</option><option>Other</option></select></label><label class="field"><span>Duration</span><select id="leaveRequestDuration"><option value="full">Full Day</option><option value="half">Half Day</option></select></label></div>
+                <label class="field" id="leaveRequestSessionWrap"><span>Half day part</span><select id="leaveRequestSession"><option value="morning">Morning</option><option value="afternoon">Afternoon</option></select></label>
                 <label class="field"><span>Reason</span><textarea id="leaveRequestReason" rows="3" maxlength="500" required></textarea></label>
                 <button class="primary-button" type="submit"><i data-lucide="send"></i> Send Leave Request</button>
               </form>
@@ -493,6 +493,6 @@
     </div>
     <div class="toast" id="toast" role="status"></div>
     <script src="lucide.min.js?v=20260720-25"></script>
-    <script src="app.js?v=20260723-02"></script>
+    <script src="app.js?v=20260723-03"></script>
   </body>
 </html>
