@@ -201,6 +201,7 @@ button { cursor: pointer; }
 .workflow-heading p:last-child { margin: 0; color: var(--muted); font-size: 11px; }
 .workflow-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
 .workflow-form { padding: 18px; display: grid; gap: 13px; box-shadow: none; }
+.complaint-form { margin-bottom: 16px; }
 .workflow-form-title { display: flex; align-items: center; gap: 10px; padding-bottom: 4px; }
 .workflow-form-title > svg, .request-kind-icon { width: 38px; height: 38px; padding: 9px; border-radius: 9px; color: var(--brand-blue); background: var(--teal-soft); flex: 0 0 auto; }
 .workflow-form-title strong, .workflow-form-title small { display: block; }.workflow-form-title strong { font-size: 13px; }.workflow-form-title small { margin-top: 3px; color: var(--muted); font-size: 9px; }
@@ -217,6 +218,8 @@ button { cursor: pointer; }
 .request-card-main p { margin: 7px 0 0; color: var(--muted); font-size: 10px; line-height: 1.5; }.request-card-main p b { color: var(--ink); }
 .request-actions { display: flex; gap: 7px; flex: 0 0 auto; }.request-actions .secondary-button { min-height: 34px; padding: 0 10px; font-size: 9px; }.approve-request { color: var(--green-ink); border-color: #a7dbaa; background: var(--green-soft); }.reject-request { color: var(--red); border-color: #efc3bf; background: var(--red-soft); }
 .empty-workflow { min-height: 150px; display: grid; place-content: center; justify-items: center; gap: 6px; color: var(--muted); text-align: center; }.empty-workflow svg { width: 26px; height: 26px; color: #9aabb5; }.empty-workflow strong { color: var(--ink); font-size: 12px; }.empty-workflow span { font-size: 9px; }
+.complaint-card .avatar { margin-top: 2px; }
+.complaint-admin-note { margin-top: 8px !important; padding: 8px 10px; border-radius: 8px; background: #f4f8ff; color: var(--muted); }
 .calendar-admin-form { margin-bottom: 14px; padding: 16px; display: grid; grid-template-columns: 170px minmax(220px, 1fr) 210px auto; align-items: end; gap: 12px; box-shadow: none; }
 .weekly-off-panel { margin-bottom: 14px; padding: 15px 17px; display: flex; align-items: center; gap: 16px; box-shadow: none; }.weekly-off-panel > div:first-child { margin-right: auto; }.weekly-off-panel strong, .weekly-off-panel small { display: block; }.weekly-off-panel strong { font-size: 12px; }.weekly-off-panel small { margin-top: 3px; color: var(--muted); font-size: 9px; }
 .weekday-options { display: flex; flex-wrap: wrap; gap: 5px; }.weekday-option input { position: absolute; opacity: 0; pointer-events: none; }.weekday-option span { min-width: 38px; height: 30px; padding: 0 7px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); background: white; font-size: 9px; font-weight: 700; cursor: pointer; }.weekday-option input:checked + span { color: #006bd6; border-color: #8fc8ff; background: var(--teal-soft); }

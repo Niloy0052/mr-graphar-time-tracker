@@ -65,6 +65,9 @@ async function handleApi(request, env, url) {
   if (captureMatch && request.method === "DELETE") return deleteVerification(env, auth, Number(captureMatch[1]));
   if (url.pathname === "/api/workflow" && request.method === "GET") return json(await loadWorkflow(env, auth));
   if (url.pathname === "/api/requests" && request.method === "POST") return createWorkflowRequest(request, env, auth);
+  if (url.pathname === "/api/complaints" && request.method === "POST") return createComplaint(request, env, auth);
+  const complaintMatch = url.pathname.match(/^\/api\/admin\/complaints\/(\d+)$/);
+  if (complaintMatch && request.method === "PATCH") return reviewComplaint(request, env, auth, Number(complaintMatch[1]));
   if (url.pathname === "/api/admin/schedule" && request.method === "POST") return createScheduleItem(request, env, auth);
   const scheduleMatch = url.pathname.match(/^\/api\/admin\/schedule\/(\d+)$/);
   if (scheduleMatch && request.method === "DELETE") return deleteScheduleItem(env, auth, Number(scheduleMatch[1]));
@@ -161,6 +164,22 @@ async function ensureFeatureTables(env) {
       created_at VARCHAR(40) NOT NULL,
       updated_at VARCHAR(40) NOT NULL,
       INDEX idx_shared_subscriptions_status (status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS complaint_box (
+      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      employee_id VARCHAR(10) NOT NULL,
+      subject VARCHAR(120) NOT NULL,
+      priority VARCHAR(20) NOT NULL DEFAULT 'Normal',
+      message TEXT NOT NULL,
+      status VARCHAR(20) NOT NULL DEFAULT 'Pending',
+      admin_note VARCHAR(500) NOT NULL DEFAULT '',
+      reviewed_by BIGINT UNSIGNED NULL,
+      reviewed_at VARCHAR(40) NULL,
+      created_at VARCHAR(40) NOT NULL,
+      updated_at VARCHAR(40) NOT NULL,
+      INDEX idx_complaint_employee (employee_id),
+      INDEX idx_complaint_status (status),
+      INDEX idx_complaint_created (created_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`),
   ]);
   try {
@@ -356,10 +375,15 @@ async function loadWorkflow(env, auth) {
         LEFT JOIN users u ON u.employee_id = r.employee_id ORDER BY r.created_at DESC LIMIT 300`).all()
     : await env.DB.prepare(`SELECT r.*, u.display_name AS employee_name FROM workflow_requests r
         LEFT JOIN users u ON u.employee_id = r.employee_id WHERE r.employee_id = ? ORDER BY r.created_at DESC LIMIT 100`).bind(auth.employeeId).all();
+  const complaintRows = auth.role === "admin"
+    ? await env.DB.prepare(`SELECT c.*, u.display_name AS employee_name FROM complaint_box c
+        LEFT JOIN users u ON u.employee_id = c.employee_id ORDER BY c.created_at DESC LIMIT 300`).all()
+    : await env.DB.prepare(`SELECT c.*, u.display_name AS employee_name FROM complaint_box c
+        LEFT JOIN users u ON u.employee_id = c.employee_id WHERE c.employee_id = ? ORDER BY c.created_at DESC LIMIT 100`).bind(auth.employeeId).all();
   const scheduleRows = await env.DB.prepare(`SELECT id, date, name, day_type, start_time, end_time, check_in_cutoff
     FROM holidays ORDER BY date DESC LIMIT 500`).all();
   const settings = await env.DB.prepare("SELECT weekly_off_days FROM settings WHERE id = 1").first();
-  return { requests: requestRows.results, holidays: scheduleRows.results, weeklyOffDays: String(settings?.weekly_off_days || "5").split(",").filter(Boolean) };
+  return { requests: requestRows.results, complaints: complaintRows.results, holidays: scheduleRows.results, weeklyOffDays: String(settings?.weekly_off_days || "5").split(",").filter(Boolean) };
 }
 
 async function desktopStatus(env, auth) {
@@ -821,6 +845,37 @@ async function createWorkflowRequest(request, env, auth) {
     env.DB.prepare(`INSERT INTO workflow_requests (employee_id, kind, date_from, date_to, request_type, requested_time, leave_type, reason, status, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Pending', ?)`).bind(auth.employeeId, kind, dateFrom, dateTo, requestType, requestedTime, leaveType, reason, now),
     env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'create_request', ?, ?)").bind(auth.userId, `${kind}:${dateFrom}`, now),
+  ]);
+  return json({ ok: true });
+}
+
+async function createComplaint(request, env, auth) {
+  if (!auth.employeeId) throw new HttpError(403, "Employee access is required.");
+  const body = await readJson(request);
+  const subject = cleanString(body.subject, 120);
+  const priority = ["Low", "Normal", "High", "Urgent"].includes(cleanString(body.priority, 20)) ? cleanString(body.priority, 20) : "Normal";
+  const message = cleanString(body.message, 1200);
+  if (!subject) return json({ error: "Complaint subject is required." }, 400);
+  if (!message) return json({ error: "Write the problem details." }, 400);
+  const now = new Date().toISOString();
+  const result = await env.DB.prepare(`INSERT INTO complaint_box (employee_id, subject, priority, message, status, admin_note, created_at, updated_at)
+    VALUES (?, ?, ?, ?, 'Pending', '', ?, ?)`).bind(auth.employeeId, subject, priority, message, now, now).run();
+  await env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'create_complaint', ?, ?)").bind(auth.userId, `${auth.employeeId}:${result.meta.last_row_id}`, now).run();
+  return json({ ok: true, id: Number(result.meta.last_row_id) });
+}
+
+async function reviewComplaint(request, env, auth, complaintId) {
+  requireAdmin(auth);
+  const body = await readJson(request);
+  const status = cleanString(body.status, 20);
+  if (!["In Review", "Resolved"].includes(status)) return json({ error: "Choose In Review or Resolved." }, 400);
+  const item = await env.DB.prepare("SELECT id FROM complaint_box WHERE id = ?").bind(complaintId).first();
+  if (!item) return json({ error: "Complaint not found." }, 404);
+  const adminNote = cleanString(body.adminNote, 500);
+  const now = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare("UPDATE complaint_box SET status = ?, admin_note = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ? WHERE id = ?").bind(status, adminNote, auth.userId, now, now, complaintId),
+    env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'review_complaint', ?, ?)").bind(auth.userId, `${complaintId}:${status}`, now),
   ]);
   return json({ ok: true });
 }

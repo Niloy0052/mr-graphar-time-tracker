@@ -68,7 +68,7 @@ if (!API_MODE) {
   try { session = JSON.parse(sessionStorage.getItem(SESSION_KEY) || "null"); } catch { session = null; }
 }
 
-let workflow = { requests: [], holidays: [], weeklyOffDays: ["5"] };
+let workflow = { requests: [], complaints: [], holidays: [], weeklyOffDays: ["5"] };
 let knownPendingRequestIds = new Set();
 let requestNotificationsReady = false;
 let attendanceAutomationPrompt = null;
@@ -105,7 +105,7 @@ function renderRequestNotification(announce = false) {
   knownPendingRequestIds = currentIds;
   requestNotificationsReady = true;
 }
-const pageTitles = { checkin: "Time Clock", reports: "Monthly Timesheet", lateoverview: "Late Overview", workreports: "Daily Work Reports", captures: "Work Screenshots", leave: "Leave Register", schedule: "Office Schedule", account: "My Account", requests: "Requests", overview: "Today's Office", attendance: "Daily Report", expenses: "Expenses", subscriptions: "Subscription Access" };
+const pageTitles = { checkin: "Time Clock", reports: "Monthly Timesheet", lateoverview: "Late Overview", workreports: "Daily Work Reports", captures: "Work Screenshots", leave: "Leave Register", schedule: "Office Schedule", account: "My Account", requests: "Requests", complaints: "Complaint Box", overview: "Today's Office", attendance: "Daily Report", expenses: "Expenses", subscriptions: "Subscription Access" };
 let selectedSelfMemberId = null;
 const avatarInitials = (name) => name.trim().split(/\s+/).slice(0, 2).map((p) => p[0] || "").join("").toUpperCase();
 const entryKey = (date, memberId) => `${date}_${memberId}`;
@@ -123,9 +123,10 @@ async function apiFetch(path, options = {}) {
 }
 async function refreshWorkflowData() {
   if (!session) return;
-  if (!API_MODE) { workflow = state.workflow || workflow; return; }
+  if (!API_MODE) { workflow = { requests: [], complaints: [], holidays: [], weeklyOffDays: ["5"], ...(state.workflow || workflow) }; return; }
   workflow = await apiFetch("/api/workflow");
   workflow.requests = workflow.requests || [];
+  workflow.complaints = workflow.complaints || [];
   workflow.holidays = workflow.holidays || [];
   state.weeklyOffDays = workflow.weeklyOffDays || ["5"];
 }
@@ -143,6 +144,15 @@ async function sendWorkflowRequest(payload) {
     state.workflow = workflow; saveState(); renderAll(); return;
   }
   await apiFetch("/api/requests", { method: "POST", body: JSON.stringify(payload) });
+  await refreshWorkflowData();
+  renderAll();
+}
+async function sendComplaint(payload) {
+  if (!API_MODE) {
+    workflow.complaints.unshift({ id: Date.now(), employee_id: session?.memberId, employee_name: memberById(session?.memberId)?.name, status: "Pending", created_at: new Date().toISOString(), ...payload });
+    state.workflow = workflow; saveState(); renderAll(); return;
+  }
+  await apiFetch("/api/complaints", { method: "POST", body: JSON.stringify(payload) });
   await refreshWorkflowData();
   renderAll();
 }
@@ -1181,6 +1191,10 @@ function requestKindLabel(kind) {
   return kind === "late_checkin" ? "Late Check-In" : kind === "leave" ? "Leave Request" : "Attendance Correction";
 }
 
+function complaintStatusTone(status = "Pending") {
+  return status === "Resolved" ? "status-submitted" : status === "In Review" ? "status-working" : "status-pending";
+}
+
 function renderRequests() {
   el("requestsHeading").textContent = isAdmin() ? "Employee Requests" : "My Requests";
   el("requestsIntro").textContent = isAdmin() ? "Approve or reject attendance, late check-in, and leave requests." : "Request a correction, late check-in, or leave. Your administrator will review it.";
@@ -1194,6 +1208,22 @@ function renderRequests() {
     const actions = isAdmin() && item.status === "Pending" ? `<div class="request-actions"><button class="secondary-button approve-request" data-review-request="${item.id}" data-review-status="Approved"><i data-lucide="check"></i> Approve</button><button class="secondary-button reject-request" data-review-request="${item.id}" data-review-status="Rejected"><i data-lucide="x"></i> Reject</button></div>` : "";
     return `<article class="request-card"><div class="request-card-main"><div class="request-kind-icon"><i data-lucide="${item.kind === "leave" ? "calendar-days" : item.kind === "late_checkin" ? "clock-alert" : "clock-arrow-up"}"></i></div><div><div class="request-title-line"><strong>${escapeHtml(name)}</strong>${statusBadge(item.status)}</div><small>${requestKindLabel(item.kind)} · ${dateText}</small><p><b>${escapeHtml(detail)}</b> · ${escapeHtml(item.reason)}</p></div></div>${actions}</article>`;
   }).join("") : `<div class="empty-workflow"><i data-lucide="inbox"></i><strong>No requests yet</strong><span>New requests will appear here.</span></div>`;
+}
+
+function renderComplaints() {
+  const heading = el("complaintsHeading");
+  if (!heading) return;
+  heading.textContent = isAdmin() ? "Employee Complaints" : "Complaint Box";
+  el("complaintsIntro").textContent = isAdmin() ? "Read employee problems and mark them as in review or resolved." : "Share work problems, office issues, or anything the admin should know.";
+  el("complaintListTitle").textContent = isAdmin() ? "All Complaints" : "My Complaint History";
+  const complaints = workflow.complaints || [];
+  el("complaintList").innerHTML = complaints.length ? complaints.map((item) => {
+    const member = memberById(item.employee_id);
+    const name = item.employee_name || member?.name || item.employee_id;
+    const actions = isAdmin() && item.status !== "Resolved" ? `<div class="request-actions"><button class="secondary-button" data-complaint-status="In Review" data-complaint-id="${item.id}"><i data-lucide="eye"></i> In Review</button><button class="secondary-button approve-request" data-complaint-status="Resolved" data-complaint-id="${item.id}"><i data-lucide="check"></i> Resolve</button></div>` : "";
+    const note = item.admin_note ? `<p class="complaint-admin-note"><strong>Admin note:</strong> ${escapeHtml(item.admin_note)}</p>` : "";
+    return `<article class="request-card complaint-card"><div class="request-card-main">${avatar(member || { name, color: "#0080ff" })}<div><div class="request-title-line"><strong>${escapeHtml(item.subject || "Complaint")}</strong><span class="status-badge ${complaintStatusTone(item.status)}">${escapeHtml(item.status || "Pending")}</span></div><small>${escapeHtml(name)} · ${escapeHtml(item.priority || "Normal")} · ${formatStoredDate(String(item.created_at || localDate()).slice(0, 10))}</small><p>${escapeHtml(item.message || "")}</p>${note}</div></div>${actions}</article>`;
+  }).join("") : `<div class="empty-workflow"><i data-lucide="message-square-warning"></i><strong>No complaints yet</strong><span>New complaints will appear here.</span></div>`;
 }
 
 function renderTeam() {
@@ -1294,7 +1324,7 @@ async function renderCaptures() {
 
 function populateMemberSelect() { el("entryMember").innerHTML = state.members.map((m) => `<option value="${m.id}">${m.id} · ${m.name}</option>`).join(""); }
 
-function renderAll() { renderSelfCheckin(); renderStats(); renderOverviewMembers(); renderCoverage(); renderActivities(); renderAttendance(); renderReports(); renderLateOverview(); renderOverall(); renderWorkReports(); renderLeave(); renderSchedule(); renderTeam(); renderAccount(); renderRequests(); renderRequestNotification(); renderExpenses(); renderSubscriptions(); populateMemberSelect(); populateCaptureMembers(); refreshIcons(); }
+function renderAll() { renderSelfCheckin(); renderStats(); renderOverviewMembers(); renderCoverage(); renderActivities(); renderAttendance(); renderReports(); renderLateOverview(); renderOverall(); renderWorkReports(); renderLeave(); renderSchedule(); renderTeam(); renderAccount(); renderRequests(); renderComplaints(); renderRequestNotification(); renderExpenses(); renderSubscriptions(); populateMemberSelect(); populateCaptureMembers(); refreshIcons(); }
 
 function switchView(view) {
   if (isAdmin() && view === "checkin") view = "overview";
@@ -1313,6 +1343,7 @@ function switchView(view) {
   if (view === "schedule") renderSchedule();
   if (view === "attendance") renderAttendance();
   if (view === "requests") renderRequests();
+  if (view === "complaints") renderComplaints();
   if (view === "captures") renderCaptures();
   refreshIcons();
   if (view === "team") renderTeam();
@@ -1387,7 +1418,7 @@ function bindEvents() {
   el("logoutButton").addEventListener("click", async () => {
     if (API_MODE) await apiFetch("/api/logout", { method: "POST", body: "{}" }).catch(() => {});
     else sessionStorage.removeItem(SESSION_KEY);
-    session = null; selectedSelfMemberId = null; workflow = { requests: [], holidays: [], weeklyOffDays: ["5"] }; businessData = { expenses: [], subscriptions: [], budgets: [] }; knownPendingRequestIds = new Set(); requestNotificationsReady = false; applySession(); el("loginForm").reset();
+    session = null; selectedSelfMemberId = null; workflow = { requests: [], complaints: [], holidays: [], weeklyOffDays: ["5"] }; businessData = { expenses: [], subscriptions: [], budgets: [] }; knownPendingRequestIds = new Set(); requestNotificationsReady = false; applySession(); el("loginForm").reset();
   });
   el("loginForm").addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -1434,6 +1465,28 @@ function bindEvents() {
     try {
       await sendWorkflowRequest({ kind: "leave", dateFrom: el("leaveRequestFrom").value, dateTo: el("leaveRequestTo").value, leaveType: el("leaveRequestType").value, requestType: el("leaveRequestDuration").value, requestedTime: el("leaveRequestDuration").value === "half" ? el("leaveRequestSession").value : "", reason: el("leaveRequestReason").value.trim() });
       el("leaveRequestForm").reset(); el("leaveRequestFrom").value = localDate(); el("leaveRequestTo").value = localDate(); showToast("Leave request sent");
+    } catch (error) { showToast(error.message); }
+  });
+  el("complaintForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try {
+      await sendComplaint({ subject: el("complaintSubject").value.trim(), priority: el("complaintPriority").value, message: el("complaintMessage").value.trim() });
+      el("complaintForm").reset(); showToast("Complaint submitted");
+    } catch (error) { showToast(error.message); }
+  });
+  el("complaintList").addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-complaint-id]");
+    if (!button) return;
+    const id = Number(button.dataset.complaintId);
+    const status = button.dataset.complaintStatus;
+    const adminNote = window.prompt(status === "Resolved" ? "Resolution note (optional):" : "Admin note (optional):") || "";
+    try {
+      if (API_MODE) await apiFetch(`/api/admin/complaints/${id}`, { method: "PATCH", body: JSON.stringify({ status, adminNote }) });
+      else {
+        workflow.complaints = (workflow.complaints || []).map((item) => Number(item.id) === id ? { ...item, status, admin_note: adminNote, reviewed_at: new Date().toISOString() } : item);
+        state.workflow = workflow; saveState();
+      }
+      await refreshWorkflowData(); renderComplaints(); refreshIcons(); showToast("Complaint updated");
     } catch (error) { showToast(error.message); }
   });
   el("leaveForm").addEventListener("submit", (event) => {
