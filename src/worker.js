@@ -873,7 +873,11 @@ async function createComplaint(request, env, auth) {
   } catch (error) {
     console.warn("Complaint audit log failed", error);
   }
-  return json({ ok: true, id: complaintId });
+  return json({
+    ok: true,
+    id: complaintId,
+    complaint: { id: complaintId, employee_id: auth.employeeId, employee_name: auth.name, subject, priority, message, status: "Pending", admin_note: "", created_at: now, updated_at: now },
+  });
 }
 
 async function reviewComplaint(request, env, auth, complaintId) {

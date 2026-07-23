@@ -188,9 +188,11 @@ async function sendComplaint(payload) {
     workflow.complaints.unshift({ id: Date.now(), employee_id: session?.memberId, employee_name: memberById(session?.memberId)?.name, status: "Pending", created_at: new Date().toISOString(), ...payload });
     state.workflow = workflow; saveState(); renderAll(); return;
   }
-  await apiFetch("/api/complaints", { method: "POST", body: JSON.stringify(payload) });
-  await refreshWorkflowData();
+  const result = await apiFetch("/api/complaints", { method: "POST", body: JSON.stringify(payload) });
+  const savedComplaint = result.complaint || { id: result.id || Date.now(), employee_id: session?.memberId, employee_name: memberById(session?.memberId)?.name, status: "Pending", created_at: new Date().toISOString(), ...payload };
+  workflow.complaints = [savedComplaint, ...(workflow.complaints || []).filter((item) => String(item.id) !== String(savedComplaint.id))];
   renderAll();
+  refreshWorkflowData().then(() => renderAll()).catch((error) => showToast(`Saved, but refresh failed: ${error.message}`));
 }
 function saveState() {
   if (!API_MODE) { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); return; }
