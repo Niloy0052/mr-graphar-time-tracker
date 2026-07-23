@@ -172,15 +172,20 @@ async function ensureFeatureTables(env) {
   } catch (error) {
     if (!/duplicate column/i.test(String(error?.message || error))) throw error;
   }
+  try {
+    await env.DB.prepare("ALTER TABLE users ADD COLUMN avatar_data MEDIUMTEXT NULL AFTER color").run();
+  } catch (error) {
+    if (!/duplicate column/i.test(String(error?.message || error))) throw error;
+  }
   featureTablesReady = true;
 }
 
 async function loadState(env, auth, publicOnly = false) {
-  const users = await env.DB.prepare("SELECT employee_id, display_name, color FROM users WHERE role = 'employee' AND active = 1 ORDER BY employee_id").all();
+  const users = await env.DB.prepare("SELECT employee_id, display_name, color, avatar_data FROM users WHERE role = 'employee' AND active = 1 ORDER BY employee_id").all();
   const settings = await env.DB.prepare("SELECT normal_hours, office_start, office_end, weekly_off_days FROM settings WHERE id = 1").first();
   const members = users.results
     .filter((user) => !auth || auth.role === "admin" || user.employee_id === auth.employeeId || publicOnly)
-    .map((user) => ({ id: user.employee_id, name: user.display_name, color: user.color }));
+    .map((user) => ({ id: user.employee_id, name: user.display_name, color: user.color, photo: user.avatar_data || "" }));
   let entries = {};
   let appPresence = {};
   if (!publicOnly && auth) {
@@ -1021,6 +1026,10 @@ async function updateMember(request, env, auth, memberId) {
     statements.push(env.DB.prepare("UPDATE users SET password_hash = ?, password_salt = ?, password_iterations = ?, failed_attempts = 0, locked_until = NULL, updated_at = ? WHERE id = ?").bind(created.hash, created.salt, PASSWORD_ITERATIONS, now, user.id));
     statements.push(env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(user.id));
   }
+  if (body.photo !== undefined) {
+    const photo = cleanProfilePhoto(body.photo);
+    statements.push(env.DB.prepare("UPDATE users SET avatar_data = ?, updated_at = ? WHERE id = ?").bind(photo || null, now, user.id));
+  }
   if (!statements.length) return json({ error: "No changes supplied." }, 400);
   statements.push(env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'update_member', ?, ?)").bind(auth.userId, memberId, now));
   await env.DB.batch(statements);
@@ -1142,6 +1151,13 @@ function sanitizeBreaks(value) {
   return value.slice(0, 20).map((item) => ({ start: validTime(item?.start) ? item.start : "", end: validTime(item?.end) ? item.end : "", reason: cleanString(item?.reason, 80), type: item?.type === "lunch" ? "lunch" : item?.type === "offline" ? "offline" : "personal" })).filter((item) => item.start);
 }
 function cleanString(value, max = 200) { return String(value || "").trim().slice(0, max); }
+function cleanProfilePhoto(value) {
+  const photo = String(value || "").trim();
+  if (!photo) return "";
+  if (photo.length > 1_200_000) throw new HttpError(400, "Profile photo is too large.");
+  if (!/^data:image\/(png|jpe?g|webp);base64,[a-z0-9+/=]+$/i.test(photo)) throw new HttpError(400, "Profile photo must be PNG, JPG, or WebP.");
+  return photo;
+}
 
 async function readJson(request) {
   const length = Number(request.headers.get("content-length") || 0);

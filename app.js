@@ -31,7 +31,7 @@ function formatStoredDate(value) {
 }
 
 function defaultState() {
-  const members = Array.from({ length: 8 }, (_, i) => ({ id: `E${pad(i + 1)}`, name: DEFAULT_EMPLOYEE_NAMES[i], color: COLORS[i] }));
+  const members = Array.from({ length: 8 }, (_, i) => ({ id: `E${pad(i + 1)}`, name: DEFAULT_EMPLOYEE_NAMES[i], color: COLORS[i], photo: "" }));
   const entries = {};
   return { members, entries, normalHours: 8, officeStart: "10:00", officeEnd: "20:00", weeklyOffDays: ["5"], appPresence: {} };
 }
@@ -45,7 +45,7 @@ try {
     const existing = state.members[index];
     if (!existing) return defaultState().members[index];
     const genericName = /^(Employee|Member)\s+\d+$/i.test(existing.name || "");
-    return { ...existing, id: `E${pad(index + 1)}`, name: genericName ? DEFAULT_EMPLOYEE_NAMES[index] : existing.name, pin: existing.pin || "1234", color: existing.color || COLORS[index] };
+    return { ...existing, id: `E${pad(index + 1)}`, name: genericName ? DEFAULT_EMPLOYEE_NAMES[index] : existing.name, pin: existing.pin || "1234", color: existing.color || COLORS[index], photo: existing.photo || "" };
   });
   Object.values(state.entries || {}).forEach((entry) => {
     if (/^M\d{2}$/.test(entry.memberId)) entry.memberId = entry.memberId.replace("M", "E");
@@ -375,7 +375,20 @@ function statusBadge(status) { return `<span class="status-badge ${statusClass(s
 function memberById(id) { return state.members.find((member) => member.id === id); }
 
 function avatar(member) {
+  const photo = member?.photo || member?.avatarData || "";
+  if (photo) return `<div class="avatar has-photo"><img src="${escapeHtml(photo)}" alt="${escapeHtml(member.name)} photo" loading="lazy" /></div>`;
   return `<div class="avatar" style="background:${member.color}18;color:${member.color}">${avatarInitials(member.name)}</div>`;
+}
+
+function memberPhotoControls(member) {
+  const hasPhoto = Boolean(member.photo || member.avatarData);
+  return `<div class="profile-photo-controls">
+    <div class="profile-photo-preview">${avatar(member)}</div>
+    <div class="profile-photo-actions">
+      <label class="secondary-button photo-upload-button"><i data-lucide="image-plus"></i> Upload photo<input type="file" accept="image/png,image/jpeg,image/webp" data-member-photo="${member.id}" hidden /></label>
+      <button class="secondary-button photo-remove-button" data-remove-photo="${member.id}" ${hasPhoto ? "" : "disabled"} type="button"><i data-lucide="trash-2"></i> Remove</button>
+    </div>
+  </div>`;
 }
 
 function showToast(message) {
@@ -1188,7 +1201,27 @@ function renderTeam() {
   el("officeStart").value = state.officeStart;
   el("officeEnd").value = state.officeEnd;
   el("adminPasswordInput").value = "";
-  el("teamGrid").innerHTML = state.members.map((member) => `<article class="team-card">${avatar(member)}<div class="team-account-fields"><label><span>Employee name</span><input data-member-name="${member.id}" value="${escapeHtml(member.name)}" aria-label="${member.id} name"/></label><label><span>New login password</span><input type="password" minlength="8" data-member-password="${member.id}" value="" placeholder="Enter a new password" autocomplete="new-password" aria-label="${member.id} new password"/></label><div class="member-id">Account ID: ${member.id}</div></div><span class="active-indicator" title="Active"></span></article>`).join("");
+  el("teamGrid").innerHTML = state.members.map((member) => `<article class="team-card">${memberPhotoControls(member)}<div class="team-account-fields"><label><span>Employee name</span><input data-member-name="${member.id}" value="${escapeHtml(member.name)}" aria-label="${member.id} name"/></label><label><span>New login password</span><input type="password" minlength="8" data-member-password="${member.id}" value="" placeholder="Enter a new password" autocomplete="new-password" aria-label="${member.id} new password"/></label><div class="member-id">Account ID: ${member.id}</div></div><span class="active-indicator" title="Active"></span></article>`).join("");
+}
+
+function readProfilePhoto(file) {
+  return new Promise((resolve, reject) => {
+    if (!file) { resolve(""); return; }
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) { reject(new Error("Use PNG, JPG, or WebP photo only.")); return; }
+    if (file.size > 900_000) { reject(new Error("Photo must be under 900 KB.")); return; }
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("Could not read the photo."));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function updateMemberPhoto(member, photo) {
+  member.photo = photo;
+  if (API_MODE) await apiFetch(`/api/admin/members/${member.id}`, { method: "PATCH", body: JSON.stringify({ photo }) });
+  else saveState();
+  populateLoginAccounts();
+  renderAll();
 }
 
 let captureLoadToken = 0;
@@ -1308,7 +1341,8 @@ function applySession() {
   selectedSelfMemberId = member?.id || null;
   el("sessionName").textContent = isAdmin() ? "Office Admin" : member?.name || "Employee";
   el("sessionRole").textContent = isAdmin() ? "Administrator" : member?.id || "Employee";
-  el("sessionAvatar").textContent = isAdmin() ? "AD" : avatarInitials(member?.name || "Employee");
+  el("sessionAvatar").className = `avatar avatar-admin${!isAdmin() && member?.photo ? " has-photo" : ""}`;
+  el("sessionAvatar").innerHTML = isAdmin() ? "AD" : (member?.photo ? `<img src="${escapeHtml(member.photo)}" alt="${escapeHtml(member.name)} photo" />` : avatarInitials(member?.name || "Employee"));
   document.querySelectorAll(".admin-only").forEach((node) => node.hidden = !isAdmin());
   document.querySelectorAll(".employee-only").forEach((node) => node.hidden = isAdmin());
   el("workReportMember").closest("label").hidden = !isAdmin();
@@ -1533,10 +1567,21 @@ function bindEvents() {
     state.deleteReason = reason.trim(); saveState(); delete state.deleteReason; renderAll(); closeDialog(); showToast("Entry deleted");
   });
   el("teamGrid").addEventListener("change", async (event) => {
+    const photoId = event.target.dataset.memberPhoto;
     const nameId = event.target.dataset.memberName;
     const passwordId = event.target.dataset.memberPassword;
-    if (!nameId && !passwordId) return;
-    const member = memberById(nameId || passwordId);
+    if (!photoId && !nameId && !passwordId) return;
+    const member = memberById(photoId || nameId || passwordId);
+    if (photoId) {
+      try {
+        await updateMemberPhoto(member, await readProfilePhoto(event.target.files?.[0]));
+        showToast("Employee photo updated");
+      } catch (error) {
+        event.target.value = "";
+        showToast(error.message);
+      }
+      return;
+    }
     const value = event.target.value.trim();
     if (nameId) {
       if (value) member.name = value; else event.target.value = member.name;
@@ -1554,6 +1599,16 @@ function bindEvents() {
     } else {
       event.target.value = ""; showToast(`Password must be at least ${API_MODE ? 8 : 4} characters`);
     }
+  });
+  el("teamGrid").addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-remove-photo]");
+    if (!button) return;
+    const member = memberById(button.dataset.removePhoto);
+    if (!member) return;
+    try {
+      await updateMemberPhoto(member, "");
+      showToast("Employee photo removed");
+    } catch (error) { showToast(error.message); }
   });
   el("saveAdminPassword").addEventListener("click", async () => {
     const password = el("adminPasswordInput").value.trim();
