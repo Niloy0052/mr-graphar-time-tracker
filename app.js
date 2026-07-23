@@ -235,6 +235,18 @@ function liveStatus(entry) {
 function reportSubmitted(entry) {
   return Boolean(entry.reportSubmittedAt || entry.work);
 }
+function leaveDuration(entry = {}) {
+  return entry.leaveDuration === "half" || entry.request_type === "half" ? "half" : "full";
+}
+function leaveSession(entry = {}) {
+  return entry.leaveSession === "afternoon" || entry.requested_time === "afternoon" ? "afternoon" : "morning";
+}
+function leaveDayValue(entry = {}) {
+  return leaveDuration(entry) === "half" ? 0.5 : 1;
+}
+function leaveDurationLabel(entry = {}) {
+  return leaveDuration(entry) === "half" ? `Half Day - ${leaveSession(entry) === "afternoon" ? "Afternoon" : "Morning"}` : "Full Day";
+}
 
 function minutesAt(time = "") {
   if (!time) return null;
@@ -744,7 +756,7 @@ function reportRows(period) {
       member,
       present: attendanceEntries.filter((entry) => entry.attendance === "Present").length,
       absent: attendanceEntries.filter((entry) => entry.attendance === "Absent").length,
-      leave: attendanceEntries.filter((entry) => entry.attendance === "Leave").length,
+      leave: attendanceEntries.filter((entry) => entry.attendance === "Leave").reduce((sum, entry) => sum + leaveDayValue(entry), 0),
       total,
       lunch,
       personal,
@@ -1037,19 +1049,20 @@ function renderLeave() {
     .map((entry) => ({ member: memberById(entry.memberId), entry }))
     .filter(({ member }) => Boolean(member))
     .sort((a, b) => `${b.entry.date}_${b.entry.updatedAt || ""}`.localeCompare(`${a.entry.date}_${a.entry.updatedAt || ""}`));
-  const todayCount = leaveRows.filter(({ entry }) => entry.date === localDate()).length;
-  const sickCount = leaveRows.filter(({ entry }) => entry.leaveType === "Sick Leave").length;
+  const todayCount = leaveRows.filter(({ entry }) => entry.date === localDate()).reduce((sum, { entry }) => sum + leaveDayValue(entry), 0);
+  const sickCount = leaveRows.filter(({ entry }) => entry.leaveType === "Sick Leave").reduce((sum, { entry }) => sum + leaveDayValue(entry), 0);
+  const totalLeaveDays = leaveRows.reduce((sum, { entry }) => sum + leaveDayValue(entry), 0);
   el("leaveSummary").innerHTML = `
     <article><span>Today's leave</span><strong>${todayCount}</strong><small>${formatStoredDate(localDate())}</small></article>
-    <article><span>Total leave records</span><strong>${leaveRows.length}</strong><small>All saved dates</small></article>
-    <article><span>Sick leave records</span><strong>${sickCount}</strong><small>All saved dates</small></article>`;
+    <article><span>Total leave days</span><strong>${totalLeaveDays}</strong><small>${leaveRows.length} saved records</small></article>
+    <article><span>Sick leave days</span><strong>${sickCount}</strong><small>All saved dates</small></article>`;
   el("leaveTableBody").innerHTML = leaveRows.length ? leaveRows.map(({ member, entry }) => `<tr>
     <td><div class="table-member">${avatar(member)}<div><strong>${escapeHtml(member.name)}</strong><small>${member.id}</small></div></div></td>
-    <td>${formatStoredDate(entry.date)}</td><td>${statusBadge(entry.leaveType || "Leave")}</td><td>${escapeHtml(entry.leaveReason || "No reason added")}</td><td>${statusBadge("On Leave")}</td>
+    <td>${formatStoredDate(entry.date)}</td><td>${statusBadge(entry.leaveType || "Leave")}</td><td>${statusBadge(leaveDurationLabel(entry))}</td><td>${escapeHtml(entry.leaveReason || "No reason added")}</td><td>${statusBadge("On Leave")}</td>
     <td><button class="danger-text-button remove-leave-button" data-remove-leave="${member.id}" data-date="${entry.date}"><i data-lucide="trash-2"></i> Remove</button></td>
-  </tr>`).join("") : `<tr><td colspan="6"><div class="empty-table-state">No employees are on leave for this date.</div></td></tr>`;
+  </tr>`).join("") : `<tr><td colspan="7"><div class="empty-table-state">No employees are on leave for this date.</div></td></tr>`;
   const todayRows = todaysEntries(localDate()).filter(({ entry }) => entry.attendance === "Leave");
-  el("todayLeaveList").innerHTML = todayRows.length ? todayRows.map(({ member, entry }) => `<div class="today-leave-row">${avatar(member)}<div><strong>${escapeHtml(member.name)}</strong><small>${escapeHtml(entry.leaveType || "Leave")}${entry.leaveReason ? ` · ${escapeHtml(entry.leaveReason)}` : ""}</small></div></div>`).join("") : `<div class="no-leave-today"><strong>Full team available</strong><small>No leave recorded for today.</small></div>`;
+  el("todayLeaveList").innerHTML = todayRows.length ? todayRows.map(({ member, entry }) => `<div class="today-leave-row">${avatar(member)}<div><strong>${escapeHtml(member.name)}</strong><small>${escapeHtml(entry.leaveType || "Leave")} · ${escapeHtml(leaveDurationLabel(entry))}${entry.leaveReason ? ` · ${escapeHtml(entry.leaveReason)}` : ""}</small></div></div>`).join("") : `<div class="no-leave-today"><strong>Full team available</strong><small>No leave recorded for today.</small></div>`;
 }
 
 function renderSchedule() {
@@ -1077,7 +1090,7 @@ function renderRequests() {
     const member = memberById(item.employee_id);
     const name = item.employee_name || member?.name || item.employee_id;
     const dateText = item.date_from === item.date_to ? formatStoredDate(item.date_from) : `${formatStoredDate(item.date_from)} – ${formatStoredDate(item.date_to)}`;
-    const detail = item.kind === "leave" ? item.leave_type : item.kind === "correction" ? `${({ morningIn: "Check In", lunchOut: "Lunch Start", afternoonIn: "Lunch End", finalOut: "Check Out" })[item.request_type] || item.request_type} → ${formatPunchTime(item.requested_time)}` : `Requested at ${formatPunchTime(item.requested_time)}`;
+    const detail = item.kind === "leave" ? `${item.leave_type} · ${leaveDurationLabel(item)}` : item.kind === "correction" ? `${({ morningIn: "Check In", lunchOut: "Lunch Start", afternoonIn: "Lunch End", finalOut: "Check Out" })[item.request_type] || item.request_type} → ${formatPunchTime(item.requested_time)}` : `Requested at ${formatPunchTime(item.requested_time)}`;
     const actions = isAdmin() && item.status === "Pending" ? `<div class="request-actions"><button class="secondary-button approve-request" data-review-request="${item.id}" data-review-status="Approved"><i data-lucide="check"></i> Approve</button><button class="secondary-button reject-request" data-review-request="${item.id}" data-review-status="Rejected"><i data-lucide="x"></i> Reject</button></div>` : "";
     return `<article class="request-card"><div class="request-card-main"><div class="request-kind-icon"><i data-lucide="${item.kind === "leave" ? "calendar-days" : item.kind === "late_checkin" ? "clock-alert" : "clock-arrow-up"}"></i></div><div><div class="request-title-line"><strong>${escapeHtml(name)}</strong>${statusBadge(item.status)}</div><small>${requestKindLabel(item.kind)} · ${dateText}</small><p><b>${escapeHtml(detail)}</b> · ${escapeHtml(item.reason)}</p></div></div>${actions}</article>`;
   }).join("") : `<div class="empty-workflow"><i data-lucide="inbox"></i><strong>No requests yet</strong><span>New requests will appear here.</span></div>`;
@@ -1276,7 +1289,7 @@ function bindEvents() {
   el("leaveRequestForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     try {
-      await sendWorkflowRequest({ kind: "leave", dateFrom: el("leaveRequestFrom").value, dateTo: el("leaveRequestTo").value, leaveType: el("leaveRequestType").value, reason: el("leaveRequestReason").value.trim() });
+      await sendWorkflowRequest({ kind: "leave", dateFrom: el("leaveRequestFrom").value, dateTo: el("leaveRequestTo").value, leaveType: el("leaveRequestType").value, requestType: el("leaveRequestDuration").value, requestedTime: el("leaveRequestDuration").value === "half" ? el("leaveRequestSession").value : "", reason: el("leaveRequestReason").value.trim() });
       el("leaveRequestForm").reset(); el("leaveRequestFrom").value = localDate(); el("leaveRequestTo").value = localDate(); showToast("Leave request sent");
     } catch (error) { showToast(error.message); }
   });
@@ -1288,13 +1301,13 @@ function bindEvents() {
     dates.forEach((date) => {
       const entry = clone(getEntry(date, memberId));
       Object.assign(entry, {
-        attendance: "Leave", leaveType: el("leaveType").value, leaveReason: el("leaveReason").value.trim(),
+        attendance: "Leave", leaveType: el("leaveType").value, leaveDuration: el("leaveDuration").value, leaveSession: el("leaveDuration").value === "half" ? el("leaveSession").value : "", leaveReason: el("leaveReason").value.trim(),
         morningIn: "", lunchOut: "", afternoonIn: "", finalOut: "", breaks: [], personalBreaks: [], updatedAt: new Date().toISOString(),
       });
       state.entries[entryKey(date, memberId)] = entry;
     });
     el("leaveReason").value = "";
-    saveState(); renderAll(); showToast(`${dates.length}-day leave saved`);
+    saveState(); renderAll(); showToast(`${dates.length * (el("leaveDuration").value === "half" ? 0.5 : 1)} day leave saved`);
   });
   el("officeHolidayForm").addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -1360,7 +1373,7 @@ function bindEvents() {
     if (removeLeave) {
       const key = entryKey(removeLeave.dataset.date, removeLeave.dataset.removeLeave);
       const entry = clone(state.entries[key] || getEntry(removeLeave.dataset.date, removeLeave.dataset.removeLeave));
-      entry.attendance = "Pending"; entry.leaveType = ""; entry.leaveReason = ""; entry.updatedAt = new Date().toISOString();
+      entry.attendance = "Pending"; entry.leaveType = ""; entry.leaveDuration = ""; entry.leaveSession = ""; entry.leaveReason = ""; entry.updatedAt = new Date().toISOString();
       state.entries[key] = entry; saveState(); renderAll(); showToast("Leave removed");
     }
     const deleteSchedule = event.target.closest("[data-delete-schedule]");
@@ -1413,7 +1426,7 @@ function bindEvents() {
     const existingEntry = state.entries[originalKey] || {};
     const changeReason = el("entryChangeReason").value.trim();
     if (Object.keys(existingEntry).length && !changeReason) { showToast("Enter a reason for changing this record"); el("entryChangeReason").focus(); return; }
-    const entry = { date: el("entryDate").value, memberId: el("entryMember").value, morningIn: el("morningIn").value, lunchOut: el("lunchOut").value, afternoonIn: el("afternoonIn").value, finalOut: el("finalOut").value, attendance: el("entryAttendance").value, work: el("entryWork").value.trim(), completedWork: existingEntry.completedWork || "", ongoingWork: existingEntry.ongoingWork || "", reportSubmittedAt: existingEntry.reportSubmittedAt || "", workStatus: el("entryWorkStatus").value, notes: el("entryNotes").value.trim(), leaveType: existingEntry.leaveType || "", leaveReason: existingEntry.leaveReason || "", breaks: existingEntry.breaks, personalBreaks: existingEntry.personalBreaks, changeReason, updatedAt: new Date().toISOString() };
+    const entry = { date: el("entryDate").value, memberId: el("entryMember").value, morningIn: el("morningIn").value, lunchOut: el("lunchOut").value, afternoonIn: el("afternoonIn").value, finalOut: el("finalOut").value, attendance: el("entryAttendance").value, work: el("entryWork").value.trim(), completedWork: existingEntry.completedWork || "", ongoingWork: existingEntry.ongoingWork || "", reportSubmittedAt: existingEntry.reportSubmittedAt || "", workStatus: el("entryWorkStatus").value, notes: el("entryNotes").value.trim(), leaveType: existingEntry.leaveType || "", leaveDuration: existingEntry.leaveDuration || "", leaveSession: existingEntry.leaveSession || "", leaveReason: existingEntry.leaveReason || "", breaks: existingEntry.breaks, personalBreaks: existingEntry.personalBreaks, changeReason, updatedAt: new Date().toISOString() };
     const newKey = entryKey(entry.date, entry.memberId);
     if (originalKey !== newKey) delete state.entries[originalKey];
     state.entries[newKey] = entry;

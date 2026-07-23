@@ -753,6 +753,8 @@ async function createWorkflowRequest(request, env, auth) {
   }
   if (kind === "leave") {
     leaveType = cleanString(body.leaveType, 60) || "Casual Leave";
+    requestType = cleanString(body.requestType, 20) === "half" ? "half" : "full";
+    requestedTime = requestType === "half" && cleanString(body.requestedTime, 20) === "afternoon" ? "afternoon" : requestType === "half" ? "morning" : "";
     const dates = datesBetween(dateFrom, dateTo, 31);
     if (!dates.length) return json({ error: "Leave dates are invalid or exceed 31 days." }, 400);
   }
@@ -789,7 +791,7 @@ async function reviewWorkflowRequest(request, env, auth, requestId) {
       for (const date of datesBetween(item.date_from, item.date_to, 31)) {
         const stored = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(date, item.employee_id).first();
         const before = stored?.data_json ? JSON.parse(stored.data_json) : blankEntry(date, item.employee_id);
-        const after = { ...before, attendance: "Leave", leaveType: item.leave_type, leaveReason: item.reason, morningIn: "", lunchOut: "", afternoonIn: "", finalOut: "", breaks: [], personalBreaks: [], updatedAt: now };
+        const after = { ...before, attendance: "Leave", leaveType: item.leave_type, leaveDuration: item.request_type === "half" ? "half" : "full", leaveSession: item.request_type === "half" && item.requested_time === "afternoon" ? "afternoon" : item.request_type === "half" ? "morning" : "", leaveReason: item.reason, morningIn: "", lunchOut: "", afternoonIn: "", finalOut: "", breaks: [], personalBreaks: [], updatedAt: now };
         statements.push(env.DB.prepare(`INSERT INTO entries (date, member_id, data_json, updated_at) VALUES (?, ?, ?, ?)
           ON CONFLICT(date, member_id) DO UPDATE SET data_json = excluded.data_json, updated_at = excluded.updated_at`).bind(date, item.employee_id, JSON.stringify(after), now));
         statements.push(historyStatement(env, item.employee_id, date, "Approved Leave", before, after, item.reason, auth.userId, now));
@@ -1055,7 +1057,7 @@ function datesBetween(from, to, limit = 31) {
   return dates;
 }
 function blankEntry(date, memberId) {
-  return { date, memberId, morningIn: "", lunchOut: "", afternoonIn: "", finalOut: "", attendance: "Pending", work: "", workStatus: "In Progress", notes: "", leaveType: "", leaveReason: "", breaks: [], personalBreaks: [] };
+  return { date, memberId, morningIn: "", lunchOut: "", afternoonIn: "", finalOut: "", attendance: "Pending", work: "", workStatus: "In Progress", notes: "", leaveType: "", leaveDuration: "", leaveSession: "", leaveReason: "", breaks: [], personalBreaks: [] };
 }
 function historyStatement(env, employeeId, date, action, before, after, reason, userId, now) {
   return env.DB.prepare("INSERT INTO change_history (employee_id, entry_date, action, before_json, after_json, reason, changed_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(employeeId, date, action, JSON.stringify(before || {}), JSON.stringify(after || {}), cleanString(reason, 300) || action, userId, now);
@@ -1065,7 +1067,7 @@ function sanitizeEntry(entry, includeUndo = true) {
   const safe = { ...entry, date: entry.date, memberId: entry.memberId };
   const timeFields = ["morningIn", "lunchOut", "afternoonIn", "finalOut"];
   timeFields.forEach((key) => safe[key] = validTime(safe[key]) ? safe[key] : "");
-  ["work", "notes", "leaveReason", "leaveType", "workStatus", "attendance", "reportSubmittedAt", "updatedAt"].forEach((key) => safe[key] = cleanString(safe[key], key === "work" ? 5000 : 300));
+  ["work", "notes", "leaveReason", "leaveType", "leaveDuration", "leaveSession", "workStatus", "attendance", "reportSubmittedAt", "updatedAt"].forEach((key) => safe[key] = cleanString(safe[key], key === "work" ? 5000 : 300));
   safe.breaks = sanitizeBreaks(safe.breaks);
   safe.personalBreaks = sanitizeBreaks(safe.personalBreaks);
   safe.automation = sanitizeAutomation(safe.automation);

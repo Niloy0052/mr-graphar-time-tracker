@@ -9,7 +9,7 @@
     <meta http-equiv="Expires" content="0" />
     <title>MR GRAPHAR | Employee Time Tracker</title>
     <link rel="icon" type="image/png" href="assets/mr-graphar-logo.png" />
-    <link rel="stylesheet" href="styles.css?v=20260723-01" />
+    <link rel="stylesheet" href="styles.css?v=20260723-02" />
   </head>
   <body class="booting">
     <div class="app-loading" id="appLoading" role="status" aria-live="polite">
@@ -273,11 +273,13 @@
               <label class="field"><span>From date</span><input type="date" id="leaveFrom" required /></label>
               <label class="field"><span>To date</span><input type="date" id="leaveTo" required /></label>
               <label class="field"><span>Leave type</span><select id="leaveType" required><option>Sick Leave</option><option>Casual Leave</option><option>Annual Leave</option><option>Emergency Leave</option><option>Unpaid Leave</option><option>Other</option></select></label>
+              <label class="field"><span>Duration</span><select id="leaveDuration" required><option value="full">Full Day</option><option value="half">Half Day</option></select></label>
+              <label class="field"><span>Half day part</span><select id="leaveSession"><option value="morning">Morning</option><option value="afternoon">Afternoon</option></select></label>
               <label class="field leave-reason-field"><span>Reason / Details</span><input type="text" id="leaveReason" maxlength="120" placeholder="Add a short reason" /></label>
               <button class="primary-button" type="submit"><i data-lucide="calendar-check-2"></i> Save Leave</button>
             </form>
             <div class="leave-summary" id="leaveSummary"></div>
-            <section class="panel data-panel"><div class="table-scroll"><table class="data-table leave-table"><thead><tr><th>Employee</th><th>Date</th><th>Leave Type</th><th>Reason</th><th>Status</th><th></th></tr></thead><tbody id="leaveTableBody"></tbody></table></div></section>
+            <section class="panel data-panel"><div class="table-scroll"><table class="data-table leave-table"><thead><tr><th>Employee</th><th>Date</th><th>Leave Type</th><th>Duration</th><th>Reason</th><th>Status</th><th></th></tr></thead><tbody id="leaveTableBody"></tbody></table></div></section>
           </section>
 
           <section class="view" id="scheduleView">
@@ -422,6 +424,7 @@
                 <div class="workflow-form-title"><i data-lucide="calendar-plus-2"></i><div><strong>Request Leave</strong><small>Send leave dates for approval</small></div></div>
                 <div class="form-grid two-col"><label class="field"><span>From</span><input type="date" id="leaveRequestFrom" required /></label><label class="field"><span>To</span><input type="date" id="leaveRequestTo" required /></label></div>
                 <label class="field"><span>Leave type</span><select id="leaveRequestType"><option>Sick Leave</option><option>Casual Leave</option><option>Annual Leave</option><option>Emergency Leave</option><option>Unpaid Leave</option><option>Other</option></select></label>
+                <div class="form-grid two-col"><label class="field"><span>Duration</span><select id="leaveRequestDuration"><option value="full">Full Day</option><option value="half">Half Day</option></select></label><label class="field"><span>Half day part</span><select id="leaveRequestSession"><option value="morning">Morning</option><option value="afternoon">Afternoon</option></select></label></div>
                 <label class="field"><span>Reason</span><textarea id="leaveRequestReason" rows="3" maxlength="500" required></textarea></label>
                 <button class="primary-button" type="submit"><i data-lucide="send"></i> Send Leave Request</button>
               </form>
@@ -490,6 +493,6 @@
     </div>
     <div class="toast" id="toast" role="status"></div>
     <script src="lucide.min.js?v=20260720-25"></script>
-    <script src="app.js?v=20260723-01"></script>
+    <script src="app.js?v=20260723-02"></script>
   </body>
 </html>
