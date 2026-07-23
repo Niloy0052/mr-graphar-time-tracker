@@ -71,6 +71,8 @@ if (!API_MODE) {
 let workflow = { requests: [], complaints: [], holidays: [], weeklyOffDays: ["5"] };
 let knownPendingRequestIds = new Set();
 let requestNotificationsReady = false;
+let knownOpenComplaintIds = new Set();
+let complaintNotificationsReady = false;
 let attendanceAutomationPrompt = null;
 let attendanceAutomationBusy = false;
 let attendanceAutomationCountdownTimer = null;
@@ -104,6 +106,30 @@ function renderRequestNotification(announce = false) {
   }
   knownPendingRequestIds = currentIds;
   requestNotificationsReady = true;
+}
+
+function renderComplaintNotification(announce = false) {
+  const openComplaints = (workflow.complaints || []).filter((item) => item.status !== "Resolved");
+  const currentIds = new Set(openComplaints.map((item) => String(item.id)));
+  const newComplaints = complaintNotificationsReady ? openComplaints.filter((item) => !knownOpenComplaintIds.has(String(item.id))) : [];
+  const badge = el("complaintNotificationBadge");
+  if (badge) {
+    badge.textContent = openComplaints.length > 99 ? "99+" : String(openComplaints.length);
+    badge.hidden = openComplaints.length === 0;
+    badge.setAttribute("aria-label", `${openComplaints.length} open complaint${openComplaints.length === 1 ? "" : "s"}`);
+    if (newComplaints.length) {
+      badge.classList.remove("has-new");
+      void badge.offsetWidth;
+      badge.classList.add("has-new");
+    }
+  }
+  if (announce && isAdmin() && newComplaints.length) {
+    const latest = newComplaints[0];
+    const sender = latest.employee_name || memberById(latest.employee_id)?.name || "An employee";
+    showToast(newComplaints.length === 1 ? `New complaint from ${sender}` : `${newComplaints.length} new employee complaints`);
+  }
+  knownOpenComplaintIds = currentIds;
+  complaintNotificationsReady = true;
 }
 const pageTitles = { checkin: "Time Clock", reports: "Monthly Timesheet", lateoverview: "Late Overview", workreports: "Daily Work Reports", captures: "Work Screenshots", leave: "Leave Register", schedule: "Office Schedule", account: "My Account", requests: "Requests", complaints: "Complaint Box", overview: "Today's Office", attendance: "Daily Report", expenses: "Expenses", subscriptions: "Subscription Access" };
 let selectedSelfMemberId = null;
@@ -1195,6 +1221,11 @@ function complaintStatusTone(status = "Pending") {
   return status === "Resolved" ? "status-submitted" : status === "In Review" ? "status-working" : "status-pending";
 }
 
+function complaintPriorityBadge(priority = "Normal") {
+  const clean = ["Low", "Normal", "High", "Urgent"].includes(priority) ? priority : "Normal";
+  return `<span class="priority-badge priority-${clean.toLowerCase()}">${escapeHtml(clean)}</span>`;
+}
+
 function renderRequests() {
   el("requestsHeading").textContent = isAdmin() ? "Employee Requests" : "My Requests";
   el("requestsIntro").textContent = isAdmin() ? "Approve or reject attendance, late check-in, and leave requests." : "Request a correction, late check-in, or leave. Your administrator will review it.";
@@ -1222,7 +1253,7 @@ function renderComplaints() {
     const name = item.employee_name || member?.name || item.employee_id;
     const actions = isAdmin() && item.status !== "Resolved" ? `<div class="request-actions"><button class="secondary-button" data-complaint-status="In Review" data-complaint-id="${item.id}"><i data-lucide="eye"></i> In Review</button><button class="secondary-button approve-request" data-complaint-status="Resolved" data-complaint-id="${item.id}"><i data-lucide="check"></i> Resolve</button></div>` : "";
     const note = item.admin_note ? `<p class="complaint-admin-note"><strong>Admin note:</strong> ${escapeHtml(item.admin_note)}</p>` : "";
-    return `<article class="request-card complaint-card"><div class="request-card-main">${avatar(member || { name, color: "#0080ff" })}<div><div class="request-title-line"><strong>${escapeHtml(item.subject || "Complaint")}</strong><span class="status-badge ${complaintStatusTone(item.status)}">${escapeHtml(item.status || "Pending")}</span></div><small>${escapeHtml(name)} · ${escapeHtml(item.priority || "Normal")} · ${formatStoredDate(String(item.created_at || localDate()).slice(0, 10))}</small><p>${escapeHtml(item.message || "")}</p>${note}</div></div>${actions}</article>`;
+    return `<article class="request-card complaint-card"><div class="request-card-main">${avatar(member || { name, color: "#0080ff" })}<div><div class="request-title-line"><strong>${escapeHtml(item.subject || "Complaint")}</strong>${complaintPriorityBadge(item.priority)}<span class="status-badge ${complaintStatusTone(item.status)}">${escapeHtml(item.status || "Pending")}</span></div><small>${escapeHtml(name)} · ${formatStoredDate(String(item.created_at || localDate()).slice(0, 10))}</small><p>${escapeHtml(item.message || "")}</p>${note}</div></div>${actions}</article>`;
   }).join("") : `<div class="empty-workflow"><i data-lucide="message-square-warning"></i><strong>No complaints yet</strong><span>New complaints will appear here.</span></div>`;
 }
 
@@ -1324,7 +1355,7 @@ async function renderCaptures() {
 
 function populateMemberSelect() { el("entryMember").innerHTML = state.members.map((m) => `<option value="${m.id}">${m.id} · ${m.name}</option>`).join(""); }
 
-function renderAll() { renderSelfCheckin(); renderStats(); renderOverviewMembers(); renderCoverage(); renderActivities(); renderAttendance(); renderReports(); renderLateOverview(); renderOverall(); renderWorkReports(); renderLeave(); renderSchedule(); renderTeam(); renderAccount(); renderRequests(); renderComplaints(); renderRequestNotification(); renderExpenses(); renderSubscriptions(); populateMemberSelect(); populateCaptureMembers(); refreshIcons(); }
+function renderAll() { renderSelfCheckin(); renderStats(); renderOverviewMembers(); renderCoverage(); renderActivities(); renderAttendance(); renderReports(); renderLateOverview(); renderOverall(); renderWorkReports(); renderLeave(); renderSchedule(); renderTeam(); renderAccount(); renderRequests(); renderComplaints(); renderRequestNotification(); renderComplaintNotification(); renderExpenses(); renderSubscriptions(); populateMemberSelect(); populateCaptureMembers(); refreshIcons(); }
 
 function switchView(view) {
   if (isAdmin() && view === "checkin") view = "overview";
@@ -1418,7 +1449,7 @@ function bindEvents() {
   el("logoutButton").addEventListener("click", async () => {
     if (API_MODE) await apiFetch("/api/logout", { method: "POST", body: "{}" }).catch(() => {});
     else sessionStorage.removeItem(SESSION_KEY);
-    session = null; selectedSelfMemberId = null; workflow = { requests: [], complaints: [], holidays: [], weeklyOffDays: ["5"] }; businessData = { expenses: [], subscriptions: [], budgets: [] }; knownPendingRequestIds = new Set(); requestNotificationsReady = false; applySession(); el("loginForm").reset();
+    session = null; selectedSelfMemberId = null; workflow = { requests: [], complaints: [], holidays: [], weeklyOffDays: ["5"] }; businessData = { expenses: [], subscriptions: [], budgets: [] }; knownPendingRequestIds = new Set(); requestNotificationsReady = false; knownOpenComplaintIds = new Set(); complaintNotificationsReady = false; applySession(); el("loginForm").reset();
   });
   el("loginForm").addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -1921,6 +1952,7 @@ async function refreshServerData() {
     state = result.state;
     await refreshWorkflowData();
     renderRequestNotification(true);
+    renderComplaintNotification(true);
     const activeView = document.querySelector(".view.active")?.id;
     if (activeView === "overviewView" && isAdmin()) { renderStats(); renderOverviewMembers(); renderCoverage(); renderActivities(); renderLeave(); }
     else if (activeView === "checkinView") renderSelfCheckin();

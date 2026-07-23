@@ -10,6 +10,22 @@ const COLORS = ["#0080ff", "#32cd32", "#006fdc", "#22b82a", "#3499ff", "#189b21"
 const encoder = new TextEncoder();
 const DESKTOP_ACTIVE_WINDOW_MS = 2 * 60 * 1000;
 const DESKTOP_AUTO_PAUSE_MS = 5 * 60 * 1000;
+const COMPLAINT_BOX_TABLE_SQL = `CREATE TABLE IF NOT EXISTS complaint_box (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  employee_id VARCHAR(10) NOT NULL,
+  subject VARCHAR(120) NOT NULL,
+  priority VARCHAR(20) NOT NULL DEFAULT 'Normal',
+  message TEXT NOT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'Pending',
+  admin_note VARCHAR(500) NOT NULL DEFAULT '',
+  reviewed_by BIGINT UNSIGNED NULL,
+  reviewed_at VARCHAR(40) NULL,
+  created_at VARCHAR(40) NOT NULL,
+  updated_at VARCHAR(40) NOT NULL,
+  INDEX idx_complaint_employee (employee_id),
+  INDEX idx_complaint_status (status),
+  INDEX idx_complaint_created (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`;
 let featureTablesReady = false;
 
 export default {
@@ -165,22 +181,7 @@ async function ensureFeatureTables(env) {
       updated_at VARCHAR(40) NOT NULL,
       INDEX idx_shared_subscriptions_status (status)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`),
-    env.DB.prepare(`CREATE TABLE IF NOT EXISTS complaint_box (
-      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-      employee_id VARCHAR(10) NOT NULL,
-      subject VARCHAR(120) NOT NULL,
-      priority VARCHAR(20) NOT NULL DEFAULT 'Normal',
-      message TEXT NOT NULL,
-      status VARCHAR(20) NOT NULL DEFAULT 'Pending',
-      admin_note VARCHAR(500) NOT NULL DEFAULT '',
-      reviewed_by BIGINT UNSIGNED NULL,
-      reviewed_at VARCHAR(40) NULL,
-      created_at VARCHAR(40) NOT NULL,
-      updated_at VARCHAR(40) NOT NULL,
-      INDEX idx_complaint_employee (employee_id),
-      INDEX idx_complaint_status (status),
-      INDEX idx_complaint_created (created_at)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`),
+    env.DB.prepare(COMPLAINT_BOX_TABLE_SQL),
   ]);
   try {
     await env.DB.prepare("ALTER TABLE shared_subscriptions ADD COLUMN logo_data MEDIUMTEXT NULL AFTER brand").run();
@@ -198,6 +199,10 @@ async function ensureFeatureTables(env) {
     if (!/duplicate column/i.test(String(error?.message || error))) throw error;
   }
   featureTablesReady = true;
+}
+
+async function ensureComplaintBoxTable(env) {
+  await env.DB.prepare(COMPLAINT_BOX_TABLE_SQL).run();
 }
 
 async function loadState(env, auth, publicOnly = false) {
@@ -370,6 +375,7 @@ async function saveState(request, env, auth) {
 }
 
 async function loadWorkflow(env, auth) {
+  await ensureComplaintBoxTable(env);
   const requestRows = auth.role === "admin"
     ? await env.DB.prepare(`SELECT r.*, u.display_name AS employee_name FROM workflow_requests r
         LEFT JOIN users u ON u.employee_id = r.employee_id ORDER BY r.created_at DESC LIMIT 300`).all()
@@ -851,6 +857,7 @@ async function createWorkflowRequest(request, env, auth) {
 
 async function createComplaint(request, env, auth) {
   if (!auth.employeeId) throw new HttpError(403, "Employee access is required.");
+  await ensureComplaintBoxTable(env);
   const body = await readJson(request);
   const subject = cleanString(body.subject, 120);
   const priority = ["Low", "Normal", "High", "Urgent"].includes(cleanString(body.priority, 20)) ? cleanString(body.priority, 20) : "Normal";
@@ -860,12 +867,18 @@ async function createComplaint(request, env, auth) {
   const now = new Date().toISOString();
   const result = await env.DB.prepare(`INSERT INTO complaint_box (employee_id, subject, priority, message, status, admin_note, created_at, updated_at)
     VALUES (?, ?, ?, ?, 'Pending', '', ?, ?)`).bind(auth.employeeId, subject, priority, message, now, now).run();
-  await env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'create_complaint', ?, ?)").bind(auth.userId, `${auth.employeeId}:${result.meta.last_row_id}`, now).run();
-  return json({ ok: true, id: Number(result.meta.last_row_id) });
+  const complaintId = Number(result?.meta?.last_row_id || result?.insertId || result?.lastInsertRowid || 0);
+  try {
+    await env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'create_complaint', ?, ?)").bind(auth.userId, `${auth.employeeId}:${complaintId || "saved"}`, now).run();
+  } catch (error) {
+    console.warn("Complaint audit log failed", error);
+  }
+  return json({ ok: true, id: complaintId });
 }
 
 async function reviewComplaint(request, env, auth, complaintId) {
   requireAdmin(auth);
+  await ensureComplaintBoxTable(env);
   const body = await readJson(request);
   const status = cleanString(body.status, 20);
   if (!["In Review", "Resolved"].includes(status)) return json({ error: "Choose In Review or Resolved." }, 400);
@@ -873,10 +886,12 @@ async function reviewComplaint(request, env, auth, complaintId) {
   if (!item) return json({ error: "Complaint not found." }, 404);
   const adminNote = cleanString(body.adminNote, 500);
   const now = new Date().toISOString();
-  await env.DB.batch([
-    env.DB.prepare("UPDATE complaint_box SET status = ?, admin_note = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ? WHERE id = ?").bind(status, adminNote, auth.userId, now, now, complaintId),
-    env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'review_complaint', ?, ?)").bind(auth.userId, `${complaintId}:${status}`, now),
-  ]);
+  await env.DB.prepare("UPDATE complaint_box SET status = ?, admin_note = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ? WHERE id = ?").bind(status, adminNote, auth.userId, now, now, complaintId).run();
+  try {
+    await env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'review_complaint', ?, ?)").bind(auth.userId, `${complaintId}:${status}`, now).run();
+  } catch (error) {
+    console.warn("Complaint review audit log failed", error);
+  }
   return json({ ok: true });
 }
 

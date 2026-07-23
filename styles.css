@@ -219,6 +219,12 @@ button { cursor: pointer; }
 .request-actions { display: flex; gap: 7px; flex: 0 0 auto; }.request-actions .secondary-button { min-height: 34px; padding: 0 10px; font-size: 9px; }.approve-request { color: var(--green-ink); border-color: #a7dbaa; background: var(--green-soft); }.reject-request { color: var(--red); border-color: #efc3bf; background: var(--red-soft); }
 .empty-workflow { min-height: 150px; display: grid; place-content: center; justify-items: center; gap: 6px; color: var(--muted); text-align: center; }.empty-workflow svg { width: 26px; height: 26px; color: #9aabb5; }.empty-workflow strong { color: var(--ink); font-size: 12px; }.empty-workflow span { font-size: 9px; }
 .complaint-card .avatar { margin-top: 2px; }
+.complaint-notification-badge { background: linear-gradient(135deg, #ff8a00, #e12828); }
+.priority-badge { min-height: 20px; padding: 0 8px; display: inline-flex; align-items: center; border-radius: 999px; font-size: 8px; font-weight: 900; letter-spacing: .02em; text-transform: uppercase; }
+.priority-low { color: #497386; background: #edf7fb; }
+.priority-normal { color: #006bd6; background: var(--teal-soft); }
+.priority-high { color: #a65c00; background: #fff1d6; }
+.priority-urgent { color: #c8332a; background: #ffe3e0; box-shadow: inset 0 0 0 1px #ffc2bc; }
 .complaint-admin-note { margin-top: 8px !important; padding: 8px 10px; border-radius: 8px; background: #f4f8ff; color: var(--muted); }
 .calendar-admin-form { margin-bottom: 14px; padding: 16px; display: grid; grid-template-columns: 170px minmax(220px, 1fr) 210px auto; align-items: end; gap: 12px; box-shadow: none; }
 .weekly-off-panel { margin-bottom: 14px; padding: 15px 17px; display: flex; align-items: center; gap: 16px; box-shadow: none; }.weekly-off-panel > div:first-child { margin-right: auto; }.weekly-off-panel strong, .weekly-off-panel small { display: block; }.weekly-off-panel strong { font-size: 12px; }.weekly-off-panel small { margin-top: 3px; color: var(--muted); font-size: 9px; }
