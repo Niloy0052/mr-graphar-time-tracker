@@ -138,14 +138,24 @@ const entryKey = (date, memberId) => `${date}_${memberId}`;
 const getEntry = (date, memberId) => state.entries[entryKey(date, memberId)] || { date, memberId, morningIn: "", lunchOut: "", afternoonIn: "", finalOut: "", attendance: "Pending", work: "", completedWork: "", ongoingWork: "", workStatus: "In Progress", notes: "", reportSubmittedAt: "", leaveType: "", leaveReason: "", lateLunchAttemptAt: "", lateLunchAttemptedAt: "", offlineBreaks: [] };
 let saveQueue = Promise.resolve();
 async function apiFetch(path, options = {}) {
-  const response = await fetch(path, {
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
-    ...options,
-  });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.error || "The server could not complete this request.");
-  return payload;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20000);
+  try {
+    const response = await fetch(path, {
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+      ...options,
+      signal: options.signal || controller.signal,
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || "The server could not complete this request.");
+    return payload;
+  } catch (error) {
+    if (error?.name === "AbortError") throw new Error("Server took too long to respond. Please refresh and try again.");
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 async function refreshWorkflowData() {
   if (!session) return;
@@ -1500,10 +1510,17 @@ function bindEvents() {
   });
   el("complaintForm").addEventListener("submit", async (event) => {
     event.preventDefault();
+    const submitButton = event.currentTarget.querySelector("button[type='submit']");
+    if (submitButton?.disabled) return;
+    const originalLabel = submitButton?.innerHTML;
+    if (submitButton) { submitButton.disabled = true; submitButton.innerHTML = `<i data-lucide="loader-circle"></i> Sending...`; refreshIcons(); }
     try {
       await sendComplaint({ subject: el("complaintSubject").value.trim(), priority: el("complaintPriority").value, message: el("complaintMessage").value.trim() });
       el("complaintForm").reset(); showToast("Complaint submitted");
     } catch (error) { showToast(error.message); }
+    finally {
+      if (submitButton) { submitButton.disabled = false; submitButton.innerHTML = originalLabel; refreshIcons(); }
+    }
   });
   el("complaintList").addEventListener("click", async (event) => {
     const button = event.target.closest("[data-complaint-id]");
