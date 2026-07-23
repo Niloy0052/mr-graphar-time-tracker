@@ -74,6 +74,7 @@ let attendanceAutomationBusy = false;
 let attendanceAutomationCountdownTimer = null;
 let businessData = { expenses: [], subscriptions: [], budgets: [] };
 let activeExpenseTab = "daily";
+const checkinDrafts = { work: {}, personalReason: "", lateReason: "" };
 
 const el = (id) => document.getElementById(id);
 function refreshIcons() {
@@ -504,6 +505,7 @@ function renderSelfCheckin() {
     return;
   }
   const entry = getEntry(date, member.id);
+  const draftKey = `${date}_${member.id}`;
   const schedule = officeDay(date);
   const officeClosed = schedule.closed && !entry.morningIn;
   el("personalReport").hidden = false;
@@ -552,6 +554,8 @@ function renderSelfCheckin() {
     </div>`;
   } else {
     el("nextActionCard").innerHTML = `<div class="time-clock-face"><div class="clock-readout"><span>CURRENT TIME</span><strong id="selfLiveClock">${liveTime}</strong></div><button class="timer-action" ${action.attr}><span class="timer-icon"><i data-lucide="${action.icon}"></i></span><strong>${action.label}</strong><small>${action.detail}</small></button><div class="tracked-readout"><span>TRACKED TODAY</span><strong id="trackedLive">${formatDuration(liveEntryHours(entry))}</strong></div></div><p class="clock-helper ${officeClosed ? "office-closed-message" : ""}">${checkInClosed && !officeClosed ? `Employee Check In closes at ${formatPunchTime(schedule.cutoff)}. Send a request to the administrator below.` : activePersonal ? "You are marked as personal out. Press Return when you come back." : lunchActive ? `Lunch time is running. Return after ${formatPunchTime(LUNCH_RETURN_DEADLINE)} will be marked Late Return.` : scheduleMessage}</p><div class="clock-secondary-actions">${undoControl}</div>${lateRequest}${personalControls}`;
+    if (el("personalReason")) el("personalReason").value = checkinDrafts.personalReason || "";
+    if (el("lateCheckInReason")) el("lateCheckInReason").value = checkinDrafts.lateReason || "";
   }
   const timeline = [
     { label: "Check In", done: Boolean(entry.morningIn), active: !entry.morningIn, value: entry.morningIn ? formatPunchTime(entry.morningIn) : "Pending" },
@@ -560,7 +564,7 @@ function renderSelfCheckin() {
     { label: "Check Out", done: Boolean(entry.finalOut), active: Boolean(entry.morningIn && !entry.finalOut && !lunchActive && !activePersonal), value: entry.finalOut ? formatPunchTime(entry.finalOut) : "Pending" },
   ];
   el("punchGrid").innerHTML = timeline.map((step, index) => `<div class="timeline-step ${step.done ? "done" : ""} ${step.active ? "active" : ""}"><span class="step-dot">${step.done ? "✓" : index + 1}</span><strong>${step.label}</strong><time>${step.value}</time></div>`).join("");
-  el("selfWorkReport").value = entry.work || "";
+  el("selfWorkReport").value = checkinDrafts.work[draftKey] ?? entry.work ?? "";
   el("selfReportState").textContent = reportSubmitted(entry) ? `Submitted${entry.reportSubmittedAt ? ` · ${formatDhakaTime(new Date(entry.reportSubmittedAt))}` : ""}` : "Not submitted";
   el("reportReminder").hidden = !entry.morningIn || reportSubmitted(entry);
   refreshIcons();
@@ -618,6 +622,7 @@ function startPersonalOut() {
   rememberUndo(entry, "Personal Out");
   entry.personalBreaks = clone(entry.personalBreaks || []);
   entry.personalBreaks.push({ start: currentTimeValue(), end: "", reason, type: "personal" });
+  checkinDrafts.personalReason = "";
   entry.updatedAt = new Date().toISOString();
   state.entries[entryKey(date, selectedSelfMemberId)] = entry;
   saveState(); renderAll(); showToast("Personal out time started");
@@ -1250,6 +1255,11 @@ function bindEvents() {
     el("loginError").textContent = "";
     applySession();
   });
+  document.addEventListener("input", (event) => {
+    if (event.target?.id === "selfWorkReport" && selectedSelfMemberId) checkinDrafts.work[`${localDate()}_${selectedSelfMemberId}`] = event.target.value;
+    if (event.target?.id === "personalReason") checkinDrafts.personalReason = event.target.value;
+    if (event.target?.id === "lateCheckInReason") checkinDrafts.lateReason = event.target.value;
+  });
   ["attendanceDate", "memberSearch", "statusFilter"].forEach((id) => el(id).addEventListener("input", renderAttendance));
   ["captureDate", "captureMember"].forEach((id) => el(id).addEventListener("change", renderCaptures));
   el("refreshCaptures").addEventListener("click", renderCaptures);
@@ -1338,7 +1348,7 @@ function bindEvents() {
     if (lateRequest) {
       const reason = el("lateCheckInReason")?.value.trim();
       if (!reason) showToast("Please add a late check-in reason");
-      else sendWorkflowRequest({ kind: "late_checkin", dateFrom: localDate(), dateTo: localDate(), reason }).then(() => { showToast("Late check-in request sent"); renderSelfCheckin(); }).catch((error) => showToast(error.message));
+      else sendWorkflowRequest({ kind: "late_checkin", dateFrom: localDate(), dateTo: localDate(), reason }).then(() => { checkinDrafts.lateReason = ""; showToast("Late check-in request sent"); renderSelfCheckin(); }).catch((error) => showToast(error.message));
     }
     const review = event.target.closest("[data-review-request]");
     if (review) apiFetch(`/api/admin/requests/${review.dataset.reviewRequest}`, { method: "PATCH", body: JSON.stringify({ status: review.dataset.reviewStatus }) }).then(() => reloadSecureData()).then(() => showToast(`Request ${review.dataset.reviewStatus.toLowerCase()}`)).catch((error) => showToast(error.message));
@@ -1388,6 +1398,7 @@ function bindEvents() {
     entry.reportSubmittedAt = new Date().toISOString();
     entry.updatedAt = new Date().toISOString();
     state.entries[entryKey(date, selectedSelfMemberId)] = entry;
+    delete checkinDrafts.work[`${date}_${selectedSelfMemberId}`];
     saveState(); renderAll(); showToast("Work report saved");
     showWorkMoment({ title: "Daily Report submitted!", message: "Mission accomplished — today's work is documented.", icon: "file-check-2", tone: "green" });
   });
