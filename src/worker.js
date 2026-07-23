@@ -132,7 +132,7 @@ async function ensureSeeded(env) {
 
 async function ensureFeatureTables(env) {
   if (featureTablesReady) return;
-  await env.DB.batch([
+  const migrations = [
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS desktop_presence (
       employee_id VARCHAR(10) NOT NULL PRIMARY KEY,
       last_seen_at VARCHAR(40) NOT NULL,
@@ -182,23 +182,22 @@ async function ensureFeatureTables(env) {
       INDEX idx_shared_subscriptions_status (status)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`),
     env.DB.prepare(COMPLAINT_BOX_TABLE_SQL),
-  ]);
-  try {
-    await env.DB.prepare("ALTER TABLE shared_subscriptions ADD COLUMN logo_data MEDIUMTEXT NULL AFTER brand").run();
-  } catch (error) {
-    if (!/duplicate column/i.test(String(error?.message || error))) throw error;
-  }
-  try {
-    await env.DB.prepare("ALTER TABLE shared_subscriptions ADD COLUMN purchase_date DATE NULL AFTER logo_data").run();
-  } catch (error) {
-    if (!/duplicate column/i.test(String(error?.message || error))) throw error;
-  }
-  try {
-    await env.DB.prepare("ALTER TABLE users ADD COLUMN avatar_data MEDIUMTEXT NULL AFTER color").run();
-  } catch (error) {
-    if (!/duplicate column/i.test(String(error?.message || error))) throw error;
-  }
+  ];
+  for (const migration of migrations) await runOptionalMigration(migration);
+  await runOptionalMigration(env.DB.prepare("ALTER TABLE shared_subscriptions ADD COLUMN logo_data MEDIUMTEXT NULL AFTER brand"), true);
+  await runOptionalMigration(env.DB.prepare("ALTER TABLE shared_subscriptions ADD COLUMN purchase_date DATE NULL AFTER logo_data"), true);
+  await runOptionalMigration(env.DB.prepare("ALTER TABLE users ADD COLUMN avatar_data MEDIUMTEXT NULL AFTER color"), true);
   featureTablesReady = true;
+}
+
+async function runOptionalMigration(statement, ignoreDuplicateColumn = false) {
+  try {
+    await statement.run();
+  } catch (error) {
+    const message = String(error?.message || error);
+    if (ignoreDuplicateColumn && /duplicate column/i.test(message)) return;
+    console.warn("Optional feature migration skipped", message);
+  }
 }
 
 async function ensureComplaintBoxTable(env) {
