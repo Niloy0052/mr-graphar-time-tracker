@@ -387,12 +387,31 @@ async function loadWorkflow(env, auth) {
 }
 
 async function loadComplaints(env, auth) {
-  const complaintRequests = auth.role === "admin"
-    ? await env.DB.prepare(`SELECT r.id, r.employee_id, u.display_name AS employee_name, r.leave_type AS subject, r.request_type AS priority, r.reason AS message, r.status, '' AS admin_note, r.created_at
-        FROM workflow_requests r LEFT JOIN users u ON u.employee_id = r.employee_id WHERE r.kind = 'complaint' ORDER BY r.created_at DESC LIMIT 300`).all()
-    : await env.DB.prepare(`SELECT r.id, r.employee_id, u.display_name AS employee_name, r.leave_type AS subject, r.request_type AS priority, r.reason AS message, r.status, '' AS admin_note, r.created_at
-        FROM workflow_requests r LEFT JOIN users u ON u.employee_id = r.employee_id WHERE r.employee_id = ? AND r.kind = 'complaint' ORDER BY r.created_at DESC LIMIT 100`).bind(auth.employeeId).all();
+  const entryRows = auth.role === "admin"
+    ? await env.DB.prepare("SELECT e.date, e.member_id, e.data_json, u.display_name AS employee_name FROM entries e LEFT JOIN users u ON u.employee_id = e.member_id ORDER BY e.date DESC LIMIT 1200").all()
+    : await env.DB.prepare("SELECT e.date, e.member_id, e.data_json, u.display_name AS employee_name FROM entries e LEFT JOIN users u ON u.employee_id = e.member_id WHERE e.member_id = ? ORDER BY e.date DESC LIMIT 365").bind(auth.employeeId).all();
+  const entryComplaints = [];
+  for (const row of entryRows.results || []) {
+    try {
+      const entry = JSON.parse(row.data_json || "{}");
+      for (const item of Array.isArray(entry.complaints) ? entry.complaints : []) {
+        entryComplaints.push({ ...item, employee_id: row.member_id, employee_name: row.employee_name || row.member_id, entry_date: row.date });
+      }
+    } catch (error) {
+      console.warn("Complaint entry parse skipped", error);
+    }
+  }
   let legacyComplaints = [];
+  try {
+    const rows = auth.role === "admin"
+      ? await env.DB.prepare(`SELECT r.id, r.employee_id, u.display_name AS employee_name, r.leave_type AS subject, r.request_type AS priority, r.reason AS message, r.status, '' AS admin_note, r.created_at
+          FROM workflow_requests r LEFT JOIN users u ON u.employee_id = r.employee_id WHERE r.kind = 'complaint' ORDER BY r.created_at DESC LIMIT 300`).all()
+      : await env.DB.prepare(`SELECT r.id, r.employee_id, u.display_name AS employee_name, r.leave_type AS subject, r.request_type AS priority, r.reason AS message, r.status, '' AS admin_note, r.created_at
+          FROM workflow_requests r LEFT JOIN users u ON u.employee_id = r.employee_id WHERE r.employee_id = ? AND r.kind = 'complaint' ORDER BY r.created_at DESC LIMIT 100`).bind(auth.employeeId).all();
+    legacyComplaints = rows.results || [];
+  } catch (error) {
+    console.warn("Legacy complaint requests skipped", error);
+  }
   try {
     const rows = auth.role === "admin"
       ? await env.DB.prepare(`SELECT c.*, u.display_name AS employee_name FROM complaint_box c
@@ -403,7 +422,7 @@ async function loadComplaints(env, auth) {
   } catch (error) {
     console.warn("Legacy complaint table skipped", error);
   }
-  return [...(complaintRequests.results || []), ...legacyComplaints].sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""))).slice(0, auth.role === "admin" ? 300 : 100);
+  return [...entryComplaints, ...legacyComplaints].sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""))).slice(0, auth.role === "admin" ? 300 : 100);
 }
 
 async function desktopStatus(env, auth) {
@@ -878,20 +897,25 @@ async function createComplaint(request, env, auth) {
   if (!subject) return json({ error: "Complaint subject is required." }, 400);
   if (!message) return json({ error: "Write the problem details." }, 400);
   const now = new Date().toISOString();
-  const today = now.slice(0, 10);
-  const result = await env.DB.prepare(`INSERT INTO workflow_requests (employee_id, kind, date_from, date_to, request_type, requested_time, leave_type, reason, status, created_at)
-    VALUES (?, 'complaint', ?, ?, ?, '', ?, ?, 'Pending', ?)`).bind(auth.employeeId, today, today, priority, subject, message, now).run();
-  const complaintId = Number(result?.meta?.last_row_id || result?.insertId || result?.lastInsertRowid || 0);
+  const complaint = { id: Date.now(), employee_id: auth.employeeId, employee_name: auth.name, subject, priority, message, status: "Pending", admin_note: "", created_at: now, updated_at: now };
+  await saveComplaintInEntry(env, auth.employeeId, complaint, now);
   try {
-    await env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'create_complaint', ?, ?)").bind(auth.userId, `${auth.employeeId}:${complaintId || "saved"}`, now).run();
+    await env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'create_complaint', ?, ?)").bind(auth.userId, `${auth.employeeId}:${complaint.id}`, now).run();
   } catch (error) {
     console.warn("Complaint audit log failed", error);
   }
-  return json({
-    ok: true,
-    id: complaintId,
-    complaint: { id: complaintId, employee_id: auth.employeeId, employee_name: auth.name, subject, priority, message, status: "Pending", admin_note: "", created_at: now, updated_at: now },
-  });
+  return json({ ok: true, id: complaint.id, complaint });
+}
+
+async function saveComplaintInEntry(env, employeeId, complaint, now) {
+  const dhaka = dhakaDateTime(new Date(now));
+  const stored = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(dhaka.date, employeeId).first();
+  const before = stored?.data_json ? JSON.parse(stored.data_json) : blankEntry(dhaka.date, employeeId);
+  const complaints = Array.isArray(before.complaints) ? before.complaints.filter((item) => Number(item.id) !== Number(complaint.id)) : [];
+  const after = { ...before, complaints: [complaint, ...complaints], updatedAt: now };
+  await env.DB.prepare(`INSERT INTO entries (date, member_id, data_json, updated_at) VALUES (?, ?, ?, ?)
+    ON CONFLICT(date, member_id) DO UPDATE SET data_json = excluded.data_json, updated_at = excluded.updated_at`)
+    .bind(dhaka.date, employeeId, JSON.stringify(after), now).run();
 }
 
 async function reviewComplaint(request, env, auth, complaintId) {
@@ -899,17 +923,40 @@ async function reviewComplaint(request, env, auth, complaintId) {
   const body = await readJson(request);
   const status = cleanString(body.status, 20);
   if (!["In Review", "Resolved"].includes(status)) return json({ error: "Choose In Review or Resolved." }, 400);
-  const item = await env.DB.prepare("SELECT id FROM workflow_requests WHERE id = ? AND kind = 'complaint'").bind(complaintId).first();
-  if (!item) return json({ error: "Complaint not found." }, 404);
   const adminNote = cleanString(body.adminNote, 500);
   const now = new Date().toISOString();
-  await env.DB.prepare("UPDATE workflow_requests SET status = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?").bind(status, auth.userId, now, complaintId).run();
+  const updated = await updateComplaintInEntries(env, complaintId, status, adminNote, now);
+  if (!updated) {
+    const item = await env.DB.prepare("SELECT id FROM workflow_requests WHERE id = ? AND kind = 'complaint'").bind(complaintId).first();
+    if (!item) return json({ error: "Complaint not found." }, 404);
+    await env.DB.prepare("UPDATE workflow_requests SET status = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?").bind(status, auth.userId, now, complaintId).run();
+  }
   try {
     await env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'review_complaint', ?, ?)").bind(auth.userId, `${complaintId}:${status}`, now).run();
   } catch (error) {
     console.warn("Complaint review audit log failed", error);
   }
   return json({ ok: true });
+}
+
+async function updateComplaintInEntries(env, complaintId, status, adminNote, now) {
+  const rows = await env.DB.prepare("SELECT date, member_id, data_json FROM entries ORDER BY date DESC LIMIT 1200").all();
+  for (const row of rows.results || []) {
+    let entry;
+    try { entry = JSON.parse(row.data_json || "{}"); } catch { continue; }
+    const complaints = Array.isArray(entry.complaints) ? entry.complaints : [];
+    let found = false;
+    const updatedComplaints = complaints.map((item) => {
+      if (Number(item.id) !== Number(complaintId)) return item;
+      found = true;
+      return { ...item, status, admin_note: adminNote, reviewed_at: now, updated_at: now };
+    });
+    if (!found) continue;
+    const updatedEntry = { ...entry, complaints: updatedComplaints, updatedAt: now };
+    await env.DB.prepare("UPDATE entries SET data_json = ?, updated_at = ? WHERE date = ? AND member_id = ?").bind(JSON.stringify(updatedEntry), now, row.date, row.member_id).run();
+    return true;
+  }
+  return false;
 }
 
 async function reviewWorkflowRequest(request, env, auth, requestId) {

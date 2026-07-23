@@ -1263,9 +1263,9 @@ function renderComplaints() {
   el("complaintList").innerHTML = complaints.length ? complaints.map((item) => {
     const member = memberById(item.employee_id);
     const name = item.employee_name || member?.name || item.employee_id;
-    const actions = isAdmin() && item.status !== "Resolved" ? `<div class="request-actions"><button class="secondary-button" data-complaint-status="In Review" data-complaint-id="${item.id}"><i data-lucide="eye"></i> In Review</button><button class="secondary-button approve-request" data-complaint-status="Resolved" data-complaint-id="${item.id}"><i data-lucide="check"></i> Resolve</button></div>` : "";
-    const note = item.admin_note ? `<p class="complaint-admin-note"><strong>Admin note:</strong> ${escapeHtml(item.admin_note)}</p>` : "";
-    return `<article class="request-card complaint-card"><div class="request-card-main">${avatar(member || { name, color: "#0080ff" })}<div><div class="request-title-line"><strong>${escapeHtml(item.subject || "Complaint")}</strong>${complaintPriorityBadge(item.priority)}<span class="status-badge ${complaintStatusTone(item.status)}">${escapeHtml(item.status || "Pending")}</span></div><small>${escapeHtml(name)} · ${formatStoredDate(String(item.created_at || localDate()).slice(0, 10))}</small><p>${escapeHtml(item.message || "")}</p>${note}</div></div>${actions}</article>`;
+    const actions = isAdmin() && item.status !== "Resolved" ? `<div class="request-actions complaint-actions"><button class="secondary-button" data-complaint-status="In Review" data-complaint-id="${item.id}"><i data-lucide="message-circle-reply"></i> Reply / In Review</button><button class="secondary-button approve-request" data-complaint-status="Resolved" data-complaint-id="${item.id}"><i data-lucide="check"></i> Resolve</button></div>` : "";
+    const note = item.admin_note ? `<p class="complaint-admin-note"><strong>Admin reply:</strong> ${escapeHtml(item.admin_note)}</p>` : "";
+    return `<article class="request-card complaint-card"><div class="request-card-main">${avatar(member || { name, color: "#0080ff" })}<div><div class="request-title-line"><strong>${escapeHtml(item.subject || "Complaint")}</strong>${complaintPriorityBadge(item.priority)}<span class="status-badge ${complaintStatusTone(item.status)}">${escapeHtml(item.status || "Pending")}</span></div><small>${escapeHtml(name)} · ${formatStoredDate(String(item.created_at || localDate()).slice(0, 10))}</small><p class="complaint-message">${escapeHtml(item.message || "")}</p>${note}</div></div>${actions}</article>`;
   }).join("") : `<div class="empty-workflow"><i data-lucide="message-square-warning"></i><strong>No complaints yet</strong><span>New complaints will appear here.</span></div>`;
 }
 
@@ -1529,7 +1529,7 @@ function bindEvents() {
     if (!button) return;
     const id = Number(button.dataset.complaintId);
     const status = button.dataset.complaintStatus;
-    const adminNote = window.prompt(status === "Resolved" ? "Resolution note (optional):" : "Admin note (optional):") || "";
+    const adminNote = window.prompt(status === "Resolved" ? "Resolution note:" : "Employee-ke ki message dite chan?", status === "Resolved" ? "Your complaint has been resolved." : "Your complaint has been seen. We are working on it.") || "";
     try {
       if (API_MODE) await apiFetch(`/api/admin/complaints/${id}`, { method: "PATCH", body: JSON.stringify({ status, adminNote }) });
       else {
