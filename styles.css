@@ -201,7 +201,6 @@ button { cursor: pointer; }
 .workflow-heading p:last-child { margin: 0; color: var(--muted); font-size: 11px; }
 .workflow-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
 .workflow-form { padding: 18px; display: grid; gap: 13px; box-shadow: none; }
-.complaint-form { margin-bottom: 16px; }
 .workflow-form-title { display: flex; align-items: center; gap: 10px; padding-bottom: 4px; }
 .workflow-form-title > svg, .request-kind-icon { width: 38px; height: 38px; padding: 9px; border-radius: 9px; color: var(--brand-blue); background: var(--teal-soft); flex: 0 0 auto; }
 .workflow-form-title strong, .workflow-form-title small { display: block; }.workflow-form-title strong { font-size: 13px; }.workflow-form-title small { margin-top: 3px; color: var(--muted); font-size: 9px; }
@@ -218,19 +217,11 @@ button { cursor: pointer; }
 .request-card-main p { margin: 7px 0 0; color: var(--muted); font-size: 10px; line-height: 1.5; }.request-card-main p b { color: var(--ink); }
 .request-actions { display: flex; gap: 7px; flex: 0 0 auto; }.request-actions .secondary-button { min-height: 34px; padding: 0 10px; font-size: 9px; }.approve-request { color: var(--green-ink); border-color: #a7dbaa; background: var(--green-soft); }.reject-request { color: var(--red); border-color: #efc3bf; background: var(--red-soft); }
 .empty-workflow { min-height: 150px; display: grid; place-content: center; justify-items: center; gap: 6px; color: var(--muted); text-align: center; }.empty-workflow svg { width: 26px; height: 26px; color: #9aabb5; }.empty-workflow strong { color: var(--ink); font-size: 12px; }.empty-workflow span { font-size: 9px; }
-.complaint-card { align-items: flex-start; padding: 18px 0; }
-.complaint-card .request-card-main { flex: 1; gap: 14px; }
-.complaint-card .avatar { margin-top: 2px; width: 44px; height: 44px; }
-.complaint-card .request-title-line strong { font-size: 14px; }
-.complaint-message { max-width: 920px; margin-top: 10px !important; padding: 12px 14px; border-radius: 10px; background: #f8fbff; color: var(--ink) !important; font-size: 12px !important; line-height: 1.65 !important; white-space: pre-wrap; }
-.complaint-actions { align-self: flex-start; padding-top: 4px; }
-.complaint-notification-badge { background: linear-gradient(135deg, #ff8a00, #e12828); }
 .priority-badge { min-height: 20px; padding: 0 8px; display: inline-flex; align-items: center; border-radius: 999px; font-size: 8px; font-weight: 900; letter-spacing: .02em; text-transform: uppercase; }
 .priority-low { color: #497386; background: #edf7fb; }
 .priority-normal { color: #006bd6; background: var(--teal-soft); }
 .priority-high { color: #a65c00; background: #fff1d6; }
 .priority-urgent { color: #c8332a; background: #ffe3e0; box-shadow: inset 0 0 0 1px #ffc2bc; }
-.complaint-admin-note { margin-top: 10px !important; padding: 10px 12px; border-radius: 9px; border: 1px solid #bfe7c7; background: var(--green-soft); color: var(--green-ink) !important; font-size: 11px !important; line-height: 1.55 !important; }
 .calendar-admin-form { margin-bottom: 14px; padding: 16px; display: grid; grid-template-columns: 170px minmax(220px, 1fr) 210px auto; align-items: end; gap: 12px; box-shadow: none; }
 .weekly-off-panel { margin-bottom: 14px; padding: 15px 17px; display: flex; align-items: center; gap: 16px; box-shadow: none; }.weekly-off-panel > div:first-child { margin-right: auto; }.weekly-off-panel strong, .weekly-off-panel small { display: block; }.weekly-off-panel strong { font-size: 12px; }.weekly-off-panel small { margin-top: 3px; color: var(--muted); font-size: 9px; }
 .weekday-options { display: flex; flex-wrap: wrap; gap: 5px; }.weekday-option input { position: absolute; opacity: 0; pointer-events: none; }.weekday-option span { min-width: 38px; height: 30px; padding: 0 7px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); background: white; font-size: 9px; font-weight: 700; cursor: pointer; }.weekday-option input:checked + span { color: #006bd6; border-color: #8fc8ff; background: var(--teal-soft); }
