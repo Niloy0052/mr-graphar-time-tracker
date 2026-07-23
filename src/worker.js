@@ -37,7 +37,11 @@ export default {
       return withSecurityHeaders(response);
     } catch (error) {
       console.error("Unhandled request error", error);
-      return json({ error: error instanceof HttpError ? error.message : "The secure service could not complete this request." }, error instanceof HttpError ? error.status : 500);
+      const isComplaintRequest = url.pathname.includes("/complaints");
+      const fallbackMessage = isComplaintRequest
+        ? `Complaint save failed: ${error?.message || "unknown server error"}`
+        : "The secure service could not complete this request.";
+      return json({ error: error instanceof HttpError ? error.message : fallbackMessage }, error instanceof HttpError ? error.status : 500);
     }
   },
   async scheduled(_event, env, ctx) {
@@ -909,13 +913,16 @@ async function createComplaint(request, env, auth) {
 
 async function saveComplaintInEntry(env, employeeId, complaint, now) {
   const dhaka = dhakaDateTime(new Date(now));
-  const stored = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(dhaka.date, employeeId).first();
+  const stored = await env.DB.prepare("SELECT id, data_json FROM entries WHERE date = ? AND member_id = ?").bind(dhaka.date, employeeId).first();
   const before = stored?.data_json ? JSON.parse(stored.data_json) : blankEntry(dhaka.date, employeeId);
   const complaints = Array.isArray(before.complaints) ? before.complaints.filter((item) => Number(item.id) !== Number(complaint.id)) : [];
   const after = { ...before, complaints: [complaint, ...complaints], updatedAt: now };
-  await env.DB.prepare(`INSERT INTO entries (date, member_id, data_json, updated_at) VALUES (?, ?, ?, ?)
-    ON CONFLICT(date, member_id) DO UPDATE SET data_json = excluded.data_json, updated_at = excluded.updated_at`)
-    .bind(dhaka.date, employeeId, JSON.stringify(after), now).run();
+  const payload = JSON.stringify(after);
+  if (stored?.id) {
+    await env.DB.prepare("UPDATE entries SET data_json = ?, updated_at = ? WHERE id = ?").bind(payload, now, stored.id).run();
+    return;
+  }
+  await env.DB.prepare("INSERT INTO entries (date, member_id, data_json, updated_at) VALUES (?, ?, ?, ?)").bind(dhaka.date, employeeId, payload, now).run();
 }
 
 async function reviewComplaint(request, env, auth, complaintId) {
