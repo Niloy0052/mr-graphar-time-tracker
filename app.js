@@ -10,9 +10,30 @@ const LUNCH_RETURN_DEADLINE = "15:00";
 const LUNCH_RETURN_LOCK_TIME = "15:30";
 const MORNING_WORK_COUNT_CUTOFF = "11:00";
 const COLORS = ["#0080ff", "#32cd32", "#006fdc", "#22b82a", "#3499ff", "#189b21", "#0064c8", "#51d751", "#228dde", "#26ad2c"];
-const DEFAULT_EMPLOYEE_NAMES = ["Niloy", "Shipto", "Ornob", "Tanmoy", "Nondo", "Srabonti", "Sanjida", "Roudra"];
+const DEFAULT_EMPLOYEE_NAMES = ["Niloy", "Shipto", "Ornob", "Tonmoy", "Nondo", "Srabonti", "Sanjida", "Roudra"];
+const EMPLOYEE_ACCOUNT_CODES = {
+  E01: "003",
+  E02: "006",
+  E03: "005",
+  E04: "004",
+  E05: "008T",
+  E06: "011T",
+  E07: "012T",
+  E08: "013T",
+};
 
 const pad = (value) => String(value).padStart(2, "0");
+const accountCode = (memberOrId) => {
+  const id = typeof memberOrId === "string" ? memberOrId : memberOrId?.id;
+  return (typeof memberOrId === "object" && memberOrId?.accountCode) || EMPLOYEE_ACCOUNT_CODES[id] || id || "";
+};
+const normalizedMemberName = (id, name) => id === "E04" && /^Tanmoy$/i.test(name || "") ? "Tonmoy" : name;
+const displayMember = (member) => member ? ({ ...member, name: normalizedMemberName(member.id, member.name), accountCode: accountCode(member.id) }) : member;
+const normalizeMembers = () => {
+  if (!state?.members) return;
+  state.members = state.members.map(displayMember);
+};
+const memberSearchText = (member) => `${member.name} ${member.id} ${accountCode(member)}`.toLowerCase();
 function dhakaParts(date = new Date()) {
   return Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
     timeZone: TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit",
@@ -31,7 +52,7 @@ function formatStoredDate(value) {
 }
 
 function defaultState() {
-  const members = Array.from({ length: 8 }, (_, i) => ({ id: `E${pad(i + 1)}`, name: DEFAULT_EMPLOYEE_NAMES[i], color: COLORS[i], photo: "" }));
+  const members = Array.from({ length: 8 }, (_, i) => displayMember({ id: `E${pad(i + 1)}`, name: DEFAULT_EMPLOYEE_NAMES[i], color: COLORS[i], photo: "" }));
   const entries = {};
   return { members, entries, normalHours: 8, officeStart: "10:00", officeEnd: "20:00", weeklyOffDays: ["5"], appPresence: {} };
 }
@@ -45,7 +66,7 @@ try {
     const existing = state.members[index];
     if (!existing) return defaultState().members[index];
     const genericName = /^(Employee|Member)\s+\d+$/i.test(existing.name || "");
-    return { ...existing, id: `E${pad(index + 1)}`, name: genericName ? DEFAULT_EMPLOYEE_NAMES[index] : existing.name, pin: existing.pin || "1234", color: existing.color || COLORS[index], photo: existing.photo || "" };
+    return displayMember({ ...existing, id: `E${pad(index + 1)}`, name: genericName ? DEFAULT_EMPLOYEE_NAMES[index] : existing.name, pin: existing.pin || "1234", color: existing.color || COLORS[index], photo: existing.photo || "" });
   });
   Object.values(state.entries || {}).forEach((entry) => {
     if (/^M\d{2}$/.test(entry.memberId)) entry.memberId = entry.memberId.replace("M", "E");
@@ -143,7 +164,7 @@ async function refreshWorkflowData() {
 async function reloadSecureData() {
   if (API_MODE) {
     const result = await apiFetch("/api/session");
-    if (result.session) { session = result.session; state = result.state; }
+    if (result.session) { session = result.session; state = result.state; normalizeMembers(); }
     await refreshWorkflowData();
   }
   renderAll();
@@ -510,7 +531,7 @@ async function respondToAttendanceAutomation(action) {
   buttons.forEach((button) => button.disabled = true);
   try {
     const result = await apiFetch("/api/automation/respond", { method: "POST", body: JSON.stringify({ kind: attendanceAutomationPrompt.kind, action }) });
-    if (result.state) state = result.state;
+    if (result.state) { state = result.state; normalizeMembers(); }
     const message = action === "continue" ? "Tracker extended for 30 minutes" : attendanceAutomationPrompt.kind === "lunch" ? "Lunch break started" : "Checked out successfully";
     closeAttendanceAutomation();
     renderAll();
@@ -584,7 +605,7 @@ function renderSelfCheckin() {
   const today = new Date();
   el("checkinDay").textContent = formatDhakaDate(today, { weekday: "long" });
   el("checkinDate").textContent = formatDhakaDate(today, { day: "2-digit", month: "short", year: "numeric" });
-  el("selfMemberSelect").innerHTML = `<option value="">Select your profile</option>${state.members.map((item) => `<option value="${item.id}">${item.id} · ${item.name}</option>`).join("")}`;
+  el("selfMemberSelect").innerHTML = `<option value="">Select your profile</option>${state.members.map((item) => `<option value="${item.id}">${accountCode(item)} · ${item.name}</option>`).join("")}`;
   el("selfMemberSelect").value = member?.id || "";
   el("selfMemberSelectWrap").hidden = !isAdmin();
   el("memberPicker").innerHTML = state.members.map((item) => `<button class="member-pick ${item.id === member?.id ? "active" : ""}" data-self-member="${item.id}">${avatar(item)}<span>${item.name}</span></button>`).join("");
@@ -611,7 +632,7 @@ function renderSelfCheckin() {
   el("selfWorkReport").disabled = false;
   el("saveSelfReport").disabled = false;
   const punctuality = punctualityStatus(entry);
-  el("selectedMemberCard").innerHTML = `<div class="selected-member-profile">${avatar(member)}<div><strong>${member.name}</strong><small>${member.id} · ${entry.attendance || "Not marked"}${punctuality.startsWith("Late") ? ` · ${punctuality}` : ""}</small></div></div><div class="selected-hours"><span>Today's hours</span><strong id="todayHoursLive">${formatDuration(liveEntryHours(entry))}</strong></div>`;
+  el("selectedMemberCard").innerHTML = `<div class="selected-member-profile">${avatar(member)}<div><strong>${member.name}</strong><small>${accountCode(member)} · ${entry.attendance || "Not marked"}${punctuality.startsWith("Late") ? ` · ${punctuality}` : ""}</small></div></div><div class="selected-hours"><span>Today's hours</span><strong id="todayHoursLive">${formatDuration(liveEntryHours(entry))}</strong></div>`;
   const lunch = lunchSession(entry);
   const lunchActive = Boolean(lunch?.start && !lunch.end);
   const lunchReturnLocked = isLunchReturnLockedNow(entry);
@@ -785,7 +806,7 @@ function renderOverviewMembers() {
     const detail = punctuality.startsWith("Late") ? `${punctuality} · ${reportDetail}` : reportDetail;
     const appActive = Boolean(state.appPresence?.[member.id]);
     return `<div class="member-row">
-      <div class="member-name">${avatar(member)}<div><strong>${member.name}</strong><small>${member.id} · ${entry.morningIn ? `In ${formatPunchTime(entry.morningIn)}` : "No check-in"}</small></div></div>
+      <div class="member-name">${avatar(member)}<div><strong>${member.name}</strong><small>${accountCode(member)} · ${entry.morningIn ? `In ${formatPunchTime(entry.morningIn)}` : "No check-in"}</small></div></div>
       <div class="app-presence ${appActive ? "is-active" : "is-offline"}"><i></i>${appActive ? "Active" : "Offline"}</div>
       <div class="time-cell">${statusBadge(status)}</div>
       <div class="time-cell"><span class="cell-label">Out</span>${entry.finalOut ? formatPunchTime(entry.finalOut) : "—"}</div>
@@ -831,12 +852,12 @@ function renderAttendance() {
   const filter = el("statusFilter").value;
   const rows = todaysEntries(date).filter(({ member, entry }) => {
     if (!isAdmin() && member.id !== session?.memberId) return false;
-    const matchesQuery = `${member.name} ${member.id}`.toLowerCase().includes(query);
+    const matchesQuery = memberSearchText(member).includes(query);
     const matchesFilter = filter === "all" || entry.attendance === filter || liveStatus(entry) === filter;
     return matchesQuery && matchesFilter;
   });
   el("attendanceTableBody").innerHTML = rows.map(({ member, entry }) => `<tr>
-    <td><div class="table-member">${avatar(member)}<div><strong>${member.name}</strong><small>${member.id}</small></div></div></td>
+    <td><div class="table-member">${avatar(member)}<div><strong>${member.name}</strong><small>${accountCode(member)}</small></div></div></td>
     <td>${entry.morningIn ? formatPunchTime(entry.morningIn) : '<span class="empty-dash">--:--</span>'}</td><td>${entry.finalOut ? formatPunchTime(entry.finalOut) : '<span class="empty-dash">--:--</span>'}</td>
     <td>${formatHours(officeHours(entry, date === localDate()))}</td><td>${formatHours(lunchHours(entry, date === localDate()))}</td><td>${formatHours(personalHours(entry, date === localDate()))}</td><td><strong>${formatHours(reportableHours(entry))}</strong></td>
     <td>${statusBadge(punctualityStatus(entry))}</td><td>${statusBadge(liveStatus(entry))}</td><td>${reportSubmitted(entry) ? statusBadge("Submitted") : statusBadge("Pending")}</td>
@@ -891,7 +912,7 @@ function renderReports() {
     const present = dailyEntries.filter((entry) => entry.attendance === "Present").length;
     return `<div class="month-cell"><span>Day ${day}</span><strong>${hours.toFixed(1)}h</strong><small>${present} present</small></div>`;
   }).join("");
-  el("reportTableBody").innerHTML = rows.map((r) => `<tr><td><div class="table-member">${avatar(r.member)}<div><strong>${r.member.name}</strong><small>${r.member.id}</small></div></div></td><td>${r.present}</td><td>${r.leave}</td><td><strong>${r.total.toFixed(2)}</strong></td><td>${r.lunch.toFixed(2)}</td><td>${r.personal.toFixed(2)}</td><td>${r.late}</td><td>${r.lateReturn}</td><td>${r.early}</td><td>${r.overtime.toFixed(2)}</td><td>${r.completed}</td></tr>`).join("");
+  el("reportTableBody").innerHTML = rows.map((r) => `<tr><td><div class="table-member">${avatar(r.member)}<div><strong>${r.member.name}</strong><small>${accountCode(r.member)}</small></div></div></td><td>${r.present}</td><td>${r.leave}</td><td><strong>${r.total.toFixed(2)}</strong></td><td>${r.lunch.toFixed(2)}</td><td>${r.personal.toFixed(2)}</td><td>${r.late}</td><td>${r.lateReturn}</td><td>${r.early}</td><td>${r.overtime.toFixed(2)}</td><td>${r.completed}</td></tr>`).join("");
 }
 
 function renderLateOverview() {
@@ -909,10 +930,10 @@ function renderLateOverview() {
   const totalLunchLate = lunchRows.reduce((sum, row) => sum + row.count, 0);
   const cards = [["Late check-in days", totalLate, "After start, by cutoff"], ["After daily cutoff", totalCutoff, "Arrived after check-in closed"], ["Lunch late return", totalLunchLate, "Returned after 3:00 PM"], ["Total on-time days", totalOnTime, "Arrived by scheduled start"]];
   el("lateOverviewStats").innerHTML = cards.map(([label, value, note]) => `<article class="stat-card"><div><p>${label}</p><strong>${value}</strong><small>${escapeHtml(note)}</small></div></article>`).join("");
-  el("monthlyPunctualityList").innerHTML = rows.map((row) => `<div class="punctuality-overview-row"><div class="punctuality-person">${avatar(row.member)}<div><strong>${escapeHtml(row.member.name)}</strong><small>${row.member.id} · ${row.present} attended days</small></div></div><div class="punctuality-metric on-time"><span>On time</span><strong>${row.onTime} days</strong></div><div class="punctuality-metric late"><span>Late check-in</span><strong>${row.late} days</strong></div><div class="punctuality-metric cutoff"><span>After 10:20 cutoff</span><strong>${row.afterCutoff} days</strong></div></div>`).join("");
+  el("monthlyPunctualityList").innerHTML = rows.map((row) => `<div class="punctuality-overview-row"><div class="punctuality-person">${avatar(row.member)}<div><strong>${escapeHtml(row.member.name)}</strong><small>${accountCode(row.member)} · ${row.present} attended days</small></div></div><div class="punctuality-metric on-time"><span>On time</span><strong>${row.onTime} days</strong></div><div class="punctuality-metric late"><span>Late check-in</span><strong>${row.late} days</strong></div><div class="punctuality-metric cutoff"><span>After 10:20 cutoff</span><strong>${row.afterCutoff} days</strong></div></div>`).join("");
   el("lunchLateOverviewList").innerHTML = lunchRows.length ? lunchRows.map((row) => {
     const latest = row.entries.slice(0, 3).map((entry) => `${formatStoredDate(entry.date)} · ${formatPunchTime(entry.afternoonIn || entry.lateLunchAttemptAt)}`).join(" | ");
-    return `<div class="punctuality-overview-row"><div class="punctuality-person">${avatar(row.member)}<div><strong>${escapeHtml(row.member.name)}</strong><small>${row.member.id} · ${escapeHtml(latest)}</small></div></div><div class="punctuality-metric late"><span>Lunch late return</span><strong>${row.count} days</strong></div><div class="punctuality-metric cutoff"><span>Lock time</span><strong>${formatPunchTime(LUNCH_RETURN_LOCK_TIME)}</strong></div></div>`;
+    return `<div class="punctuality-overview-row"><div class="punctuality-person">${avatar(row.member)}<div><strong>${escapeHtml(row.member.name)}</strong><small>${accountCode(row.member)} · ${escapeHtml(latest)}</small></div></div><div class="punctuality-metric late"><span>Lunch late return</span><strong>${row.count} days</strong></div><div class="punctuality-metric cutoff"><span>Lock time</span><strong>${formatPunchTime(LUNCH_RETURN_LOCK_TIME)}</strong></div></div>`;
   }).join("") : `<div class="empty-state compact-empty">No lunch late returns for this month.</div>`;
 }
 
@@ -921,7 +942,7 @@ function renderOverall() {
   const totals = rows.reduce((acc, row) => ({ present: acc.present + row.present, hours: acc.hours + row.total, away: acc.away + row.away, overtime: acc.overtime + row.overtime }), { present: 0, hours: 0, away: 0, overtime: 0 });
   const cards = [["Total present days", totals.present, "all time"], ["Total work hours", totals.hours.toFixed(2), "all time"], ["Total away time", totals.away.toFixed(2), "all time"], ["Total overtime", totals.overtime.toFixed(2), "all time"]];
   el("overallStats").innerHTML = cards.map(([label, value, unit]) => `<article class="stat-card"><div><p>${label}</p><strong>${value}</strong><small>${unit}</small></div></article>`).join("");
-  el("overallTableBody").innerHTML = rows.map((row) => `<tr><td><div class="table-member">${avatar(row.member)}<div><strong>${row.member.name}</strong><small>${row.member.id}</small></div></div></td><td>${row.present}</td><td>${row.absent}</td><td>${row.leave}</td><td>${row.late}</td><td>${row.lateReturn}</td><td>${row.regular.toFixed(2)}</td><td>${row.away.toFixed(2)}</td><td>${row.overtime.toFixed(2)}</td><td><strong>${row.total.toFixed(2)}</strong></td><td>${row.completed}</td></tr>`).join("");
+  el("overallTableBody").innerHTML = rows.map((row) => `<tr><td><div class="table-member">${avatar(row.member)}<div><strong>${row.member.name}</strong><small>${accountCode(row.member)}</small></div></div></td><td>${row.present}</td><td>${row.absent}</td><td>${row.leave}</td><td>${row.late}</td><td>${row.lateReturn}</td><td>${row.regular.toFixed(2)}</td><td>${row.away.toFixed(2)}</td><td>${row.overtime.toFixed(2)}</td><td><strong>${row.total.toFixed(2)}</strong></td><td>${row.completed}</td></tr>`).join("");
 }
 
 async function refreshBusinessData() {
@@ -1147,13 +1168,13 @@ function renderWorkReports() {
       const label = item.type === "lunch" || item.reason === "Lunch Break" ? "Lunch Break" : `Personal Out (${item.reason || "Personal work"})`;
       return `${label}: ${formatPunchTime(item.start)}–${item.end ? formatPunchTime(item.end) : "Active"}`;
     }).join(" · ");
-    return `<article class="work-report-card"><div class="work-report-card-header"><div class="report-person">${avatar(member)}<div><strong>${escapeHtml(member.name)}</strong><small>${member.id}</small></div></div><div class="report-date-status"><time>${formatStoredDate(entry.date)}</time>${statusBadge(reportSubmitted(entry) ? "Submitted" : "Pending")}</div></div><div class="work-report-card-body"><div class="report-copy"><h3>Daily Work Report</h3><p>${escapeHtml(entry.work || "No work report was submitted.")}</p>${awayDetails ? `<p class="report-notes"><strong>Away:</strong> ${escapeHtml(awayDetails)}</p>` : ""}</div><div class="report-time-grid"><div class="report-time-stat"><span>Check in</span><strong>${formatPunchTime(entry.morningIn)}</strong></div><div class="report-time-stat"><span>Check out</span><strong>${formatPunchTime(entry.finalOut)}</strong></div><div class="report-time-stat"><span>Effective work</span><strong>${formatHours(reportableHours(entry))}</strong></div><div class="report-time-stat"><span>Lunch / Personal</span><strong>${formatHours(lunchHours(entry))} / ${formatHours(personalHours(entry))}</strong></div></div></div></article>`;
+    return `<article class="work-report-card"><div class="work-report-card-header"><div class="report-person">${avatar(member)}<div><strong>${escapeHtml(member.name)}</strong><small>${accountCode(member)}</small></div></div><div class="report-date-status"><time>${formatStoredDate(entry.date)}</time>${statusBadge(reportSubmitted(entry) ? "Submitted" : "Pending")}</div></div><div class="work-report-card-body"><div class="report-copy"><h3>Daily Work Report</h3><p>${escapeHtml(entry.work || "No work report was submitted.")}</p>${awayDetails ? `<p class="report-notes"><strong>Away:</strong> ${escapeHtml(awayDetails)}</p>` : ""}</div><div class="report-time-grid"><div class="report-time-stat"><span>Check in</span><strong>${formatPunchTime(entry.morningIn)}</strong></div><div class="report-time-stat"><span>Check out</span><strong>${formatPunchTime(entry.finalOut)}</strong></div><div class="report-time-stat"><span>Effective work</span><strong>${formatHours(reportableHours(entry))}</strong></div><div class="report-time-stat"><span>Lunch / Personal</span><strong>${formatHours(lunchHours(entry))} / ${formatHours(personalHours(entry))}</strong></div></div></div></article>`;
   }).join("") : `<div class="no-report-state">No work reports match these filters.</div>`;
 }
 
 function renderLeave() {
   const selectedEmployee = el("leaveEmployee").value;
-  el("leaveEmployee").innerHTML = state.members.map((member) => `<option value="${member.id}">${member.id} · ${escapeHtml(member.name)}</option>`).join("");
+  el("leaveEmployee").innerHTML = state.members.map((member) => `<option value="${member.id}">${accountCode(member)} · ${escapeHtml(member.name)}</option>`).join("");
   if (state.members.some((member) => member.id === selectedEmployee)) el("leaveEmployee").value = selectedEmployee;
   const leaveRows = Object.values(state.entries)
     .filter((entry) => entry.attendance === "Leave")
@@ -1168,7 +1189,7 @@ function renderLeave() {
     <article><span>Total leave days</span><strong>${totalLeaveDays}</strong><small>${leaveRows.length} saved records</small></article>
     <article><span>Sick leave days</span><strong>${sickCount}</strong><small>All saved dates</small></article>`;
   el("leaveTableBody").innerHTML = leaveRows.length ? leaveRows.map(({ member, entry }) => `<tr>
-    <td><div class="table-member">${avatar(member)}<div><strong>${escapeHtml(member.name)}</strong><small>${member.id}</small></div></div></td>
+    <td><div class="table-member">${avatar(member)}<div><strong>${escapeHtml(member.name)}</strong><small>${accountCode(member)}</small></div></div></td>
     <td>${formatStoredDate(entry.date)}</td><td>${statusBadge(entry.leaveType || "Leave")}</td><td>${statusBadge(leaveDurationLabel(entry))}</td><td>${escapeHtml(entry.leaveReason || "No reason added")}</td><td>${statusBadge("On Leave")}</td>
     <td><button class="danger-text-button remove-leave-button" data-remove-leave="${member.id}" data-date="${entry.date}"><i data-lucide="trash-2"></i> Remove</button></td>
   </tr>`).join("") : `<tr><td colspan="7"><div class="empty-table-state">No employees are on leave for this date.</div></td></tr>`;
@@ -1212,7 +1233,7 @@ function renderTeam() {
   el("officeStart").value = state.officeStart;
   el("officeEnd").value = state.officeEnd;
   el("adminPasswordInput").value = "";
-  el("teamGrid").innerHTML = state.members.map((member) => `<article class="team-card">${memberPhotoControls(member)}<div class="team-account-fields"><label><span>Employee name</span><input data-member-name="${member.id}" value="${escapeHtml(member.name)}" aria-label="${member.id} name"/></label><label><span>New login password</span><input type="password" minlength="8" data-member-password="${member.id}" value="" placeholder="Enter a new password" autocomplete="new-password" aria-label="${member.id} new password"/></label><div class="member-id">Account ID: ${member.id}</div></div><span class="active-indicator" title="Active"></span></article>`).join("");
+  el("teamGrid").innerHTML = state.members.map((member) => `<article class="team-card">${memberPhotoControls(member)}<div class="team-account-fields"><label><span>Employee name</span><input data-member-name="${member.id}" value="${escapeHtml(member.name)}" aria-label="${member.id} name"/></label><label><span>New login password</span><input type="password" minlength="8" data-member-password="${member.id}" value="" placeholder="Enter a new password" autocomplete="new-password" aria-label="${member.id} new password"/></label><div class="member-id">Account ID: ${accountCode(member)}</div></div><span class="active-indicator" title="Active"></span></article>`).join("");
 }
 
 function readProfilePhoto(file) {
@@ -1261,7 +1282,7 @@ function populateCaptureMembers() {
   const select = el("captureMember");
   if (!select) return;
   const selected = select.value;
-  select.innerHTML = `<option value="">All employees</option>${state.members.map((member) => `<option value="${member.id}">${member.id} · ${escapeHtml(member.name)}</option>`).join("")}`;
+  select.innerHTML = `<option value="">All employees</option>${state.members.map((member) => `<option value="${member.id}">${accountCode(member)} · ${escapeHtml(member.name)}</option>`).join("")}`;
   if ([...select.options].some((option) => option.value === selected)) select.value = selected;
 }
 
@@ -1303,7 +1324,7 @@ async function renderCaptures() {
   }
 }
 
-function populateMemberSelect() { el("entryMember").innerHTML = state.members.map((m) => `<option value="${m.id}">${m.id} · ${m.name}</option>`).join(""); }
+function populateMemberSelect() { el("entryMember").innerHTML = state.members.map((m) => `<option value="${m.id}">${accountCode(m)} · ${m.name}</option>`).join(""); }
 
 function renderAll() { renderSelfCheckin(); renderStats(); renderOverviewMembers(); renderCoverage(); renderActivities(); renderAttendance(); renderReports(); renderLateOverview(); renderOverall(); renderWorkReports(); renderLeave(); renderSchedule(); renderTeam(); renderAccount(); renderRequests(); renderRequestNotification(); renderExpenses(); renderSubscriptions(); populateMemberSelect(); populateCaptureMembers(); refreshIcons(); }
 
@@ -1361,7 +1382,7 @@ function closeDialog() { el("entryDialog").close(); }
 function closeDrawer() { el("sidebar").classList.remove("open"); el("drawerBackdrop").classList.remove("show"); }
 
 function populateLoginAccounts() {
-  el("loginAccount").innerHTML = `<option value="">Select an account</option><option value="admin">Office Admin</option>${state.members.map((member) => `<option value="${member.id}">${member.id} · ${escapeHtml(member.name)}</option>`).join("")}`;
+  el("loginAccount").innerHTML = `<option value="">Select an account</option><option value="admin">Office Admin</option>${state.members.map((member) => `<option value="${member.id}">${accountCode(member)} · ${escapeHtml(member.name)}</option>`).join("")}`;
 }
 
 function applySession() {
@@ -1407,7 +1428,7 @@ function bindEvents() {
     try {
       if (API_MODE) {
         const result = await apiFetch("/api/login", { method: "POST", body: JSON.stringify({ account, password: pin }) });
-        session = result.session; state = result.state;
+        session = result.session; state = result.state; normalizeMembers();
       } else {
         const member = memberById(account);
         if (account === "admin" && pin === (state.adminPassword || "admin123")) session = { role: "admin" };
@@ -1801,8 +1822,8 @@ function exportExpensesCsv() {
 
 function exportCsv() {
   const month = el("reportMonth").value || currentMonth();
-  const header = ["Employee ID", "Employee Name", "Working Days", "Leave Days", "Work Hours", "Lunch Hours", "Personal Out Hours", "Late Entry", "Late Lunch Return", "Early Leave", "Overtime", "Submitted Reports"];
-  const rows = reportRows(month).map((r) => [r.member.id, r.member.name, r.present, r.leave, r.total.toFixed(2), r.lunch.toFixed(2), r.personal.toFixed(2), r.late, r.lateReturn, r.early, r.overtime.toFixed(2), r.completed]);
+  const header = ["Account Code", "Employee Name", "Working Days", "Leave Days", "Work Hours", "Lunch Hours", "Personal Out Hours", "Late Entry", "Late Lunch Return", "Early Leave", "Overtime", "Submitted Reports"];
+  const rows = reportRows(month).map((r) => [accountCode(r.member), r.member.name, r.present, r.leave, r.total.toFixed(2), r.lunch.toFixed(2), r.personal.toFixed(2), r.late, r.lateReturn, r.early, r.overtime.toFixed(2), r.completed]);
   const csv = [header, ...rows].map((row) => row.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(",")).join("\n");
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
@@ -1812,8 +1833,8 @@ function exportCsv() {
 
 function exportLateOverviewCsv() {
   const month = el("lateOverviewMonth").value || currentMonth();
-  const header = ["Employee ID", "Employee Name", "Attended Days", "On-Time Days", "Late Check-In Days", "After Daily Cutoff Days", "Lunch Late Return Days"];
-  const rows = [...reportRows(month)].sort((a, b) => b.late - a.late || b.afterCutoff - a.afterCutoff).map((row) => [row.member.id, row.member.name, row.present, row.onTime, row.late, row.afterCutoff, row.lateReturn]);
+  const header = ["Account Code", "Employee Name", "Attended Days", "On-Time Days", "Late Check-In Days", "After Daily Cutoff Days", "Lunch Late Return Days"];
+  const rows = [...reportRows(month)].sort((a, b) => b.late - a.late || b.afterCutoff - a.afterCutoff).map((row) => [accountCode(row.member), row.member.name, row.present, row.onTime, row.late, row.afterCutoff, row.lateReturn]);
   const csv = [header, ...rows].map((row) => row.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(",")).join("\n");
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
@@ -1822,7 +1843,7 @@ function exportLateOverviewCsv() {
 }
 
 function exportOverallCsv() {
-  const header = ["Employee ID", "Employee Name", "Date", "Day Schedule", "Scheduled Start", "Check-In Cutoff", "Scheduled End", "Attendance", "Check In", "Check Out", "Arrival Status", "Minutes Late", "After Daily Cutoff", "Effective Work", "Lunch Break", "Personal Out", "Daily Report", "Work Summary", "Notes"];
+  const header = ["Account Code", "Employee Name", "Date", "Day Schedule", "Scheduled Start", "Check-In Cutoff", "Scheduled End", "Attendance", "Check In", "Check Out", "Arrival Status", "Minutes Late", "After Daily Cutoff", "Effective Work", "Lunch Break", "Personal Out", "Daily Report", "Work Summary", "Notes"];
   const rows = Object.values(state.entries)
     .filter((entry) => memberById(entry.memberId))
     .sort((a, b) => b.date.localeCompare(a.date) || a.memberId.localeCompare(b.memberId))
@@ -1839,7 +1860,7 @@ function exportOverallCsv() {
       const afterCutoff = checkInMinutes === null ? "" : checkInMinutes > minutesAt(scheduledCutoff(entry.date)) ? "Yes" : "No";
       const includeActive = entry.date === localDate();
       return [
-        member.id,
+        accountCode(member),
         member.name,
         formatStoredDate(entry.date),
         schedule.name,
@@ -1876,7 +1897,7 @@ async function refreshServerData() {
     const result = await apiFetch("/api/session");
     if (!result.session) return;
     session = result.session;
-    state = result.state;
+    state = result.state; normalizeMembers();
     await refreshWorkflowData();
     renderRequestNotification(true);
     const activeView = document.querySelector(".view.active")?.id;
@@ -1941,9 +1962,9 @@ async function initializeApp() {
   if (API_MODE) {
     try {
       const bootstrap = await apiFetch("/api/bootstrap");
-      state = { ...defaultState(), ...bootstrap.state };
+      state = { ...defaultState(), ...bootstrap.state }; normalizeMembers();
       const restored = await apiFetch("/api/session");
-      if (restored.session) { session = restored.session; state = restored.state; await refreshWorkflowData(); await refreshBusinessData(); }
+      if (restored.session) { session = restored.session; state = restored.state; normalizeMembers(); await refreshWorkflowData(); await refreshBusinessData(); }
     } catch (error) {
       el("loginError").textContent = "The secure service is temporarily unavailable. Please refresh the page.";
     }

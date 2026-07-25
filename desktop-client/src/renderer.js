@@ -27,7 +27,7 @@ function render(next) {
   $("workspaceView").hidden = !state.authenticated;
   if (!state.authenticated) return;
   $("memberName").textContent = state.member?.name || "Employee";
-  $("memberId").textContent = state.member?.id || "";
+  $("memberId").textContent = state.member?.accountCode || state.member?.id || "";
   $("statusText").textContent = state.status;
   $("statusDot").className = state.active ? "status-dot active" : "status-dot";
   $("permissionWarning").hidden = state.permission === "granted";

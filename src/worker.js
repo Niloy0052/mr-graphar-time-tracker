@@ -5,7 +5,17 @@ const SESSION_SECONDS = 60 * 60 * 12;
 const DESKTOP_SESSION_SECONDS = 60 * 60 * 24 * 30;
 const PASSWORD_ITERATIONS = 100000;
 const CHECK_IN_CUTOFF = "10:20";
-const EMPLOYEES = ["Niloy", "Shipto", "Ornob", "Tanmoy", "Nondo", "Srabonti", "Sanjida", "Roudra"];
+const EMPLOYEES = ["Niloy", "Shipto", "Ornob", "Tonmoy", "Nondo", "Srabonti", "Sanjida", "Roudra"];
+const EMPLOYEE_ACCOUNT_CODES = {
+  E01: "003",
+  E02: "006",
+  E03: "005",
+  E04: "004",
+  E05: "008T",
+  E06: "011T",
+  E07: "012T",
+  E08: "013T",
+};
 const COLORS = ["#0080ff", "#32cd32", "#006fdc", "#22b82a", "#3499ff", "#189b21", "#0064c8", "#51d751"];
 const encoder = new TextEncoder();
 const DESKTOP_ACTIVE_WINDOW_MS = 2 * 60 * 1000;
@@ -91,7 +101,10 @@ async function handleApi(request, env, url) {
 
 async function ensureSeeded(env) {
   const row = await env.DB.prepare("SELECT COUNT(*) AS count FROM users").first();
-  if (Number(row?.count || 0) > 0) return;
+  if (Number(row?.count || 0) > 0) {
+    await env.DB.prepare("UPDATE users SET display_name = 'Tonmoy', updated_at = ? WHERE employee_id = 'E04' AND display_name = 'Tanmoy'").bind(new Date().toISOString()).run();
+    return;
+  }
   if (!env.BOOTSTRAP_ADMIN_PASSWORD || env.BOOTSTRAP_ADMIN_PASSWORD.length < 12) {
     throw new Error("BOOTSTRAP_ADMIN_PASSWORD is missing or too short");
   }
@@ -185,7 +198,7 @@ async function loadState(env, auth, publicOnly = false) {
   const settings = await env.DB.prepare("SELECT normal_hours, office_start, office_end, weekly_off_days FROM settings WHERE id = 1").first();
   const members = users.results
     .filter((user) => !auth || auth.role === "admin" || user.employee_id === auth.employeeId || publicOnly)
-    .map((user) => ({ id: user.employee_id, name: user.display_name, color: user.color, photo: user.avatar_data || "" }));
+    .map((user) => ({ id: user.employee_id, accountCode: accountCodeFor(user.employee_id), name: displayNameFor(user.employee_id, user.display_name), color: user.color, photo: publicOnly ? "" : user.avatar_data || "" }));
   let entries = {};
   let appPresence = {};
   if (!publicOnly && auth) {
@@ -255,7 +268,8 @@ async function desktopLogin(request, env) {
   const platform = cleanString(body.platform, 30);
   if (!body.consent) return json({ error: "Monitoring consent must be accepted on this device." }, 400);
   if (!account || !password || !deviceName) return json({ error: "Account, password, and device name are required." }, 400);
-  const user = await env.DB.prepare("SELECT * FROM users WHERE account_id = ? AND role = 'employee' AND active = 1").bind(account).first();
+  const loginAccount = employeeIdForAccountCode(account) || account;
+  const user = await env.DB.prepare("SELECT * FROM users WHERE account_id = ? AND role = 'employee' AND active = 1").bind(loginAccount).first();
   const nowSeconds = Math.floor(Date.now() / 1000);
   if (user?.locked_until && Number(user.locked_until) > nowSeconds) return json({ error: "Too many attempts. Please wait 15 minutes and try again." }, 429);
   const valid = Boolean(user?.password_hash) && await verifyPassword(password, user.password_salt, user.password_hash, user.password_iterations);
@@ -274,7 +288,7 @@ async function desktopLogin(request, env) {
     env.DB.prepare("INSERT INTO sessions (token_hash, user_id, expires_at, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?)").bind(await sha256(token), user.id, nowSeconds + DESKTOP_SESSION_SECONDS, now, now),
     env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'desktop_login', ?, ?)").bind(user.id, `${deviceName}:${platform}`, now),
   ]);
-  return json({ token, member: { id: user.employee_id, name: user.display_name }, intervalMinutes: captureInterval(env) });
+  return json({ token, member: { id: user.employee_id, accountCode: accountCodeFor(user.employee_id), name: displayNameFor(user.employee_id, user.display_name) }, intervalMinutes: captureInterval(env) });
 }
 
 async function logout(request, env) {
@@ -1102,6 +1116,12 @@ function bearerToken(request) {
 
 function userAuth(user) { return { userId: user.id, role: user.role, employeeId: user.employee_id || null, name: user.display_name }; }
 function sessionView(auth) { return { role: auth.role, memberId: auth.employeeId, name: auth.name }; }
+function accountCodeFor(employeeId) { return EMPLOYEE_ACCOUNT_CODES[employeeId] || employeeId || ""; }
+function employeeIdForAccountCode(code) {
+  const normalized = String(code || "").trim().toUpperCase();
+  return Object.entries(EMPLOYEE_ACCOUNT_CODES).find(([, accountCode]) => accountCode === normalized)?.[0] || "";
+}
+function displayNameFor(employeeId, name) { return employeeId === "E04" && /^Tanmoy$/i.test(name || "") ? "Tonmoy" : name; }
 function requireAdmin(auth) { if (auth.role !== "admin") throw new HttpError(403, "Administrator access is required."); }
 
 function validEntry(entry) { return entry && /^\d{4}-\d{2}-\d{2}$/.test(entry.date || "") && /^E\d{2}$/.test(entry.memberId || ""); }
