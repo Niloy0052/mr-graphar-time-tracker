@@ -20,12 +20,21 @@ const COLORS = ["#0080ff", "#32cd32", "#006fdc", "#22b82a", "#3499ff", "#189b21"
 const encoder = new TextEncoder();
 const DESKTOP_ACTIVE_WINDOW_MS = 2 * 60 * 1000;
 const DESKTOP_AUTO_PAUSE_MS = 5 * 60 * 1000;
+const SITE_MAINTENANCE = true;
+const TRACKING_RESET_MARKER = "tracking_reset_2026_07_26_fresh_start_v1";
 let featureTablesReady = false;
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     try {
+      if (SITE_MAINTENANCE) {
+        await ensureSeeded(env);
+        await ensureFeatureTables(env);
+        await runOneTimeTrackingReset(env);
+        if (url.pathname.startsWith("/api/")) return json({ error: "MR GRAPHAR Office is under maintenance today. Time tracking is paused." }, 503);
+        return maintenanceResponse();
+      }
       if (url.pathname.startsWith("/api/")) return await handleApi(request, env, url);
       const response = await env.ASSETS.fetch(request);
       return withSecurityHeaders(response);
@@ -127,6 +136,11 @@ async function ensureSeeded(env) {
 async function ensureFeatureTables(env) {
   if (featureTablesReady) return;
   const migrations = [
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS app_meta (
+      meta_key VARCHAR(80) NOT NULL PRIMARY KEY,
+      meta_value MEDIUMTEXT NULL,
+      updated_at VARCHAR(40) NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS desktop_presence (
       employee_id VARCHAR(10) NOT NULL PRIMARY KEY,
       last_seen_at VARCHAR(40) NOT NULL,
@@ -181,6 +195,31 @@ async function ensureFeatureTables(env) {
   await runOptionalMigration(env.DB.prepare("ALTER TABLE shared_subscriptions ADD COLUMN purchase_date DATE NULL AFTER logo_data"), true);
   await runOptionalMigration(env.DB.prepare("ALTER TABLE users ADD COLUMN avatar_data MEDIUMTEXT NULL AFTER color"), true);
   featureTablesReady = true;
+}
+
+async function runOneTimeTrackingReset(env) {
+  const marker = await env.DB.prepare("SELECT meta_value FROM app_meta WHERE meta_key = ?").bind(TRACKING_RESET_MARKER).first();
+  if (marker) return;
+  const captures = await env.DB.prepare("SELECT object_key FROM work_verifications WHERE object_key IS NOT NULL").all();
+  if (env.WORK_CAPTURES) {
+    for (const item of captures.results) {
+      if (item.object_key) await env.WORK_CAPTURES.delete(item.object_key);
+    }
+  }
+  const now = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM desktop_presence"),
+    env.DB.prepare("DELETE FROM activity_events"),
+    env.DB.prepare("DELETE FROM work_verifications"),
+    env.DB.prepare("DELETE FROM workflow_requests"),
+    env.DB.prepare("DELETE FROM change_history"),
+    env.DB.prepare("DELETE FROM audit_events"),
+    env.DB.prepare("DELETE FROM sessions"),
+    env.DB.prepare("DELETE FROM entries"),
+    env.DB.prepare("DELETE FROM holidays"),
+    env.DB.prepare(`INSERT INTO app_meta (meta_key, meta_value, updated_at) VALUES (?, ?, ?)
+      ON DUPLICATE KEY UPDATE meta_value = VALUES(meta_value), updated_at = VALUES(updated_at)`).bind(TRACKING_RESET_MARKER, JSON.stringify({ resetAt: now, preserved: ["users", "office_expenses", "office_expense_budgets", "shared_subscriptions", "settings"] }), now),
+  ]);
 }
 
 async function runOptionalMigration(statement, ignoreDuplicateColumn = false) {
@@ -1239,6 +1278,16 @@ function sessionCookie(token) { return `${COOKIE_NAME}=${encodeURIComponent(toke
 function clearCookie() { return `${COOKIE_NAME}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0`; }
 
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
+function maintenanceResponse() {
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MR GRAPHAR Maintenance</title><style>
+    *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:linear-gradient(135deg,#eef7ff,#eafaf2);font-family:Inter,Arial,sans-serif;color:#10263a}
+    .card{width:min(560px,calc(100vw - 32px));padding:38px;border:1px solid #cfe1ef;border-radius:28px;background:#fff;box-shadow:0 24px 70px rgba(20,60,95,.14);text-align:center}
+    .logo{width:82px;height:82px;margin:0 auto 18px;border-radius:22px;display:grid;place-items:center;background:#eef7ff;color:#087cff;font-size:34px;font-weight:800}
+    h1{margin:0 0 10px;font-size:32px;letter-spacing:-.03em}p{margin:0;color:#587083;line-height:1.65}.pill{display:inline-flex;margin-top:24px;padding:10px 16px;border-radius:999px;background:#fff5dc;color:#9a6200;font-weight:800;font-size:13px}
+    .note{margin-top:18px;font-size:13px;color:#6d8292}
+  </style></head><body><main class="card"><div class="logo">MR</div><h1>Under maintenance</h1><p>MR GRAPHAR Office is being refreshed today. Time tracking, screenshots, attendance updates, and reports are paused for now.</p><div class="pill">No time will be tracked today</div><p class="note">Subscription Access data is safe and has not been removed.</p></main></body></html>`;
+  return new Response(html, { status: 503, headers: securityHeaders({ "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }) });
+}
 function json(payload, status = 200, extraHeaders = {}) {
   if (payload instanceof Error) return json({ error: payload.message }, payload.status || 500);
   return new Response(JSON.stringify(payload), { status, headers: securityHeaders({ "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...extraHeaders }) });
