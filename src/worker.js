@@ -16,6 +16,17 @@ const EMPLOYEE_ACCOUNT_CODES = {
   E07: "012T",
   E08: "013T",
 };
+const EMPLOYEE_LOGIN_ALIASES = {
+  NILOY: "E01",
+  SHIPTO: "E02",
+  ORNOB: "E03",
+  TONMOY: "E04",
+  TANMOY: "E04",
+  NONDO: "E05",
+  SRABONTI: "E06",
+  SANJIDA: "E07",
+  ROUDRA: "E08",
+};
 const COLORS = ["#0080ff", "#32cd32", "#006fdc", "#22b82a", "#3499ff", "#189b21", "#0064c8", "#51d751"];
 const encoder = new TextEncoder();
 const DESKTOP_ACTIVE_WINDOW_MS = 2 * 60 * 1000;
@@ -320,7 +331,7 @@ async function desktopLogin(request, env) {
   const platform = cleanString(body.platform, 30);
   if (!body.consent) return json({ error: "Monitoring consent must be accepted on this device." }, 400);
   if (!account || !password || !deviceName) return json({ error: "Account, password, and device name are required." }, 400);
-  const loginAccount = employeeIdForAccountCode(account) || account;
+  const loginAccount = employeeIdForLogin(account) || account;
   const user = await env.DB.prepare("SELECT * FROM users WHERE account_id = ? AND role = 'employee' AND active = 1").bind(loginAccount).first();
   const nowSeconds = Math.floor(Date.now() / 1000);
   if (user?.locked_until && Number(user.locked_until) > nowSeconds) return json({ error: "Too many attempts. Please wait 15 minutes and try again." }, 429);
@@ -442,6 +453,8 @@ async function desktopStatus(env, auth) {
     status: desktopTrackingStatus(entry),
     member: { id: auth.employeeId, name: auth.name },
     intervalMinutes: captureInterval(env),
+    requiresLunchBeforeShutdown: requiresLunchBeforeShutdown(entry, now),
+    shutdownWarning: "Start Lunch Break first. Your work timer is still running.",
     serverTime: new Date().toISOString(),
   });
 }
@@ -489,6 +502,12 @@ function desktopTrackingStatus(entry) {
   const breaks = [...(entry.breaks || []), ...(entry.personalBreaks || [])];
   if (breaks.some((item) => item?.start && !item?.end)) return "Personal Out";
   return entryIsActivelyWorking(entry) ? "Monitoring Active" : "Tracking Paused";
+}
+
+function requiresLunchBeforeShutdown(entry, now) {
+  if (!entryIsActivelyWorking(entry) || entry.lunchOut || !validTime(entry.morningIn)) return false;
+  const current = timeToMinutes(now.time);
+  return timeToMinutes(entry.morningIn) < timeToMinutes("14:00") && current >= timeToMinutes("13:55") && current <= timeToMinutes("15:30");
 }
 
 function captureInterval(env) { return Math.min(60, Math.max(5, Number(env.CAPTURE_INTERVAL_MINUTES || 20))); }
@@ -1172,6 +1191,10 @@ function accountCodeFor(employeeId) { return EMPLOYEE_ACCOUNT_CODES[employeeId] 
 function employeeIdForAccountCode(code) {
   const normalized = String(code || "").trim().toUpperCase();
   return Object.entries(EMPLOYEE_ACCOUNT_CODES).find(([, accountCode]) => accountCode === normalized)?.[0] || "";
+}
+function employeeIdForLogin(value) {
+  const normalized = String(value || "").trim().toUpperCase().replace(/\s+/g, "");
+  return employeeIdForAccountCode(normalized) || EMPLOYEE_LOGIN_ALIASES[normalized] || (/^E\d{2}$/.test(normalized) ? normalized : "");
 }
 function displayNameFor(employeeId, name) { return employeeId === "E04" && /^Tanmoy$/i.test(name || "") ? "Tonmoy" : name; }
 function requireAdmin(auth) { if (auth.role !== "admin") throw new HttpError(403, "Administrator access is required."); }

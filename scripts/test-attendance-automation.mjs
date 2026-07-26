@@ -14,11 +14,10 @@ const continuedLunch = applyAttendanceAutomationResponse(entry, at("13:55"), "lu
 assert.equal(continuedLunch.automation.lunchDeadline, "14:30");
 assert.equal(getAttendanceAutomationPrompt(continuedLunch, at("14:24")), null);
 assert.equal(getAttendanceAutomationPrompt(continuedLunch, at("14:29")).kind, "lunch");
-assert.equal(applyDueAttendanceAutomation(continuedLunch, at("14:30")).entry.lunchOut, "14:30");
+assert.equal(applyDueAttendanceAutomation(continuedLunch, at("14:30")), null);
 
 const automaticLunch = applyDueAttendanceAutomation(entry, at("14:00"));
-assert.equal(automaticLunch.action, "Automatic Lunch Break");
-assert.equal(automaticLunch.entry.lunchOut, "14:00");
+assert.equal(automaticLunch, null);
 
 const postLunchEntry = { ...entry, lunchOut: "14:00", afternoonIn: "15:00" };
 assert.equal(getAttendanceAutomationPrompt(postLunchEntry, at("19:59")), null);

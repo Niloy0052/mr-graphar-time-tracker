@@ -45,7 +45,7 @@ export function getAttendanceAutomationPrompt(entry, now) {
       kind: "lunch",
       deadline: lunchDeadline,
       title: "Lunch break reminder",
-      message: `Your tracker will pause automatically at ${formatTime(lunchDeadline)}. Continue only if you are still working.`,
+      message: `Lunch time starts at ${formatTime(lunchDeadline)}. Start Lunch Break before leaving or shutting down your computer.`,
     };
   }
   return null;
@@ -58,9 +58,8 @@ export function applyDueAttendanceAutomation(source, now) {
   if (!isActivelyWorking(entry) || entry.lunchOut || minutesAt(entry.morningIn) >= minutesAt(AUTOMATIC_LUNCH_TIME)) return null;
   const lunchDeadline = activeDeadline(entry, "lunch");
   if (current < minutesAt(lunchDeadline)) return null;
-  entry.lunchOut = lunchDeadline;
-  entry.automation = { ...sanitizeAutomation(entry.automation), lunchDeadline: "", autoLunchAt: now.iso };
-  return { entry, action: "Automatic Lunch Break", reason: `No response received before ${formatTime(lunchDeadline)}` };
+  entry.automation = { ...sanitizeAutomation(entry.automation), lunchDeadline: "" };
+  return null;
 }
 
 export function applyAttendanceAutomationResponse(source, now, kind, action) {

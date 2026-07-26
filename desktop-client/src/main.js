@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, Notification, Tray, desktopCapturer, ipcMain, nativeImage, powerMonitor, safeStorage, screen, session, shell, systemPreferences } from "electron";
+import { app, BrowserWindow, Menu, Notification, Tray, desktopCapturer, dialog, ipcMain, nativeImage, powerMonitor, safeStorage, screen, session, shell, systemPreferences } from "electron";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -17,7 +17,8 @@ let screenLocked = false;
 let statusTimer;
 let captureTimer;
 let config = { token: "", deviceId: "", member: null, consentAt: "" };
-let runtime = { status: "Signed Out", active: false, nextCaptureAt: null, lastCaptureAt: null, error: "", permission: "unknown" };
+let runtime = { status: "Signed Out", active: false, nextCaptureAt: null, lastCaptureAt: null, error: "", permission: "unknown", requiresLunchBeforeShutdown: false, shutdownWarning: "" };
+let lunchWarningOpen = false;
 
 app.whenReady().then(async () => {
   await loadConfig();
@@ -27,6 +28,7 @@ app.whenReady().then(async () => {
   createTray();
   registerPowerEvents();
   updatePermission();
+  await primeScreenPermission();
   await syncStatus();
   statusTimer = setInterval(syncStatus, STATUS_INTERVAL_MS);
 });
@@ -34,7 +36,15 @@ app.whenReady().then(async () => {
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin" && !config.token) app.quit();
 });
-app.on("before-quit", () => { quitting = true; clearInterval(statusTimer); clearTimeout(captureTimer); });
+app.on("before-quit", (event) => {
+  if (shouldBlockQuitForLunch()) {
+    event.preventDefault();
+    quitting = false;
+    showLunchShutdownWarning("quit");
+    return;
+  }
+  quitting = true; clearInterval(statusTimer); clearTimeout(captureTimer);
+});
 app.on("activate", () => showWindow());
 
 function createWindow() {
@@ -63,8 +73,18 @@ function createWindow() {
   mainWindow.removeMenu();
   mainWindow.loadFile(path.join(here, "index.html"));
   mainWindow.once("ready-to-show", () => mainWindow.show());
+  mainWindow.on("query-session-end", (event) => {
+    if (shouldBlockQuitForLunch()) {
+      event.preventDefault();
+      showLunchShutdownWarning("shutdown");
+    }
+  });
   mainWindow.on("close", (event) => {
-    if (!quitting && config.token) { event.preventDefault(); mainWindow.hide(); }
+    if (!quitting && config.token) {
+      event.preventDefault();
+      if (shouldBlockQuitForLunch()) showLunchShutdownWarning("close");
+      else mainWindow.hide();
+    }
   });
 }
 
@@ -132,11 +152,14 @@ async function syncStatus() {
     const value = await api("/api/desktop/status");
     runtime.active = Boolean(value.active);
     runtime.status = value.status;
+    runtime.requiresLunchBeforeShutdown = Boolean(value.requiresLunchBeforeShutdown);
+    runtime.shutdownWarning = value.shutdownWarning || "";
     runtime.error = "";
     if (shouldCapture({ authenticated: true, screenLocked, serverActive: runtime.active })) scheduleCapture();
     else clearScheduledCapture();
   } catch (error) {
     runtime.active = false;
+    runtime.requiresLunchBeforeShutdown = false;
     runtime.status = error.status === 401 ? "Session Expired" : "Connection Offline";
     runtime.error = error.message;
     if (error.status === 401) { config.token = ""; config.member = null; await saveConfig(); }
@@ -148,6 +171,12 @@ async function syncStatus() {
 
 function scheduleCapture() {
   if (captureTimer) return;
+  updatePermission();
+  if (process.platform === "darwin" && runtime.permission !== "granted") {
+    runtime.error = "Screen Recording permission is required. Enable it in macOS Privacy & Security, then quit and reopen MR Graphar.";
+    broadcast();
+    return;
+  }
   const delay = captureDelay();
   runtime.nextCaptureAt = new Date(Date.now() + delay).toISOString();
   captureTimer = setTimeout(async () => {
@@ -162,6 +191,35 @@ function scheduleCapture() {
 
 function clearScheduledCapture() { clearTimeout(captureTimer); captureTimer = null; runtime.nextCaptureAt = null; }
 function pauseCapture(status) { runtime.active = false; runtime.status = status; clearScheduledCapture(); broadcast(); }
+function shouldBlockQuitForLunch() { return Boolean(config.token && runtime.requiresLunchBeforeShutdown); }
+async function showLunchShutdownWarning(reason = "close") {
+  if (lunchWarningOpen) return;
+  lunchWarningOpen = true;
+  showWindow();
+  if (Notification.isSupported()) {
+    new Notification({
+      title: "Start Lunch Break first",
+      body: "Your work timer is still running. Open MR Graphar and start Lunch Break before leaving or shutting down.",
+      silent: false,
+    }).show();
+  }
+  try {
+    await dialog.showMessageBox(mainWindow, {
+      type: "warning",
+      buttons: ["Open MR Graphar"],
+      defaultId: 0,
+      noLink: true,
+      title: "Lunch Break required",
+      message: runtime.shutdownWarning || "Start Lunch Break first. Your work timer is still running.",
+      detail: reason === "shutdown"
+        ? "Please start Lunch Break in MR Graphar before shutting down this computer."
+        : "Please start Lunch Break in MR Graphar before closing the office app.",
+    });
+  } finally {
+    lunchWarningOpen = false;
+    showWindow();
+  }
+}
 
 async function captureNow(manual) {
   await syncStatus();
@@ -174,7 +232,7 @@ async function captureNow(manual) {
   const sources = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 1920, height: 1080 }, fetchWindowIcons: false });
   updatePermission();
   if (process.platform === "darwin" && runtime.permission !== "granted") {
-    throw new Error("Allow Screen Recording in macOS Privacy & Security, then reopen the app.");
+    throw new Error("Allow Screen Recording in macOS Privacy & Security, then quit and reopen MR Graphar.");
   }
   if (!sources.length) throw new Error("No screen is available for capture.");
   const recordedAt = new Date();
@@ -210,6 +268,13 @@ async function api(endpoint, options = {}) {
 
 function updatePermission() {
   runtime.permission = process.platform === "darwin" ? systemPreferences.getMediaAccessStatus("screen") : "granted";
+}
+async function primeScreenPermission() {
+  if (process.platform !== "darwin") return;
+  try {
+    await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 16, height: 16 }, fetchWindowIcons: false });
+  } catch {}
+  updatePermission();
 }
 function publicState() {
   const { nextCaptureAt: _nextCaptureAt, ...visibleRuntime } = runtime;

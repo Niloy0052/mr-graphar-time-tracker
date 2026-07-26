@@ -1,14 +1,43 @@
 const $ = (id) => document.getElementById(id);
 let state;
 document.documentElement.dataset.platform = window.mrGraphar.platform;
+const legacyAccountCodes = {
+  E01: "003",
+  E02: "006",
+  E03: "005",
+  E04: "004",
+  E05: "008T",
+  E06: "011T",
+  E07: "012T",
+  E08: "013T",
+};
+const employeeNameAccounts = {
+  NILOY: "003",
+  TONMOY: "004",
+  TANMOY: "004",
+  ORNOB: "005",
+  SHIPTO: "006",
+  NONDO: "008T",
+  SRABONTI: "011T",
+  SANJIDA: "012T",
+  ROUDRA: "013T",
+};
 
 window.mrGraphar.onState(render);
 window.mrGraphar.getState().then(render);
 
+$("account").addEventListener("blur", () => { $("account").value = normalizeAccountCode($("account").value); });
+$("account").addEventListener("input", () => {
+  const value = $("account").value.trim().toUpperCase();
+  if (legacyAccountCodes[value]) $("account").value = legacyAccountCodes[value];
+});
+
 $("loginForm").addEventListener("submit", async (event) => {
   event.preventDefault();
   setBusy(true); $("loginError").textContent = "";
-  try { render(await window.mrGraphar.login({ account: $("account").value.trim().toUpperCase(), password: $("password").value, consent: $("consent").checked })); $("password").value = ""; }
+  const account = normalizeAccountCode($("account").value);
+  $("account").value = account;
+  try { render(await window.mrGraphar.login({ account, password: $("password").value, consent: $("consent").checked })); $("password").value = ""; }
   catch (error) { $("loginError").textContent = error.message; }
   finally { setBusy(false); }
 });
@@ -34,3 +63,7 @@ function render(next) {
   $("serverError").textContent = state.error || "";
 }
 function setBusy(busy) { document.body.classList.toggle("busy", busy); document.querySelectorAll("button").forEach((button) => button.disabled = busy); }
+function normalizeAccountCode(value) {
+  const cleaned = String(value || "").trim().toUpperCase().replace(/\s+/g, "");
+  return legacyAccountCodes[cleaned] || employeeNameAccounts[cleaned] || cleaned;
+}
