@@ -22,6 +22,7 @@ const DESKTOP_ACTIVE_WINDOW_MS = 2 * 60 * 1000;
 const DESKTOP_AUTO_PAUSE_MS = 5 * 60 * 1000;
 const SITE_MAINTENANCE = false;
 const TRACKING_RESET_MARKER = "tracking_reset_2026_07_26_fresh_start_v1";
+const EXPENSES_RESET_MARKER = "expenses_reset_2026_07_26_fresh_start_v1";
 let featureTablesReady = false;
 
 export default {
@@ -54,6 +55,7 @@ export default {
 async function handleApi(request, env, url) {
   await ensureSeeded(env);
   await ensureFeatureTables(env);
+  await runOneTimeExpensesReset(env);
   if (!["GET", "HEAD"].includes(request.method)) assertSameOrigin(request);
 
   if (url.pathname === "/api/bootstrap" && request.method === "GET") {
@@ -219,6 +221,17 @@ async function runOneTimeTrackingReset(env) {
     env.DB.prepare("DELETE FROM holidays"),
     env.DB.prepare(`INSERT INTO app_meta (meta_key, meta_value, updated_at) VALUES (?, ?, ?)
       ON DUPLICATE KEY UPDATE meta_value = VALUES(meta_value), updated_at = VALUES(updated_at)`).bind(TRACKING_RESET_MARKER, JSON.stringify({ resetAt: now, preserved: ["users", "office_expenses", "office_expense_budgets", "shared_subscriptions", "settings"] }), now),
+  ]);
+}
+
+async function runOneTimeExpensesReset(env) {
+  const marker = await env.DB.prepare("SELECT meta_value FROM app_meta WHERE meta_key = ?").bind(EXPENSES_RESET_MARKER).first();
+  if (marker) return;
+  const now = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM office_expenses"),
+    env.DB.prepare(`INSERT INTO app_meta (meta_key, meta_value, updated_at) VALUES (?, ?, ?)
+      ON DUPLICATE KEY UPDATE meta_value = VALUES(meta_value), updated_at = VALUES(updated_at)`).bind(EXPENSES_RESET_MARKER, JSON.stringify({ resetAt: now, preserved: ["office_expense_budgets", "shared_subscriptions"] }), now),
   ]);
 }
 

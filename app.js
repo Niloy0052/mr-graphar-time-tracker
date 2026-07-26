@@ -1009,7 +1009,11 @@ function expenseBudgetRecord(record) {
 }
 
 function selectedExpenseBudget(month) {
-  return businessData.budgets.map(expenseBudgetRecord).find((record) => record.month === month) || { month, dailyBudget: 0, subscriptionBudget: 0 };
+  const budgets = businessData.budgets.map(expenseBudgetRecord).filter((record) => record.month).sort((a, b) => b.month.localeCompare(a.month));
+  const exact = budgets.find((record) => record.month === month);
+  if (exact) return { ...exact, inherited: false };
+  const previous = budgets.find((record) => record.month <= month) || budgets[0];
+  return previous ? { ...previous, month, sourceMonth: previous.month, inherited: true } : { month, dailyBudget: 0, subscriptionBudget: 0, inherited: false };
 }
 
 function loadExpenseBudgetForm(month) {
@@ -1038,6 +1042,11 @@ function renderExpenses() {
   const yearDaily = yearRecords.filter((record) => record.kind === "daily").reduce((sum, record) => sum + record.amount, 0);
   const yearSubscriptions = yearRecords.filter((record) => record.kind === "subscription").reduce((sum, record) => sum + record.amount, 0);
   el("expenseMonthBudget").textContent = money(monthlyAllocated);
+  if (el("expenseBudgetSourceNote")) {
+    el("expenseBudgetSourceNote").textContent = budget.inherited && budget.sourceMonth
+      ? `No fund was saved for ${month}, so the ${budget.sourceMonth} fund is being used automatically.`
+      : `Using the saved fund for ${month}.`;
+  }
   el("expenseMonthSpent").textContent = money(monthlySpent);
   el("expenseMonthSpentNote").textContent = `${monthDailyRecords.length} daily · ${monthSubscriptionRecords.length} subscription`;
   el("expenseMonthRemaining").textContent = money(monthlyRemaining);
@@ -1724,10 +1733,14 @@ function bindEvents() {
   el("expenseSearch").addEventListener("input", renderExpenses);
   el("expenseBudgetForm").addEventListener("submit", async (event) => {
     event.preventDefault();
+    const month = el("expenseBudgetMonth").value;
+    const existingBudget = selectedExpenseBudget(month);
+    const dailyValue = el("expenseDailyBudget").value.trim();
+    const subscriptionValue = el("expenseSubscriptionBudget").value.trim();
     const payload = {
-      month: el("expenseBudgetMonth").value,
-      dailyBudget: Number(el("expenseDailyBudget").value || 0),
-      subscriptionBudget: Number(el("expenseSubscriptionBudget").value || 0),
+      month,
+      dailyBudget: dailyValue === "" ? existingBudget.dailyBudget : Number(dailyValue || 0),
+      subscriptionBudget: subscriptionValue === "" ? existingBudget.subscriptionBudget : Number(subscriptionValue || 0),
     };
     try {
       if (API_MODE) await apiFetch("/api/office/budget", { method: "PUT", body: JSON.stringify(payload) });

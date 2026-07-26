@@ -238,6 +238,7 @@ button { cursor: pointer; }
 .monthly-budget-panel { margin-bottom: 16px; padding: 20px; border-radius: 15px; background: linear-gradient(135deg, #f7fbff, #f1fbf5); box-shadow: 0 12px 30px rgba(20,65,120,.06); }
 .budget-panel-heading { display: flex; align-items: center; gap: 13px; margin-bottom: 17px; }.budget-panel-heading h3 { margin: 3px 0 4px; font-size: 16px; }.budget-panel-heading p:last-child { margin: 0; color: var(--muted); font-size: 9px; }.budget-panel-icon { width: 46px; height: 46px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 12px; color: white; background: var(--brand-gradient); box-shadow: 0 9px 22px rgba(8,124,255,.18); }.budget-panel-icon svg { width: 21px; }
 .budget-form { display: grid; grid-template-columns: minmax(170px,.8fr) repeat(2,minmax(190px,1fr)) auto; align-items: end; gap: 12px; }.budget-form .primary-button { min-width: 172px; }
+.budget-inherit-note { margin: 10px 0 0; color: var(--muted); font-size: 10px; font-weight: 700; }
 .finance-overview { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
 .budget-overview { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .finance-summary-card { position: relative; min-height: 118px; overflow: hidden; padding: 18px 64px 16px 18px; border: 1px solid rgba(139,169,205,.34); border-radius: 14px; background: linear-gradient(145deg, #fff, #f7fbff); box-shadow: 0 10px 26px rgba(20,65,120,.055); }
