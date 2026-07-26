@@ -20,7 +20,7 @@ const COLORS = ["#0080ff", "#32cd32", "#006fdc", "#22b82a", "#3499ff", "#189b21"
 const encoder = new TextEncoder();
 const DESKTOP_ACTIVE_WINDOW_MS = 2 * 60 * 1000;
 const DESKTOP_AUTO_PAUSE_MS = 5 * 60 * 1000;
-const SITE_MAINTENANCE = true;
+const SITE_MAINTENANCE = false;
 const TRACKING_RESET_MARKER = "tracking_reset_2026_07_26_fresh_start_v1";
 let featureTablesReady = false;
 
