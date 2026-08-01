@@ -997,8 +997,7 @@ function selectedExpenseBudget(month) {
 
 function loadExpenseBudgetForm(month) {
   const budget = selectedExpenseBudget(month);
-  el("expenseDailyBudget").value = budget.dailyBudget || "";
-  el("expenseSubscriptionBudget").value = budget.subscriptionBudget || "";
+  el("expenseMonthlyBudget").value = (budget.dailyBudget + budget.subscriptionBudget) || "";
 }
 
 function renderExpenses() {
@@ -1714,12 +1713,12 @@ function bindEvents() {
     event.preventDefault();
     const month = el("expenseBudgetMonth").value;
     const existingBudget = selectedExpenseBudget(month);
-    const dailyValue = el("expenseDailyBudget").value.trim();
-    const subscriptionValue = el("expenseSubscriptionBudget").value.trim();
+    const monthlyValue = el("expenseMonthlyBudget").value.trim();
+    const existingMonthlyBudget = existingBudget.dailyBudget + existingBudget.subscriptionBudget;
     const payload = {
       month,
-      dailyBudget: dailyValue === "" ? existingBudget.dailyBudget : Number(dailyValue || 0),
-      subscriptionBudget: subscriptionValue === "" ? existingBudget.subscriptionBudget : Number(subscriptionValue || 0),
+      dailyBudget: monthlyValue === "" ? existingMonthlyBudget : Number(monthlyValue || 0),
+      subscriptionBudget: 0,
     };
     try {
       if (API_MODE) await apiFetch("/api/office/budget", { method: "PUT", body: JSON.stringify(payload) });

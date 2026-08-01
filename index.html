@@ -312,7 +312,7 @@
               <div><h2>Office Team & Accounts</h2><p>Set each employee's real name and individual password.</p></div>
               <div class="settings-row"><div class="normal-hours"><span>Normal daily hours</span><input type="number" id="normalHours" min="1" max="24" step="0.5" /><b>hours</b></div><div class="normal-hours"><span>Office start</span><input type="time" id="officeStart" /></div><div class="normal-hours"><span>Office end</span><input type="time" id="officeEnd" /></div></div>
             </div>
-            <section class="panel attendance-policy"><i data-lucide="clock-alert"></i><div><strong>Attendance timing rules</strong><p>Office starts at 10:00 AM. Check In after 10:00 AM is Late; employee Check In closes at 10:20 AM. Lunch is 2:00 PM–3:00 PM, returning after 3:00 PM is Late Return, and after 3:30 PM requires Admin approval.</p></div></section>
+            <section class="panel attendance-policy"><i data-lucide="clock-alert"></i><div><strong>Attendance timing rules</strong><p>Office starts at 10:00 AM. Check In after 10:00 AM is Late; employee Check In closes at 10:20 AM. Lunch is 2:00 PM–3:00 PM, returning after 3:00 PM is counted as Late Return, but no approval is required.</p></div></section>
             <section class="panel admin-security-panel">
               <div><p class="eyebrow">ADMIN SECURITY</p><h3>Change Admin Password</h3><p>Use at least 8 characters and keep it private.</p></div>
               <label class="field"><span>Admin password</span><input type="password" id="adminPasswordInput" minlength="8" autocomplete="new-password" /></label>
@@ -327,17 +327,16 @@
               <button class="secondary-button" id="exportExpenses"><i data-lucide="download"></i> Export CSV</button>
             </div>
             <section class="panel monthly-budget-panel">
-              <div class="budget-panel-heading"><div class="budget-panel-icon"><i data-lucide="landmark"></i></div><div><p class="eyebrow">MONTHLY OFFICE FUND</p><h3>Set Monthly Expense Budget</h3><p>Enter the cash allocated for daily expenses and subscriptions at the beginning of each month.</p></div></div>
+              <div class="budget-panel-heading"><div class="budget-panel-icon"><i data-lucide="landmark"></i></div><div><p class="eyebrow">MONTHLY OFFICE FUND</p><h3>Set Overall Monthly Fund</h3><p>Enter one total office fund for the month. Daily expenses and subscription purchases will spend from this same balance.</p></div></div>
               <form class="budget-form" id="expenseBudgetForm">
                 <label class="field"><span>Budget Month</span><input type="month" id="expenseBudgetMonth" required /></label>
-                <label class="field"><span>Daily Expenses Fund (BDT)</span><input type="number" id="expenseDailyBudget" min="0" step="0.01" /></label>
-                <label class="field"><span>Subscription Fund (BDT)</span><input type="number" id="expenseSubscriptionBudget" min="0" step="0.01" /></label>
+                <label class="field"><span>Overall Monthly Fund (BDT)</span><input type="number" id="expenseMonthlyBudget" min="0" step="0.01" /></label>
                 <button class="primary-button" type="submit"><i data-lucide="save"></i> Save Monthly Fund</button>
               </form>
               <p class="budget-inherit-note" id="expenseBudgetSourceNote">If this month has no saved fund, the latest saved fund will be used automatically.</p>
             </section>
             <div class="finance-overview budget-overview" aria-label="Monthly budget overview">
-              <article class="finance-summary-card finance-summary-primary"><span>Monthly allocated</span><strong id="expenseMonthBudget">৳0.00</strong><small>Daily + subscription fund</small><i data-lucide="banknote"></i></article>
+              <article class="finance-summary-card finance-summary-primary"><span>Monthly allocated</span><strong id="expenseMonthBudget">৳0.00</strong><small>Overall office fund</small><i data-lucide="banknote"></i></article>
               <article class="finance-summary-card"><span>Spent this month</span><strong id="expenseMonthSpent">৳0.00</strong><small id="expenseMonthSpentNote">0 saved records</small><i data-lucide="receipt"></i></article>
               <article class="finance-summary-card finance-remaining-card"><span>Remaining balance</span><strong id="expenseMonthRemaining">৳0.00</strong><small>Available office cash</small><i data-lucide="circle-dollar-sign"></i></article>
               <article class="finance-summary-card finance-extra-card"><span>Extra needed</span><strong id="expenseMonthExtra">৳0.00</strong><small id="expenseMonthExtraNote">Amount above the fund</small><i data-lucide="triangle-alert"></i></article>
