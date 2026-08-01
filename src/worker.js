@@ -563,17 +563,6 @@ async function cleanupStoredData(env) {
 
 async function runAttendanceAutomation(env) {
   const now = automationNow();
-  const rows = await env.DB.prepare("SELECT member_id, data_json FROM entries WHERE date = ?").bind(now.date).all();
-  for (const row of rows.results) {
-    try {
-      const before = JSON.parse(row.data_json);
-      const result = applyDueAttendanceAutomation(before, now);
-      if (!result) continue;
-      await persistAutomatedEntry(env, row.member_id, now.date, before, result);
-    } catch (error) {
-      console.error("Attendance automation skipped", row.member_id, error);
-    }
-  }
   try {
     await applyDesktopOfflinePauses(env, now);
   } catch (error) {
@@ -620,30 +609,10 @@ async function closeDesktopOfflineBreak(env, employeeId, now) {
 }
 
 async function getAutomationStatus(env, auth) {
-  if (!auth.employeeId) return json({ prompt: null });
-  await runAttendanceAutomation(env);
-  const now = automationNow();
-  const row = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(now.date, auth.employeeId).first();
-  const entry = row?.data_json ? JSON.parse(row.data_json) : null;
-  const prompt = getAttendanceAutomationPrompt(entry, now);
-  return json({ prompt: prompt ? { ...prompt, dueAt: dhakaIso(now.date, prompt.deadline) } : null });
+  return json({ prompt: null });
 }
 
 async function respondToAutomation(request, env, auth) {
-  if (!auth.employeeId) throw new HttpError(403, "Employee access is required.");
-  const body = await readJson(request);
-  const kind = cleanString(body.kind, 20);
-  const action = cleanString(body.action, 20);
-  if (!["lunch", "checkout"].includes(kind) || !["continue", "stop"].includes(action)) throw new HttpError(400, "Invalid reminder response.");
-  await runAttendanceAutomation(env);
-  const now = automationNow();
-  const row = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(now.date, auth.employeeId).first();
-  if (!row?.data_json) throw new HttpError(409, "Your tracker is not currently running.");
-  const before = JSON.parse(row.data_json);
-  let result;
-  try { result = applyAttendanceAutomationResponse(before, now, kind, action); }
-  catch (error) { throw new HttpError(409, error.message); }
-  await persistAutomatedEntry(env, auth.employeeId, now.date, before, result, auth.userId);
   return json({ ok: true, state: await loadState(env, auth) });
 }
 

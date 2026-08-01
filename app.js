@@ -510,17 +510,7 @@ function showAttendanceAutomation(prompt) {
 }
 
 async function pollAttendanceAutomation() {
-  if (!API_MODE || !session || isAdmin() || attendanceAutomationBusy || document.hidden) return;
-  attendanceAutomationBusy = true;
-  try {
-    const result = await apiFetch("/api/automation");
-    if (result.prompt) showAttendanceAutomation(result.prompt);
-    else closeAttendanceAutomation();
-  } catch (error) {
-    if (error.message !== "Please log in again.") console.warn("Automatic time control refresh skipped", error.message);
-  } finally {
-    attendanceAutomationBusy = false;
-  }
+  closeAttendanceAutomation();
 }
 
 async function respondToAttendanceAutomation(action) {
