@@ -383,8 +383,7 @@ function isLateLunchReturn(entry) {
 }
 
 function isLunchReturnLockedNow(entry) {
-  const lunch = lunchSession(entry);
-  return Boolean(lunch?.start && !lunch.end && minutesAt(currentTimeValue()) > minutesAt(LUNCH_RETURN_LOCK_TIME));
+  return false;
 }
 
 function checkInWindowClosed(entry) {
@@ -644,7 +643,7 @@ function renderSelfCheckin() {
   let action = { label: "Check In", detail: "Start your shift", attr: 'data-punch="morningIn"', icon: "log-in" };
   if (entry.morningIn && !entry.finalOut && activePersonal) action = { label: "Return", detail: "Return from personal work", attr: "data-personal-end", icon: "corner-up-left" };
   else if (entry.morningIn && !entry.finalOut && !lunch?.start) action = { label: "Lunch Break", detail: "Start your lunch break", attr: 'data-punch="lunchOut"', icon: "pause" };
-  else if (entry.morningIn && !entry.finalOut && lunchActive) action = lunchReturnLocked ? { label: "Late Return Locked", detail: "Send request to resume", attr: "disabled", icon: "lock-keyhole" } : { label: "End Lunch Break", detail: "Resume your shift", attr: 'data-punch="afternoonIn"', icon: "play" };
+  else if (entry.morningIn && !entry.finalOut && lunchActive) action = { label: "End Lunch Break", detail: "Resume your shift", attr: 'data-punch="afternoonIn"', icon: "play" };
   else if (entry.morningIn && !entry.finalOut) action = { label: "Check Out", detail: "Finish your shift", attr: 'data-punch="finalOut"', icon: "log-out" };
   else if (entry.finalOut) action = { label: "Complete", detail: "Workday completed", attr: "disabled", icon: "circle-check" };
   if (blocked) action = { label: entry.attendance, detail: "No time tracking today", attr: "disabled", icon: "ban" };
@@ -676,7 +675,7 @@ function renderSelfCheckin() {
       <div class="clock-secondary-actions">${undoControl}</div>
     </div>`;
   } else {
-    el("nextActionCard").innerHTML = `<div class="time-clock-face"><div class="clock-readout"><span>CURRENT TIME</span><strong id="selfLiveClock">${liveTime}</strong></div><button class="timer-action" ${action.attr}><span class="timer-icon"><i data-lucide="${action.icon}"></i></span><strong>${action.label}</strong><small>${action.detail}</small></button><div class="tracked-readout"><span>TRACKED TODAY</span><strong id="trackedLive">${formatDuration(liveEntryHours(entry))}</strong></div></div><p class="clock-helper ${officeClosed ? "office-closed-message" : ""}">${checkInClosed && !officeClosed ? `Employee Check In closes at ${formatPunchTime(schedule.cutoff)}. Send a request to the administrator below.` : activePersonal ? "You are marked as personal out. Press Return when you come back." : lunchReturnLocked ? `Lunch return closed at ${formatPunchTime(LUNCH_RETURN_LOCK_TIME)}. Please send a reason request to resume.` : lunchActive ? `Lunch time is running. Return after ${formatPunchTime(LUNCH_RETURN_DEADLINE)} is Late Return; after ${formatPunchTime(LUNCH_RETURN_LOCK_TIME)} requires Admin approval.` : scheduleMessage}</p><div class="clock-secondary-actions">${undoControl}</div>${lateRequest}${lateLunchReturnRequest}${personalControls}`;
+    el("nextActionCard").innerHTML = `<div class="time-clock-face"><div class="clock-readout"><span>CURRENT TIME</span><strong id="selfLiveClock">${liveTime}</strong></div><button class="timer-action" ${action.attr}><span class="timer-icon"><i data-lucide="${action.icon}"></i></span><strong>${action.label}</strong><small>${action.detail}</small></button><div class="tracked-readout"><span>TRACKED TODAY</span><strong id="trackedLive">${formatDuration(liveEntryHours(entry))}</strong></div></div><p class="clock-helper ${officeClosed ? "office-closed-message" : ""}">${checkInClosed && !officeClosed ? `Employee Check In closes at ${formatPunchTime(schedule.cutoff)}. Send a request to the administrator below.` : activePersonal ? "You are marked as personal out. Press Return when you come back." : lunchActive ? `Lunch time is running. Return after ${formatPunchTime(LUNCH_RETURN_DEADLINE)} is Late Return, but you can still resume work without approval.` : scheduleMessage}</p><div class="clock-secondary-actions">${undoControl}</div>${lateRequest}${lateLunchReturnRequest}${personalControls}`;
     if (el("personalReason")) el("personalReason").value = checkinDrafts.personalReason || "";
     if (el("lateCheckInReason")) el("lateCheckInReason").value = checkinDrafts.lateReason || "";
     if (el("lateLunchReturnReason")) el("lateLunchReturnReason").value = checkinDrafts.lunchReturnReason || "";
@@ -713,16 +712,6 @@ function markPunch(key) {
   }
   if (key === "lunchOut" && (!entry.morningIn || entry.finalOut || lunch?.start || activePersonal)) return;
   if (key === "afternoonIn" && (!lunch?.start || lunch.end || activePersonal)) return;
-  if (key === "afternoonIn" && minutesAt(currentTimeValue()) > minutesAt(LUNCH_RETURN_LOCK_TIME)) {
-    entry.lateLunchAttemptAt = currentTimeValue();
-    entry.lateLunchAttemptedAt = new Date().toISOString();
-    entry.updatedAt = new Date().toISOString();
-    state.entries[entryKey(date, selectedSelfMemberId)] = entry;
-    saveState();
-    renderAll();
-    showToast(`Lunch return closed at ${formatPunchTime(LUNCH_RETURN_LOCK_TIME)}. Please send a reason request.`);
-    return;
-  }
   if (key === "finalOut" && (!entry.morningIn || (lunch?.start && !lunch.end) || activePersonal)) return;
   if (key === "finalOut" && !reportSubmitted(entry)) {
     const continueCheckout = window.confirm("Your Daily Report is still pending. Press OK to Check Out Anyway, or Cancel to write the report first.");
