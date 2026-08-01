@@ -297,7 +297,7 @@ async function login(request, env) {
   const account = cleanString(body.account, 20);
   const password = String(body.password || "");
   if (!account || !password) return json({ error: "Select an account and enter the password." }, 400);
-  const user = await env.DB.prepare("SELECT * FROM users WHERE account_id = ? AND active = 1").bind(account).first();
+  const user = await env.DB.prepare("SELECT * FROM users WHERE account_id = ? AND role = 'admin' AND active = 1").bind(account).first();
   const nowSeconds = Math.floor(Date.now() / 1000);
   if (user?.locked_until && Number(user.locked_until) > nowSeconds) return json({ error: "Too many attempts. Please wait 15 minutes and try again." }, 429);
   const valid = Boolean(user?.password_hash) && await verifyPassword(password, user.password_salt, user.password_hash, user.password_iterations);
@@ -307,7 +307,7 @@ async function login(request, env) {
       const lockedUntil = attempts >= 5 ? nowSeconds + 900 : null;
       await env.DB.prepare("UPDATE users SET failed_attempts = ?, locked_until = ? WHERE id = ?").bind(attempts >= 5 ? 0 : attempts, lockedUntil, user.id).run();
     }
-    return json({ error: user && !user.password_hash ? "This employee password has not been set. Please contact the administrator." : "The account or password is incorrect." }, 401);
+    return json({ error: "The admin account or password is incorrect." }, 401);
   }
   const token = randomToken(32);
   const tokenHash = await sha256(token);

@@ -1369,7 +1369,7 @@ function closeDialog() { el("entryDialog").close(); }
 function closeDrawer() { el("sidebar").classList.remove("open"); el("drawerBackdrop").classList.remove("show"); }
 
 function populateLoginAccounts() {
-  el("loginAccount").innerHTML = `<option value="">Select an account</option><option value="admin">Office Admin</option>${state.members.map((member) => `<option value="${member.id}">${accountCode(member)} · ${escapeHtml(member.name)}</option>`).join("")}`;
+  el("loginAccount").innerHTML = `<option value="">Select an account</option><option value="admin">Office Admin</option>`;
 }
 
 function applySession() {
@@ -1417,9 +1417,7 @@ function bindEvents() {
         const result = await apiFetch("/api/login", { method: "POST", body: JSON.stringify({ account, password: pin }) });
         session = result.session; state = result.state; normalizeMembers();
       } else {
-        const member = memberById(account);
         if (account === "admin" && pin === (state.adminPassword || "admin123")) session = { role: "admin" };
-        else if (member && pin === (member.pin || "1234")) session = { role: "employee", memberId: member.id };
         else throw new Error("The account or PIN is incorrect. Please try again.");
         sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
       }
