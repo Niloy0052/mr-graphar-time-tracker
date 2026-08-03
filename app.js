@@ -400,7 +400,14 @@ function punctualityStatus(entry) {
   return labels.join(" · ") || "On Time";
 }
 
-function formatHours(hours) { return `${hours.toFixed(2)}h`; }
+function formatHours(hours) {
+  const totalMinutes = Math.max(0, Math.round(Number(hours || 0) * 60));
+  const wholeHours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (wholeHours && minutes) return `${wholeHours}h ${minutes}m`;
+  if (wholeHours) return `${wholeHours}h`;
+  return `${minutes}m`;
+}
 function statusClass(status = "Pending") { return `status-${status.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`; }
 function statusBadge(status) { return `<span class="status-badge ${statusClass(status)}">${status || "Pending"}</span>`; }
 function memberById(id) { return state.members.find((member) => member.id === id); }
@@ -879,7 +886,7 @@ function renderReports() {
   const month = el("reportMonth").value || currentMonth();
   const rows = reportRows(month);
   const totals = rows.reduce((a, r) => ({ present: a.present + r.present, hours: a.hours + r.total, away: a.away + r.away, overtime: a.overtime + r.overtime }), { present: 0, hours: 0, away: 0, overtime: 0 });
-  const cards = [["Total present days", totals.present, "days"], ["Total work hours", totals.hours.toFixed(2), "hours"], ["Total away time", totals.away.toFixed(2), "hours"], ["Total overtime", totals.overtime.toFixed(2), "hours"]];
+  const cards = [["Total present days", totals.present, "days"], ["Total work hours", formatHours(totals.hours), ""], ["Total away time", formatHours(totals.away), ""], ["Total overtime", formatHours(totals.overtime), ""]];
   el("reportStats").innerHTML = cards.map(([label, value, unit]) => `<article class="stat-card"><div><p>${label}</p><strong>${value}</strong><small>${unit}</small></div></article>`).join("");
   const [yearNumber, monthNumber] = month.split("-").map(Number);
   const daysInMonth = new Date(yearNumber, monthNumber, 0).getDate();
@@ -889,9 +896,9 @@ function renderReports() {
     const dailyEntries = Object.values(state.entries).filter((entry) => entry.date === date && memberById(entry.memberId));
     const hours = dailyEntries.reduce((sum, entry) => sum + reportableHours(entry), 0);
     const present = dailyEntries.filter((entry) => entry.attendance === "Present").length;
-    return `<div class="month-cell"><span>Day ${day}</span><strong>${hours.toFixed(1)}h</strong><small>${present} present</small></div>`;
+    return `<div class="month-cell"><span>Day ${day}</span><strong>${formatHours(hours)}</strong><small>${present} present</small></div>`;
   }).join("");
-  el("reportTableBody").innerHTML = rows.map((r) => `<tr><td><div class="table-member">${avatar(r.member)}<div><strong>${r.member.name}</strong><small>${accountCode(r.member)}</small></div></div></td><td>${r.present}</td><td>${r.leave}</td><td><strong>${r.total.toFixed(2)}</strong></td><td>${r.lunch.toFixed(2)}</td><td>${r.personal.toFixed(2)}</td><td>${r.late}</td><td>${r.lateReturn}</td><td>${r.early}</td><td>${r.overtime.toFixed(2)}</td><td>${r.completed}</td></tr>`).join("");
+  el("reportTableBody").innerHTML = rows.map((r) => `<tr><td><div class="table-member">${avatar(r.member)}<div><strong>${r.member.name}</strong><small>${accountCode(r.member)}</small></div></div></td><td>${r.present}</td><td>${r.leave}</td><td><strong>${formatHours(r.total)}</strong></td><td>${formatHours(r.lunch)}</td><td>${formatHours(r.personal)}</td><td>${r.late}</td><td>${r.lateReturn}</td><td>${r.early}</td><td>${formatHours(r.overtime)}</td><td>${r.completed}</td></tr>`).join("");
 }
 
 function renderLateOverview() {
@@ -919,9 +926,9 @@ function renderLateOverview() {
 function renderOverall() {
   const rows = reportRows("");
   const totals = rows.reduce((acc, row) => ({ present: acc.present + row.present, hours: acc.hours + row.total, away: acc.away + row.away, overtime: acc.overtime + row.overtime }), { present: 0, hours: 0, away: 0, overtime: 0 });
-  const cards = [["Total present days", totals.present, "all time"], ["Total work hours", totals.hours.toFixed(2), "all time"], ["Total away time", totals.away.toFixed(2), "all time"], ["Total overtime", totals.overtime.toFixed(2), "all time"]];
+  const cards = [["Total present days", totals.present, "all time"], ["Total work hours", formatHours(totals.hours), "all time"], ["Total away time", formatHours(totals.away), "all time"], ["Total overtime", formatHours(totals.overtime), "all time"]];
   el("overallStats").innerHTML = cards.map(([label, value, unit]) => `<article class="stat-card"><div><p>${label}</p><strong>${value}</strong><small>${unit}</small></div></article>`).join("");
-  el("overallTableBody").innerHTML = rows.map((row) => `<tr><td><div class="table-member">${avatar(row.member)}<div><strong>${row.member.name}</strong><small>${accountCode(row.member)}</small></div></div></td><td>${row.present}</td><td>${row.absent}</td><td>${row.leave}</td><td>${row.late}</td><td>${row.lateReturn}</td><td>${row.regular.toFixed(2)}</td><td>${row.away.toFixed(2)}</td><td>${row.overtime.toFixed(2)}</td><td><strong>${row.total.toFixed(2)}</strong></td><td>${row.completed}</td></tr>`).join("");
+  el("overallTableBody").innerHTML = rows.map((row) => `<tr><td><div class="table-member">${avatar(row.member)}<div><strong>${row.member.name}</strong><small>${accountCode(row.member)}</small></div></div></td><td>${row.present}</td><td>${row.absent}</td><td>${row.leave}</td><td>${row.late}</td><td>${row.lateReturn}</td><td>${formatHours(row.regular)}</td><td>${formatHours(row.away)}</td><td>${formatHours(row.overtime)}</td><td><strong>${formatHours(row.total)}</strong></td><td>${row.completed}</td></tr>`).join("");
 }
 
 async function refreshBusinessData() {
@@ -1149,7 +1156,7 @@ function renderWorkReports() {
   const totalHours = entries.reduce((sum, item) => sum + reportableHours(item.entry), 0);
   const submitted = entries.filter(({ entry }) => reportSubmitted(entry)).length;
   const totalAway = entries.reduce((sum, item) => sum + reportableBreakHours(item.entry), 0);
-  el("workReportSummary").innerHTML = `<strong>${submitted}/${entries.length}</strong> reports submitted · <strong>${totalHours.toFixed(2)}</strong> worked hours · <strong>${totalAway.toFixed(2)}</strong> away hours`;
+  el("workReportSummary").innerHTML = `<strong>${submitted}/${entries.length}</strong> reports submitted · <strong>${formatHours(totalHours)}</strong> worked · <strong>${formatHours(totalAway)}</strong> away`;
   el("workReportList").innerHTML = entries.length ? entries.map(({ member, entry }) => {
     const awayDetails = entryBreaks(entry).map((item) => {
       const label = item.type === "lunch" || item.reason === "Lunch Break" ? "Lunch Break" : `Personal Out (${item.reason || "Personal work"})`;
@@ -1362,7 +1369,7 @@ function updateHoursPreview() {
   const draft = { attendance: el("entryAttendance").value, morningIn: el("morningIn").value, lunchOut: el("lunchOut").value, afternoonIn: el("afternoonIn").value, finalOut: el("finalOut").value };
   const hours = entryHours(draft);
   const overtime = overtimeEntryHours({ ...draft, date: el("entryDate").value || localDate() });
-  el("hoursPreview").textContent = `${hours.toFixed(2)} hours${overtime ? ` · OT ${overtime.toFixed(2)}` : ""}`;
+  el("hoursPreview").textContent = `${formatHours(hours)}${overtime ? ` · OT ${formatHours(overtime)}` : ""}`;
 }
 
 function closeDialog() { el("entryDialog").close(); }
