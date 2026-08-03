@@ -294,17 +294,11 @@ function workedIntervals(entry, includeActive = false) {
 }
 
 function regularEntryHours(entry, includeActive = false) {
-  const schedule = officeDay(entry?.date || localDate());
-  if (schedule.closed) return 0;
-  return workedIntervals(entry, includeActive).reduce((sum, segment) => {
-    return sum
-      + overlapHours(segment.start, segment.end, schedule.start || "10:00", LUNCH_START_TIME)
-      + overlapHours(segment.start, segment.end, LUNCH_RETURN_DEADLINE, schedule.end || "20:00");
-  }, 0);
+  return Math.min(entryHours(entry, includeActive), Number(state.normalHours || 8));
 }
 
 function overtimeEntryHours(entry, includeActive = false) {
-  return Math.max(0, entryHours(entry, includeActive) - regularEntryHours(entry, includeActive));
+  return Math.max(0, entryHours(entry, includeActive) - Number(state.normalHours || 8));
 }
 
 function liveStatus(entry) {
