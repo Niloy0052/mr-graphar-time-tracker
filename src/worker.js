@@ -34,6 +34,7 @@ const DESKTOP_AUTO_PAUSE_MS = 5 * 60 * 1000;
 const SITE_MAINTENANCE = false;
 const TRACKING_RESET_MARKER = "tracking_reset_2026_07_26_fresh_start_v1";
 const EXPENSES_RESET_MARKER = "expenses_reset_2026_07_26_fresh_start_v1";
+const YEARLY_LEAVE_LIMIT = 10;
 let featureTablesReady = false;
 
 export default {
@@ -897,6 +898,24 @@ async function saveAdminLeave(request, env, auth) {
   const leaveSession = leaveDuration === "half" && cleanString(body.leaveSession, 20) === "afternoon" ? "afternoon" : leaveDuration === "half" ? "morning" : "";
   const leaveReason = cleanString(body.leaveReason, 300);
   const now = new Date().toISOString();
+  const proposedDates = new Set(dates);
+  const proposedValue = leaveDuration === "half" ? 0.5 : 1;
+  const years = [...new Set(dates.map((date) => date.slice(0, 4)))];
+  for (const year of years) {
+    const existing = await env.DB.prepare("SELECT date, data_json FROM entries WHERE member_id = ? AND date >= ? AND date <= ?")
+      .bind(memberId, `${year}-01-01`, `${year}-12-31`).all();
+    let yearlyTotal = 0;
+    for (const row of existing.results || []) {
+      if (proposedDates.has(row.date)) continue;
+      const entry = row.data_json ? JSON.parse(row.data_json) : null;
+      if (entry?.attendance === "Leave") yearlyTotal += entryLeaveDayValue(entry);
+    }
+    yearlyTotal += dates.filter((date) => date.startsWith(`${year}-`)).length * proposedValue;
+    if (yearlyTotal > YEARLY_LEAVE_LIMIT) {
+      const extra = Number((yearlyTotal - YEARLY_LEAVE_LIMIT).toFixed(1));
+      throw new HttpError(400, `Leave limit exceeded for ${year}. Limit is ${YEARLY_LEAVE_LIMIT} days; this would be ${extra} days over.`);
+    }
+  }
   const statements = [];
   for (const date of dates) {
     const stored = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(date, memberId).first();
@@ -1266,6 +1285,9 @@ function datesBetween(from, to, limit = 31) {
 }
 function blankEntry(date, memberId) {
   return { date, memberId, morningIn: "", lunchOut: "", afternoonIn: "", finalOut: "", attendance: "Pending", work: "", workStatus: "In Progress", notes: "", leaveType: "", leaveDuration: "", leaveSession: "", leaveReason: "", breaks: [], personalBreaks: [], offlineBreaks: [], lateLunchAttemptAt: "", lateLunchAttemptedAt: "" };
+}
+function entryLeaveDayValue(entry = {}) {
+  return entry.leaveDuration === "half" || entry.request_type === "half" ? 0.5 : 1;
 }
 function historyStatement(env, employeeId, date, action, before, after, reason, userId, now) {
   return env.DB.prepare("INSERT INTO change_history (employee_id, entry_date, action, before_json, after_json, reason, changed_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(employeeId, date, action, JSON.stringify(before || {}), JSON.stringify(after || {}), cleanString(reason, 300) || action, userId, now);

@@ -9,6 +9,7 @@ const LUNCH_START_TIME = "14:00";
 const LUNCH_RETURN_DEADLINE = "15:00";
 const LUNCH_RETURN_LOCK_TIME = "15:30";
 const MORNING_WORK_COUNT_CUTOFF = "11:00";
+const YEARLY_LEAVE_LIMIT = 10;
 const COLORS = ["#0080ff", "#32cd32", "#006fdc", "#22b82a", "#3499ff", "#189b21", "#0064c8", "#51d751", "#228dde", "#26ad2c"];
 const DEFAULT_EMPLOYEE_NAMES = ["Niloy", "Shipto", "Ornob", "Tonmoy", "Nondo", "Srabonti", "Sanjida", "Roudra"];
 const EMPLOYEE_ACCOUNT_CODES = {
@@ -330,6 +331,20 @@ function leaveDayValue(entry = {}) {
 function leaveDurationLabel(entry = {}) {
   return leaveDuration(entry) === "half" ? `Half Day - ${leaveSession(entry) === "afternoon" ? "Afternoon" : "Morning"}` : "Full Day";
 }
+function leaveUsage(memberId, year = localDate().slice(0, 4)) {
+  const used = Object.values(state.entries || {})
+    .filter((entry) => entry.memberId === memberId && entry.attendance === "Leave" && String(entry.date || "").startsWith(`${year}-`))
+    .reduce((sum, entry) => sum + leaveDayValue(entry), 0);
+  return { used, remaining: Math.max(0, YEARLY_LEAVE_LIMIT - used), over: Math.max(0, used - YEARLY_LEAVE_LIMIT), limit: YEARLY_LEAVE_LIMIT, year };
+}
+function leaveUsageLabel(usage) {
+  return `${usage.used}/${usage.limit} days used · ${usage.remaining} days remaining`;
+}
+function leaveUsageClass(usage) {
+  if (usage.over > 0) return "over-limit";
+  if (usage.remaining <= 2) return "near-limit";
+  return "healthy";
+}
 
 function minutesAt(time = "") {
   if (!time) return null;
@@ -622,7 +637,8 @@ function renderSelfCheckin() {
   el("selfWorkReport").disabled = false;
   el("saveSelfReport").disabled = false;
   const punctuality = punctualityStatus(entry);
-  el("selectedMemberCard").innerHTML = `<div class="selected-member-profile">${avatar(member)}<div><strong>${member.name}</strong><small>${accountCode(member)} · ${entry.attendance || "Not marked"}${punctuality.startsWith("Late") ? ` · ${punctuality}` : ""}</small></div></div><div class="selected-hours"><span>Today's hours</span><strong id="todayHoursLive">${formatDuration(liveEntryHours(entry))}</strong></div>`;
+  const ownLeaveUsage = leaveUsage(member.id);
+  el("selectedMemberCard").innerHTML = `<div class="selected-member-profile">${avatar(member)}<div><strong>${member.name}</strong><small>${accountCode(member)} · ${entry.attendance || "Not marked"}${punctuality.startsWith("Late") ? ` · ${punctuality}` : ""}</small><small class="leave-balance-mini ${leaveUsageClass(ownLeaveUsage)}">Leave: ${leaveUsageLabel(ownLeaveUsage)}</small></div></div><div class="selected-hours"><span>Today's hours</span><strong id="todayHoursLive">${formatDuration(liveEntryHours(entry))}</strong></div>`;
   const lunch = lunchSession(entry);
   const lunchActive = Boolean(lunch?.start && !lunch.end);
   const lunchReturnLocked = isLunchReturnLockedNow(entry);
@@ -1172,10 +1188,22 @@ function renderLeave() {
   const todayCount = leaveRows.filter(({ entry }) => entry.date === localDate()).reduce((sum, { entry }) => sum + leaveDayValue(entry), 0);
   const sickCount = leaveRows.filter(({ entry }) => entry.leaveType === "Sick Leave").reduce((sum, { entry }) => sum + leaveDayValue(entry), 0);
   const totalLeaveDays = leaveRows.reduce((sum, { entry }) => sum + leaveDayValue(entry), 0);
+  const leaveBalances = state.members.map((member) => ({ member, usage: leaveUsage(member.id) })).sort((a, b) => b.usage.used - a.usage.used || a.member.name.localeCompare(b.member.name));
+  const overLimitCount = leaveBalances.filter(({ usage }) => usage.over > 0).length;
   el("leaveSummary").innerHTML = `
     <article><span>Today's leave</span><strong>${todayCount}</strong><small>${formatStoredDate(localDate())}</small></article>
     <article><span>Total leave days</span><strong>${totalLeaveDays}</strong><small>${leaveRows.length} saved records</small></article>
-    <article><span>Sick leave days</span><strong>${sickCount}</strong><small>All saved dates</small></article>`;
+    <article><span>Sick leave days</span><strong>${sickCount}</strong><small>All saved dates</small></article>
+    <article><span>Yearly limit</span><strong>${YEARLY_LEAVE_LIMIT}</strong><small>${overLimitCount ? `${overLimitCount} over limit` : "All within limit"}</small></article>`;
+  el("leaveBalanceList").innerHTML = leaveBalances.map(({ member, usage }) => {
+    const percent = Math.min(100, Math.round((usage.used / usage.limit) * 100));
+    const note = usage.over > 0 ? `${usage.over} days over limit` : `${usage.remaining} days remaining`;
+    return `<article class="leave-balance-card ${leaveUsageClass(usage)}">
+      <div class="leave-balance-person">${avatar(member)}<div><strong>${escapeHtml(member.name)}</strong><small>${accountCode(member)} · ${usage.year}</small></div></div>
+      <div class="leave-progress" aria-label="${escapeHtml(member.name)} leave usage"><span style="width:${percent}%"></span></div>
+      <div class="leave-balance-numbers"><strong>${usage.used}/${usage.limit} days</strong><small>${escapeHtml(note)}</small></div>
+    </article>`;
+  }).join("");
   el("leaveTableBody").innerHTML = leaveRows.length ? leaveRows.map(({ member, entry }) => `<tr>
     <td><div class="table-member">${avatar(member)}<div><strong>${escapeHtml(member.name)}</strong><small>${accountCode(member)}</small></div></div></td>
     <td>${formatStoredDate(entry.date)}</td><td>${statusBadge(entry.leaveType || "Leave")}</td><td>${statusBadge(leaveDurationLabel(entry))}</td><td>${escapeHtml(entry.leaveReason || "No reason added")}</td><td>${statusBadge("On Leave")}</td>
