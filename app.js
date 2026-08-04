@@ -1198,7 +1198,7 @@ function renderLeave() {
   el("leaveBalanceList").innerHTML = leaveBalances.map(({ member, usage }) => {
     const percent = Math.min(100, Math.round((usage.used / usage.limit) * 100));
     const note = usage.over > 0 ? `${usage.over} days over limit` : `${usage.remaining} days remaining`;
-    return `<article class="leave-balance-card ${leaveUsageClass(usage)}">
+    return `<article class="leave-balance-card ${leaveUsageClass(usage)}" data-scroll-leave="${member.id}" tabindex="0" role="button" aria-label="Show ${escapeHtml(member.name)} leave records">
       <div class="leave-balance-person">${avatar(member)}<div><strong>${escapeHtml(member.name)}</strong><small>${accountCode(member)} · ${usage.year}</small></div></div>
       <div class="leave-progress" aria-label="${escapeHtml(member.name)} leave usage"><span style="width:${percent}%"></span></div>
       <div class="leave-balance-numbers"><strong>${usage.used}/${usage.limit} days</strong><small>${escapeHtml(note)}</small></div>
@@ -1215,7 +1215,7 @@ function renderLeave() {
     .sort((a, b) => b.usage.used - a.usage.used || a.member.name.localeCompare(b.member.name));
   el("leaveRecordGroups").innerHTML = membersWithLeaveRows.length ? membersWithLeaveRows.map(({ member, rows, usage }) => {
     const note = usage.over > 0 ? `${usage.over} days over limit` : `${usage.remaining} days remaining`;
-    return `<article class="leave-record-group ${leaveUsageClass(usage)}">
+    return `<article class="leave-record-group ${leaveUsageClass(usage)}" id="leave-record-${member.id}">
       <div class="leave-record-group-head">
         <div class="leave-record-person">${avatar(member)}<div><strong>${escapeHtml(member.name)}</strong><small>${accountCode(member)} · ${usage.used}/${usage.limit} days used · ${escapeHtml(note)}</small></div></div>
         <span class="leave-record-count">${rows.length} record${rows.length === 1 ? "" : "s"}</span>
@@ -1621,6 +1621,17 @@ function bindEvents() {
         showToast("Leave removed");
       };
       remove().catch((error) => showToast(error.message));
+    }
+    const scrollLeave = event.target.closest("[data-scroll-leave]");
+    if (scrollLeave) {
+      const target = document.getElementById(`leave-record-${scrollLeave.dataset.scrollLeave}`);
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+        target.classList.add("is-highlighted");
+        setTimeout(() => target.classList.remove("is-highlighted"), 1200);
+      } else {
+        showToast("No saved leave records for this employee yet");
+      }
     }
     const deleteSchedule = event.target.closest("[data-delete-schedule]");
     if (deleteSchedule) {
