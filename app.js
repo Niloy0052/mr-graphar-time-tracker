@@ -1454,21 +1454,39 @@ function bindEvents() {
       el("leaveRequestForm").reset(); el("leaveRequestFrom").value = localDate(); el("leaveRequestTo").value = localDate(); showToast("Leave request sent");
     } catch (error) { showToast(error.message); }
   });
-  el("leaveForm").addEventListener("submit", (event) => {
+  el("leaveForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     const dates = dateRange(el("leaveFrom").value, el("leaveTo").value, 120);
     if (!dates.length) { showToast("Leave dates are invalid or exceed 120 days"); return; }
     const memberId = el("leaveEmployee").value;
-    dates.forEach((date) => {
-      const entry = clone(getEntry(date, memberId));
-      Object.assign(entry, {
-        attendance: "Leave", leaveType: el("leaveType").value, leaveDuration: el("leaveDuration").value, leaveSession: el("leaveDuration").value === "half" ? el("leaveSession").value : "", leaveReason: el("leaveReason").value.trim(),
-        morningIn: "", lunchOut: "", afternoonIn: "", finalOut: "", breaks: [], personalBreaks: [], updatedAt: new Date().toISOString(),
-      });
-      state.entries[entryKey(date, memberId)] = entry;
-    });
-    el("leaveReason").value = "";
-    saveState(); renderAll(); showToast(`${dates.length * (el("leaveDuration").value === "half" ? 0.5 : 1)} day leave saved`);
+    const duration = el("leaveDuration").value;
+    const payload = {
+      memberId,
+      dateFrom: el("leaveFrom").value,
+      dateTo: el("leaveTo").value,
+      leaveType: el("leaveType").value,
+      leaveDuration: duration,
+      leaveSession: duration === "half" ? el("leaveSession").value : "",
+      leaveReason: el("leaveReason").value.trim(),
+    };
+    try {
+      if (API_MODE) {
+        await apiFetch("/api/admin/leave", { method: "POST", body: JSON.stringify(payload) });
+        await reloadSecureData();
+      } else {
+        dates.forEach((date) => {
+          const entry = clone(getEntry(date, memberId));
+          Object.assign(entry, {
+            attendance: "Leave", leaveType: payload.leaveType, leaveDuration: payload.leaveDuration, leaveSession: payload.leaveSession, leaveReason: payload.leaveReason,
+            morningIn: "", lunchOut: "", afternoonIn: "", finalOut: "", breaks: [], personalBreaks: [], updatedAt: new Date().toISOString(),
+          });
+          state.entries[entryKey(date, memberId)] = entry;
+        });
+        saveState(); renderAll();
+      }
+      el("leaveReason").value = "";
+      showToast(`${dates.length * (duration === "half" ? 0.5 : 1)} day leave saved`);
+    } catch (error) { showToast(error.message); }
   });
   el("officeHolidayForm").addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -1538,10 +1556,21 @@ function bindEvents() {
     }
     const removeLeave = event.target.closest("[data-remove-leave]");
     if (removeLeave) {
-      const key = entryKey(removeLeave.dataset.date, removeLeave.dataset.removeLeave);
-      const entry = clone(state.entries[key] || getEntry(removeLeave.dataset.date, removeLeave.dataset.removeLeave));
-      entry.attendance = "Pending"; entry.leaveType = ""; entry.leaveDuration = ""; entry.leaveSession = ""; entry.leaveReason = ""; entry.updatedAt = new Date().toISOString();
-      state.entries[key] = entry; saveState(); renderAll(); showToast("Leave removed");
+      const memberId = removeLeave.dataset.removeLeave;
+      const date = removeLeave.dataset.date;
+      const remove = async () => {
+        if (API_MODE) {
+          await apiFetch(`/api/admin/leave/${memberId}/${date}`, { method: "DELETE" });
+          await reloadSecureData();
+        } else {
+          const key = entryKey(date, memberId);
+          const entry = clone(state.entries[key] || getEntry(date, memberId));
+          entry.attendance = "Pending"; entry.leaveType = ""; entry.leaveDuration = ""; entry.leaveSession = ""; entry.leaveReason = ""; entry.updatedAt = new Date().toISOString();
+          state.entries[key] = entry; saveState(); renderAll();
+        }
+        showToast("Leave removed");
+      };
+      remove().catch((error) => showToast(error.message));
     }
     const deleteSchedule = event.target.closest("[data-delete-schedule]");
     if (deleteSchedule) {

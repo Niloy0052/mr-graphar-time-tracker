@@ -97,6 +97,9 @@ async function handleApi(request, env, url) {
   if (captureMatch && request.method === "DELETE") return deleteVerification(env, auth, Number(captureMatch[1]));
   if (url.pathname === "/api/workflow" && request.method === "GET") return json(await loadWorkflow(env, auth));
   if (url.pathname === "/api/requests" && request.method === "POST") return createWorkflowRequest(request, env, auth);
+  if (url.pathname === "/api/admin/leave" && request.method === "POST") return saveAdminLeave(request, env, auth);
+  const leaveMatch = url.pathname.match(/^\/api\/admin\/leave\/(E\d{2})\/(\d{4}-\d{2}-\d{2})$/);
+  if (leaveMatch && request.method === "DELETE") return deleteAdminLeave(env, auth, leaveMatch[1], leaveMatch[2]);
   if (url.pathname === "/api/admin/schedule" && request.method === "POST") return createScheduleItem(request, env, auth);
   const scheduleMatch = url.pathname.match(/^\/api\/admin\/schedule\/(\d+)$/);
   if (scheduleMatch && request.method === "DELETE") return deleteScheduleItem(env, auth, Number(scheduleMatch[1]));
@@ -874,6 +877,76 @@ async function createWorkflowRequest(request, env, auth) {
     env.DB.prepare(`INSERT INTO workflow_requests (employee_id, kind, date_from, date_to, request_type, requested_time, leave_type, reason, status, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Pending', ?)`).bind(auth.employeeId, kind, dateFrom, dateTo, requestType, requestedTime, leaveType, reason, now),
     env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'create_request', ?, ?)").bind(auth.userId, `${kind}:${dateFrom}`, now),
+  ]);
+  return json({ ok: true });
+}
+
+async function saveAdminLeave(request, env, auth) {
+  requireAdmin(auth);
+  const body = await readJson(request);
+  const memberId = cleanString(body.memberId, 10);
+  if (!/^E\d{2}$/.test(memberId)) return json({ error: "Choose a valid employee." }, 400);
+  const dateFrom = validDate(body.dateFrom) ? body.dateFrom : "";
+  const dateTo = validDate(body.dateTo) ? body.dateTo : dateFrom;
+  const dates = datesBetween(dateFrom, dateTo, 120);
+  if (!dates.length) return json({ error: "Leave dates are invalid or exceed 120 days." }, 400);
+  const employee = await env.DB.prepare("SELECT id FROM users WHERE employee_id = ? AND role = 'employee'").bind(memberId).first();
+  if (!employee) return json({ error: "Employee account was not found." }, 404);
+  const leaveType = cleanString(body.leaveType, 60) || "Casual Leave";
+  const leaveDuration = cleanString(body.leaveDuration, 20) === "half" ? "half" : "full";
+  const leaveSession = leaveDuration === "half" && cleanString(body.leaveSession, 20) === "afternoon" ? "afternoon" : leaveDuration === "half" ? "morning" : "";
+  const leaveReason = cleanString(body.leaveReason, 300);
+  const now = new Date().toISOString();
+  const statements = [];
+  for (const date of dates) {
+    const stored = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(date, memberId).first();
+    const before = stored?.data_json ? JSON.parse(stored.data_json) : blankEntry(date, memberId);
+    const after = {
+      ...before,
+      attendance: "Leave",
+      leaveType,
+      leaveDuration,
+      leaveSession,
+      leaveReason,
+      morningIn: "",
+      lunchOut: "",
+      afternoonIn: "",
+      finalOut: "",
+      breaks: [],
+      personalBreaks: [],
+      updatedAt: now,
+    };
+    statements.push(env.DB.prepare(`INSERT INTO entries (date, member_id, data_json, updated_at) VALUES (?, ?, ?, ?)
+      ON CONFLICT(date, member_id) DO UPDATE SET data_json = excluded.data_json, updated_at = excluded.updated_at`)
+      .bind(date, memberId, JSON.stringify(after), now));
+    statements.push(historyStatement(env, memberId, date, "Admin Saved Leave", before, after, leaveReason || leaveType, auth.userId, now));
+  }
+  statements.push(env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'save_leave', ?, ?)").bind(auth.userId, `${memberId}:${dateFrom}:${dateTo}`, now));
+  await env.DB.batch(statements);
+  return json({ ok: true, saved: dates.length });
+}
+
+async function deleteAdminLeave(env, auth, memberId, date) {
+  requireAdmin(auth);
+  const stored = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(date, memberId).first();
+  if (!stored?.data_json) return json({ ok: true });
+  const before = JSON.parse(stored.data_json);
+  const after = {
+    ...before,
+    attendance: "Pending",
+    leaveType: "",
+    leaveDuration: "",
+    leaveSession: "",
+    leaveReason: "",
+    updatedAt: new Date().toISOString(),
+  };
+  const now = after.updatedAt;
+  await env.DB.batch([
+    env.DB.prepare(`INSERT INTO entries (date, member_id, data_json, updated_at) VALUES (?, ?, ?, ?)
+      ON CONFLICT(date, member_id) DO UPDATE SET data_json = excluded.data_json, updated_at = excluded.updated_at`)
+      .bind(date, memberId, JSON.stringify(after), now),
+    historyStatement(env, memberId, date, "Admin Removed Leave", before, after, "Leave removed", auth.userId, now),
+    env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'delete_leave', ?, ?)").bind(auth.userId, `${memberId}:${date}`, now),
   ]);
   return json({ ok: true });
 }
