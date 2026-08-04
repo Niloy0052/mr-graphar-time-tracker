@@ -1222,9 +1222,9 @@ function renderLeave() {
       </div>
       <div class="leave-record-list">
         ${rows.map((entry) => `<div class="leave-record-row">
-          <div><span>Date</span><strong>${formatStoredDate(entry.date)}</strong></div>
-          <div><span>Leave Type</span>${statusBadge(entry.leaveType || "Leave")}</div>
-          <div><span>Duration</span>${statusBadge(leaveDurationLabel(entry))}</div>
+          <div class="leave-record-date"><span>Date</span><strong>${formatStoredDate(entry.date)}</strong></div>
+          <div class="leave-record-type"><span>Leave Type</span>${statusBadge(entry.leaveType || "Leave")}</div>
+          <div class="leave-record-duration"><span>Duration</span>${statusBadge(leaveDurationLabel(entry))}</div>
           <div class="leave-record-reason"><span>Reason</span><strong>${escapeHtml(entry.leaveReason || "No reason added")}</strong></div>
           <button class="danger-text-button remove-leave-button" data-remove-leave="${member.id}" data-date="${entry.date}"><i data-lucide="trash-2"></i> Remove</button>
         </div>`).join("")}
