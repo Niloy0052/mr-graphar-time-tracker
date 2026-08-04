@@ -1204,11 +1204,33 @@ function renderLeave() {
       <div class="leave-balance-numbers"><strong>${usage.used}/${usage.limit} days</strong><small>${escapeHtml(note)}</small></div>
     </article>`;
   }).join("");
-  el("leaveTableBody").innerHTML = leaveRows.length ? leaveRows.map(({ member, entry }) => `<tr>
-    <td><div class="table-member">${avatar(member)}<div><strong>${escapeHtml(member.name)}</strong><small>${accountCode(member)}</small></div></div></td>
-    <td>${formatStoredDate(entry.date)}</td><td>${statusBadge(entry.leaveType || "Leave")}</td><td>${statusBadge(leaveDurationLabel(entry))}</td><td>${escapeHtml(entry.leaveReason || "No reason added")}</td><td>${statusBadge("On Leave")}</td>
-    <td><button class="danger-text-button remove-leave-button" data-remove-leave="${member.id}" data-date="${entry.date}"><i data-lucide="trash-2"></i> Remove</button></td>
-  </tr>`).join("") : `<tr><td colspan="7"><div class="empty-table-state">No employees are on leave for this date.</div></td></tr>`;
+  const leaveRowsByMember = leaveRows.reduce((groups, row) => {
+    if (!groups[row.member.id]) groups[row.member.id] = [];
+    groups[row.member.id].push(row.entry);
+    return groups;
+  }, {});
+  const membersWithLeaveRows = state.members
+    .map((member) => ({ member, rows: leaveRowsByMember[member.id] || [], usage: leaveUsage(member.id) }))
+    .filter(({ rows }) => rows.length)
+    .sort((a, b) => b.usage.used - a.usage.used || a.member.name.localeCompare(b.member.name));
+  el("leaveRecordGroups").innerHTML = membersWithLeaveRows.length ? membersWithLeaveRows.map(({ member, rows, usage }) => {
+    const note = usage.over > 0 ? `${usage.over} days over limit` : `${usage.remaining} days remaining`;
+    return `<article class="leave-record-group ${leaveUsageClass(usage)}">
+      <div class="leave-record-group-head">
+        <div class="leave-record-person">${avatar(member)}<div><strong>${escapeHtml(member.name)}</strong><small>${accountCode(member)} · ${usage.used}/${usage.limit} days used · ${escapeHtml(note)}</small></div></div>
+        <span class="leave-record-count">${rows.length} record${rows.length === 1 ? "" : "s"}</span>
+      </div>
+      <div class="leave-record-list">
+        ${rows.map((entry) => `<div class="leave-record-row">
+          <div><span>Date</span><strong>${formatStoredDate(entry.date)}</strong></div>
+          <div><span>Leave Type</span>${statusBadge(entry.leaveType || "Leave")}</div>
+          <div><span>Duration</span>${statusBadge(leaveDurationLabel(entry))}</div>
+          <div class="leave-record-reason"><span>Reason</span><strong>${escapeHtml(entry.leaveReason || "No reason added")}</strong></div>
+          <button class="danger-text-button remove-leave-button" data-remove-leave="${member.id}" data-date="${entry.date}"><i data-lucide="trash-2"></i> Remove</button>
+        </div>`).join("")}
+      </div>
+    </article>`;
+  }).join("") : `<div class="empty-table-state leave-empty-state">No leave records saved yet.</div>`;
   const todayRows = todaysEntries(localDate()).filter(({ entry }) => entry.attendance === "Leave");
   el("todayLeaveList").innerHTML = todayRows.length ? todayRows.map(({ member, entry }) => `<div class="today-leave-row">${avatar(member)}<div><strong>${escapeHtml(member.name)}</strong><small>${escapeHtml(entry.leaveType || "Leave")} · ${escapeHtml(leaveDurationLabel(entry))}${entry.leaveReason ? ` · ${escapeHtml(entry.leaveReason)}` : ""}</small></div></div>`).join("") : `<div class="no-leave-today"><strong>Full team available</strong><small>No leave recorded for today.</small></div>`;
 }
