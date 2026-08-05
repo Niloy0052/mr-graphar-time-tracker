@@ -4,7 +4,7 @@ const COOKIE_NAME = "mr_graphar_session";
 const SESSION_SECONDS = 60 * 60 * 12;
 const DESKTOP_SESSION_SECONDS = 60 * 60 * 24 * 30;
 const PASSWORD_ITERATIONS = 100000;
-const CHECK_IN_CUTOFF = "10:20";
+const CHECK_IN_CUTOFF = "09:20";
 const EMPLOYEES = ["Niloy", "Shipto", "Ornob", "Tonmoy", "Nondo", "Srabonti", "Sanjida", "Roudra"];
 const EMPLOYEE_ACCOUNT_CODES = {
   E01: "003",
@@ -211,6 +211,7 @@ async function ensureFeatureTables(env) {
   await runOptionalMigration(env.DB.prepare("ALTER TABLE shared_subscriptions ADD COLUMN logo_data MEDIUMTEXT NULL AFTER brand"), true);
   await runOptionalMigration(env.DB.prepare("ALTER TABLE shared_subscriptions ADD COLUMN purchase_date DATE NULL AFTER logo_data"), true);
   await runOptionalMigration(env.DB.prepare("ALTER TABLE users ADD COLUMN avatar_data MEDIUMTEXT NULL AFTER color"), true);
+  await runOptionalMigration(env.DB.prepare("UPDATE settings SET office_start = '09:00', updated_at = ? WHERE id = 1 AND office_start = '10:00'").bind(new Date().toISOString()));
   featureTablesReady = true;
 }
 
@@ -289,7 +290,7 @@ async function loadState(env, auth, publicOnly = false) {
     members,
     entries,
     normalHours: Number(settings?.normal_hours || 8),
-    officeStart: settings?.office_start || "10:00",
+    officeStart: settings?.office_start || "09:00",
     officeEnd: settings?.office_end || "20:00",
     weeklyOffDays: String(settings?.weekly_off_days || "5").split(",").filter(Boolean),
     appPresence,
@@ -396,7 +397,7 @@ async function saveState(request, env, auth) {
       }
     }
     const normalHours = Math.min(24, Math.max(1, Number(incoming.normalHours) || 8));
-    const officeStart = validTime(incoming.officeStart) ? incoming.officeStart : "10:00";
+    const officeStart = validTime(incoming.officeStart) ? incoming.officeStart : "09:00";
     const officeEnd = validTime(incoming.officeEnd) ? incoming.officeEnd : "20:00";
     statements.push(env.DB.prepare("UPDATE settings SET normal_hours = ?, office_start = ?, office_end = ?, updated_at = ? WHERE id = 1").bind(normalHours, officeStart, officeEnd, now));
   }
@@ -832,7 +833,7 @@ async function resolveOfficeDay(env, date) {
   const special = await env.DB.prepare("SELECT date, name, day_type, start_time, end_time, check_in_cutoff FROM holidays WHERE date = ?").bind(date).first();
   const settings = await env.DB.prepare("SELECT office_start, office_end, weekly_off_days FROM settings WHERE id = 1").first();
   if (special?.day_type === "holiday") return { closed: true, name: special.name || "Office Holiday" };
-  const start = special?.day_type === "working_day" && validTime(special.start_time) ? special.start_time : settings?.office_start || "10:00";
+  const start = special?.day_type === "working_day" && validTime(special.start_time) ? special.start_time : settings?.office_start || "09:00";
   const end = special?.day_type === "working_day" && validTime(special.end_time) ? special.end_time : settings?.office_end || "20:00";
   const checkInCutoff = special?.day_type === "working_day" && validTime(special.check_in_cutoff) ? special.check_in_cutoff : CHECK_IN_CUTOFF;
   if (special?.day_type === "working_day") return { closed: false, name: special.name || "Special Office Hours", start, end, checkInCutoff };

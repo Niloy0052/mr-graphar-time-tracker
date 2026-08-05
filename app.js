@@ -4,11 +4,10 @@ const SESSION_KEY = "shomoy-session-v1";
 const TEST_RECORDS_RESET_KEY = "shomoy-test-records-reset-20260719-v1";
 const TIME_ZONE = "Asia/Dhaka";
 const API_MODE = location.protocol === "https:" && location.hostname !== "localhost" && location.hostname !== "127.0.0.1";
-const CHECK_IN_CUTOFF = "10:20";
+const CHECK_IN_CUTOFF = "09:20";
 const LUNCH_START_TIME = "14:00";
-const LUNCH_RETURN_DEADLINE = "15:00";
-const LUNCH_RETURN_LOCK_TIME = "15:30";
-const MORNING_WORK_COUNT_CUTOFF = "11:00";
+const LUNCH_BREAK_LIMIT_MINUTES = 60;
+const MORNING_WORK_COUNT_CUTOFF = "10:00";
 const YEARLY_LEAVE_LIMIT = 10;
 const COLORS = ["#0080ff", "#32cd32", "#006fdc", "#22b82a", "#3499ff", "#189b21", "#0064c8", "#51d751", "#228dde", "#26ad2c"];
 const DEFAULT_EMPLOYEE_NAMES = ["Niloy", "Shipto", "Ornob", "Tonmoy", "Nondo", "Srabonti", "Sanjida", "Roudra"];
@@ -55,7 +54,7 @@ function formatStoredDate(value) {
 function defaultState() {
   const members = Array.from({ length: 8 }, (_, i) => displayMember({ id: `E${pad(i + 1)}`, name: DEFAULT_EMPLOYEE_NAMES[i], color: COLORS[i], photo: "" }));
   const entries = {};
-  return { members, entries, normalHours: 8, officeStart: "10:00", officeEnd: "20:00", weeklyOffDays: ["5"], appPresence: {} };
+  return { members, entries, normalHours: 8, officeStart: "09:00", officeEnd: "20:00", weeklyOffDays: ["5"], appPresence: {} };
 }
 
 let state;
@@ -79,6 +78,8 @@ try {
 }
 catch { state = defaultState(); }
 
+if (!API_MODE && state.officeStart === "10:00") state.officeStart = "09:00";
+
 if (!API_MODE && localStorage.getItem(TEST_RECORDS_RESET_KEY) !== "done") {
   state.entries = {};
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -99,8 +100,25 @@ let attendanceAutomationCountdownTimer = null;
 let businessData = { expenses: [], subscriptions: [], budgets: [] };
 let activeExpenseTab = "daily";
 const checkinDrafts = { work: {}, personalReason: "", lateReason: "", lunchReturnReason: "" };
+const TYPING_FOCUS_IDS = new Set(["personalReason", "lateCheckInReason", "lateLunchReturnReason", "selfWorkReport"]);
 
 const el = (id) => document.getElementById(id);
+function captureTypingFocus() {
+  const active = document.activeElement;
+  if (!active?.id || !TYPING_FOCUS_IDS.has(active.id)) return () => {};
+  const id = active.id;
+  const start = active.selectionStart;
+  const end = active.selectionEnd;
+  return () => {
+    const target = el(id);
+    if (!target || target.disabled) return;
+    target.focus({ preventScroll: true });
+    if (typeof target.setSelectionRange === "function" && Number.isInteger(start) && Number.isInteger(end)) {
+      const max = String(target.value || "").length;
+      target.setSelectionRange(Math.min(start, max), Math.min(end, max));
+    }
+  };
+}
 function refreshIcons() {
   if (window.lucide?.createIcons) window.lucide.createIcons();
 }
@@ -387,8 +405,10 @@ function isLateCheckIn(entry) {
 }
 
 function isLateLunchReturn(entry) {
-  const returnTime = entry?.afternoonIn || entry?.lateLunchAttemptAt || "";
-  return Boolean(returnTime && minutesAt(returnTime) > minutesAt(LUNCH_RETURN_DEADLINE));
+  const lunch = lunchSession(entry || {});
+  const returnTime = lunch?.end || entry?.afternoonIn || entry?.lateLunchAttemptAt || "";
+  if (!lunch?.start || !returnTime) return false;
+  return timeDifference(lunch.start, returnTime) * 60 > LUNCH_BREAK_LIMIT_MINUTES;
 }
 
 function isLunchReturnLockedNow(entry) {
@@ -605,6 +625,8 @@ function formatDuration(hours) {
 }
 
 function renderSelfCheckin() {
+  const restoreTypingFocus = captureTypingFocus();
+  const finishRenderSelfCheckin = () => { restoreTypingFocus(); refreshIcons(); };
   const date = localDate();
   const member = memberById(selectedSelfMemberId);
   const today = new Date();
@@ -626,7 +648,7 @@ function renderSelfCheckin() {
     el("selfWorkReport").disabled = true;
     el("saveSelfReport").disabled = true;
     el("nextActionCard").classList.remove("workday-complete");
-    refreshIcons();
+    finishRenderSelfCheckin();
     return;
   }
   const entry = getEntry(date, member.id);
@@ -661,8 +683,7 @@ function renderSelfCheckin() {
   const undoControl = entry.lastUndo?.before ? `<button class="undo-action-button" data-undo-last><i data-lucide="rotate-ccw"></i> Undo ${escapeHtml(entry.lastUndo.label || "Last Action")}</button>` : "";
   const pendingLateRequest = workflow.requests.some((item) => item.kind === "late_checkin" && item.date_from === date && item.status === "Pending" && item.employee_id === member.id);
   const lateRequest = checkInClosed && !officeClosed ? (pendingLateRequest ? `<div class="late-request-pending"><i data-lucide="clock-3"></i><span>Late Check-In request pending Admin approval.</span></div>` : `<div class="late-request-box"><label><span>LATE CHECK-IN REASON</span><input id="lateCheckInReason" type="text" maxlength="500" placeholder="Why are you late?" /></label><button class="secondary-button" data-late-request><i data-lucide="send"></i> Request Late Check-In</button></div>`) : "";
-  const pendingLunchReturnRequest = workflow.requests.some((item) => item.kind === "correction" && item.request_type === "afternoonIn" && item.date_from === date && item.status === "Pending" && item.employee_id === member.id);
-  const lateLunchReturnRequest = lunchReturnLocked ? (pendingLunchReturnRequest ? `<div class="late-request-pending"><i data-lucide="clock-3"></i><span>Lunch return request pending Admin approval.</span></div>` : `<div class="late-request-box"><label><span>LATE LUNCH RETURN REASON</span><input id="lateLunchReturnReason" type="text" maxlength="500" placeholder="Why did you return after ${formatPunchTime(LUNCH_RETURN_LOCK_TIME)}?" /></label><button class="secondary-button" data-lunch-return-request><i data-lucide="send"></i> Request Lunch Return</button></div>`) : "";
+  const lateLunchReturnRequest = lunchReturnLocked ? `<div class="late-request-pending"><i data-lucide="clock-3"></i><span>Lunch return is blocked right now.</span></div>` : "";
   const scheduleMessage = officeClosed ? `${escapeHtml(schedule.name)} — time tracking is closed today.` : schedule.type === "special" ? `${escapeHtml(schedule.name)}: ${formatPunchTime(schedule.start)}–${formatPunchTime(schedule.end)}. Check In closes at ${formatPunchTime(schedule.cutoff)}.` : `Office starts at ${formatPunchTime(schedule.start)}. Check In after that is Late; employee Check In closes at ${formatPunchTime(schedule.cutoff)}.`;
   const complete = Boolean(entry.finalOut && !blocked);
   el("nextActionCard").classList.toggle("workday-complete", complete);
@@ -682,7 +703,7 @@ function renderSelfCheckin() {
       <div class="clock-secondary-actions">${undoControl}</div>
     </div>`;
   } else {
-    el("nextActionCard").innerHTML = `<div class="time-clock-face"><div class="clock-readout"><span>CURRENT TIME</span><strong id="selfLiveClock">${liveTime}</strong></div><button class="timer-action" ${action.attr}><span class="timer-icon"><i data-lucide="${action.icon}"></i></span><strong>${action.label}</strong><small>${action.detail}</small></button><div class="tracked-readout"><span>TRACKED TODAY</span><strong id="trackedLive">${formatDuration(liveEntryHours(entry))}</strong></div></div><p class="clock-helper ${officeClosed ? "office-closed-message" : ""}">${checkInClosed && !officeClosed ? `Employee Check In closes at ${formatPunchTime(schedule.cutoff)}. Send a request to the administrator below.` : activePersonal ? "You are marked as personal out. Press Return when you come back." : lunchActive ? `Lunch time is running. Return after ${formatPunchTime(LUNCH_RETURN_DEADLINE)} is Late Return, but you can still resume work without approval.` : scheduleMessage}</p><div class="clock-secondary-actions">${undoControl}</div>${lateRequest}${lateLunchReturnRequest}${personalControls}`;
+    el("nextActionCard").innerHTML = `<div class="time-clock-face"><div class="clock-readout"><span>CURRENT TIME</span><strong id="selfLiveClock">${liveTime}</strong></div><button class="timer-action" ${action.attr}><span class="timer-icon"><i data-lucide="${action.icon}"></i></span><strong>${action.label}</strong><small>${action.detail}</small></button><div class="tracked-readout"><span>TRACKED TODAY</span><strong id="trackedLive">${formatDuration(liveEntryHours(entry))}</strong></div></div><p class="clock-helper ${officeClosed ? "office-closed-message" : ""}">${checkInClosed && !officeClosed ? `Employee Check In closes at ${formatPunchTime(schedule.cutoff)}. Send a request to the administrator below.` : activePersonal ? "You are marked as personal out. Press Return when you come back." : lunchActive ? `Lunch time is running. Over 1 hour will be counted as Late Return, but no approval is required.` : scheduleMessage}</p><div class="clock-secondary-actions">${undoControl}</div>${lateRequest}${lateLunchReturnRequest}${personalControls}`;
     if (el("personalReason")) el("personalReason").value = checkinDrafts.personalReason || "";
     if (el("lateCheckInReason")) el("lateCheckInReason").value = checkinDrafts.lateReason || "";
     if (el("lateLunchReturnReason")) el("lateLunchReturnReason").value = checkinDrafts.lunchReturnReason || "";
@@ -697,7 +718,7 @@ function renderSelfCheckin() {
   el("selfWorkReport").value = checkinDrafts.work[draftKey] ?? entry.work ?? "";
   el("selfReportState").textContent = reportSubmitted(entry) ? `Submitted${entry.reportSubmittedAt ? ` · ${formatDhakaTime(new Date(entry.reportSubmittedAt))}` : ""}` : "Not submitted";
   el("reportReminder").hidden = !entry.morningIn || reportSubmitted(entry);
-  refreshIcons();
+  finishRenderSelfCheckin();
 }
 
 function markPunch(key) {
@@ -924,12 +945,16 @@ function renderLateOverview() {
   const totalCutoff = rows.reduce((sum, row) => sum + row.afterCutoff, 0);
   const totalOnTime = rows.reduce((sum, row) => sum + row.onTime, 0);
   const totalLunchLate = lunchRows.reduce((sum, row) => sum + row.count, 0);
-  const cards = [["Late check-in days", totalLate, "After start, by cutoff"], ["After daily cutoff", totalCutoff, "Arrived after check-in closed"], ["Lunch late return", totalLunchLate, "Returned after 3:00 PM"], ["Total on-time days", totalOnTime, "Arrived by scheduled start"]];
+  const cards = [["Late check-in days", totalLate, "After start, by cutoff"], ["After daily cutoff", totalCutoff, "Arrived after check-in closed"], ["Lunch late return", totalLunchLate, "Lunch over 1 hour"], ["Total on-time days", totalOnTime, "Arrived by scheduled start"]];
   el("lateOverviewStats").innerHTML = cards.map(([label, value, note]) => `<article class="stat-card"><div><p>${label}</p><strong>${value}</strong><small>${escapeHtml(note)}</small></div></article>`).join("");
-  el("monthlyPunctualityList").innerHTML = rows.map((row) => `<div class="punctuality-overview-row"><div class="punctuality-person">${avatar(row.member)}<div><strong>${escapeHtml(row.member.name)}</strong><small>${accountCode(row.member)} · ${row.present} attended days</small></div></div><div class="punctuality-metric on-time"><span>On time</span><strong>${row.onTime} days</strong></div><div class="punctuality-metric late"><span>Late check-in</span><strong>${row.late} days</strong></div><div class="punctuality-metric cutoff"><span>After 10:20 cutoff</span><strong>${row.afterCutoff} days</strong></div></div>`).join("");
+  el("monthlyPunctualityList").innerHTML = rows.map((row) => `<div class="punctuality-overview-row"><div class="punctuality-person">${avatar(row.member)}<div><strong>${escapeHtml(row.member.name)}</strong><small>${accountCode(row.member)} · ${row.present} attended days</small></div></div><div class="punctuality-metric on-time"><span>On time</span><strong>${row.onTime} days</strong></div><div class="punctuality-metric late"><span>Late check-in</span><strong>${row.late} days</strong></div><div class="punctuality-metric cutoff"><span>After ${formatPunchTime(CHECK_IN_CUTOFF)} cutoff</span><strong>${row.afterCutoff} days</strong></div></div>`).join("");
   el("lunchLateOverviewList").innerHTML = lunchRows.length ? lunchRows.map((row) => {
-    const latest = row.entries.slice(0, 3).map((entry) => `${formatStoredDate(entry.date)} · ${formatPunchTime(entry.afternoonIn || entry.lateLunchAttemptAt)}`).join(" | ");
-    return `<div class="punctuality-overview-row"><div class="punctuality-person">${avatar(row.member)}<div><strong>${escapeHtml(row.member.name)}</strong><small>${accountCode(row.member)} · ${escapeHtml(latest)}</small></div></div><div class="punctuality-metric late"><span>Lunch late return</span><strong>${row.count} days</strong></div><div class="punctuality-metric cutoff"><span>Lock time</span><strong>${formatPunchTime(LUNCH_RETURN_LOCK_TIME)}</strong></div></div>`;
+    const latest = row.entries.slice(0, 3).map((entry) => {
+      const lunch = lunchSession(entry);
+      const end = lunch?.end || entry.afternoonIn || entry.lateLunchAttemptAt || "";
+      return `${formatStoredDate(entry.date)} · ${formatPunchTime(lunch?.start)}–${formatPunchTime(end)}`;
+    }).join(" | ");
+    return `<div class="punctuality-overview-row"><div class="punctuality-person">${avatar(row.member)}<div><strong>${escapeHtml(row.member.name)}</strong><small>${accountCode(row.member)} · ${escapeHtml(latest)}</small></div></div><div class="punctuality-metric late"><span>Lunch late return</span><strong>${row.count} days</strong></div><div class="punctuality-metric cutoff"><span>Lunch limit</span><strong>1 hour</strong></div></div>`;
   }).join("") : `<div class="empty-state compact-empty">No lunch late returns for this month.</div>`;
 }
 
