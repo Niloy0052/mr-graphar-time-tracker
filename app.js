@@ -935,17 +935,19 @@ function reportRows(period) {
     const total = own.reduce((sum, entry) => sum + reportableHours(entry), 0);
     const lunch = own.reduce((sum, entry) => sum + lunchHours(entry), 0);
     const personal = own.reduce((sum, entry) => sum + personalHours(entry), 0);
+    const present = attendanceEntries.filter((entry) => entry.attendance === "Present").length;
+    const overtime = Math.max(0, total - (present * DAILY_OVERTIME_THRESHOLD_HOURS));
     return {
       member,
-      present: attendanceEntries.filter((entry) => entry.attendance === "Present").length,
+      present,
       absent: attendanceEntries.filter((entry) => entry.attendance === "Absent").length,
       leave: attendanceEntries.filter((entry) => entry.attendance === "Leave").reduce((sum, entry) => sum + leaveDayValue(entry), 0),
       total,
       lunch,
       personal,
       away: lunch + personal,
-      regular: own.reduce((sum, entry) => sum + regularEntryHours(entry, entry.date === localDate()), 0),
-      overtime: own.reduce((sum, entry) => sum + overtimeEntryHours(entry, entry.date === localDate()), 0),
+      regular: Math.max(0, total - overtime),
+      overtime,
       late: attendanceEntries.filter((entry) => entry.attendance === "Present" && entry.morningIn && minutesAt(entry.morningIn) > minutesAt(scheduledStart(entry.date)) && minutesAt(entry.morningIn) <= minutesAt(scheduledCutoff(entry.date))).length,
       onTime: attendanceEntries.filter((entry) => entry.attendance === "Present" && entry.morningIn && minutesAt(entry.morningIn) <= minutesAt(scheduledStart(entry.date))).length,
       afterCutoff: attendanceEntries.filter((entry) => entry.attendance === "Present" && minutesAt(entry.morningIn) > minutesAt(scheduledCutoff(entry.date))).length,
