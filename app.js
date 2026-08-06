@@ -67,7 +67,7 @@ function formatMonthName(value) {
 function defaultState() {
   const members = Array.from({ length: 8 }, (_, i) => displayMember({ id: `E${pad(i + 1)}`, name: DEFAULT_EMPLOYEE_NAMES[i], color: COLORS[i], photo: "" }));
   const entries = {};
-  return { members, entries, normalHours: 8, officeStart: "09:00", officeEnd: "20:00", weeklyOffDays: ["5"], appPresence: {} };
+  return { members, entries, normalHours: 8, officeStart: "09:00", officeEnd: "19:00", weeklyOffDays: ["5"], appPresence: {} };
 }
 
 let state;
@@ -660,32 +660,6 @@ function formatDuration(hours) {
   return `${pad(hh)}:${pad(mm)}:${pad(ss)}`;
 }
 
-function shiftSegmentSummary(entry) {
-  const lunch = lunchSession(entry);
-  const end = entry.finalOut || (entry.date === localDate() ? currentTimeValue() : "");
-  const morningEnd = lunch?.start || end;
-  const afternoonStart = lunch?.end || "";
-  const segmentWorkHours = (start, stop) => {
-    if (!start || !stop) return 0;
-    const gross = timeDifference(start, stop);
-    const away = entryBreaks(entry).reduce((sum, item) => {
-      const itemEnd = item.end || (entry.date === localDate() ? currentTimeValue() : "");
-      return sum + overlapHours(item.start, itemEnd, start, stop);
-    }, 0);
-    return Math.max(0, gross - away);
-  };
-  return [
-    { icon: "sunrise", label: "Check In → Lunch", value: entry.morningIn && morningEnd ? formatHours(segmentWorkHours(entry.morningIn, morningEnd)) : "0m" },
-    { icon: "sandwich", label: "Lunch Break", value: lunch?.start ? formatHours(lunchHours(entry, entry.date === localDate())) : "Not started" },
-    { icon: "play-circle", label: "End Lunch → Now", value: afternoonStart && end ? formatHours(segmentWorkHours(afternoonStart, end)) : "0m" },
-    { icon: "briefcase-business", label: "Personal Out", value: formatHours(personalHours(entry, entry.date === localDate())) },
-  ];
-}
-
-function shiftSummaryCards(entry) {
-  return `<div class="shift-summary-strip">${shiftSegmentSummary(entry).map((item) => `<div><i data-lucide="${item.icon}"></i><span>${item.label}</span><strong>${item.value}</strong></div>`).join("")}</div>`;
-}
-
 function renderSelfCheckin() {
   const restoreTypingFocus = captureTypingFocus();
   const finishRenderSelfCheckin = () => { restoreTypingFocus(); refreshIcons(); };
@@ -747,7 +721,7 @@ function renderSelfCheckin() {
   const lateRequest = checkInClosed && !officeClosed ? (pendingLateRequest ? `<div class="late-request-pending"><i data-lucide="clock-3"></i><span>Late Check-In request pending Admin approval.</span></div>` : `<div class="late-request-box"><label><span>LATE CHECK-IN REASON</span><input id="lateCheckInReason" type="text" maxlength="500" placeholder="Why are you late?" /></label><button class="secondary-button" data-late-request><i data-lucide="send"></i> Request Late Check-In</button></div>`) : "";
   const lateLunchReturnRequest = lunchReturnLocked ? `<div class="late-request-pending"><i data-lucide="clock-3"></i><span>Lunch return is blocked right now.</span></div>` : "";
   const scheduleMessage = officeClosed ? `${escapeHtml(schedule.name)} — time tracking is closed today.` : schedule.type === "special" ? `${escapeHtml(schedule.name)}: ${formatPunchTime(schedule.start)}–${formatPunchTime(schedule.end)}. Check In closes at ${formatPunchTime(schedule.cutoff)}.` : `Office starts at ${formatPunchTime(schedule.start)}. Check In after that is Late; employee Check In closes at ${formatPunchTime(schedule.cutoff)}.`;
-  const ruleCard = officeClosed ? "" : `<div class="office-rule-card"><div><i data-lucide="building-2"></i><span>Office</span><strong>${formatPunchTime(schedule.start)} – ${formatPunchTime(schedule.end)}</strong></div><div><i data-lucide="clock-alert"></i><span>Late after</span><strong>${formatPunchTime(schedule.start)}</strong></div><div><i data-lucide="lock-keyhole"></i><span>Check-in closes</span><strong>${formatPunchTime(schedule.cutoff)}</strong></div><p><i data-lucide="info"></i>If Check In is after ${formatPunchTime(MORNING_WORK_COUNT_CUTOFF)}, morning time before lunch will not count.</p></div>`;
+  const ruleCard = officeClosed ? "" : `<div class="office-rule-card"><div><i data-lucide="building-2"></i><span>Office hours</span><strong>${formatPunchTime(schedule.start)} – ${formatPunchTime(schedule.end)}</strong></div><div><i data-lucide="sandwich"></i><span>Lunch break</span><strong>${lunchBreakLimitMinutes(date) === 80 ? "1h 20m" : formatHours(lunchBreakLimitMinutes(date) / 60)}</strong></div><div><i data-lucide="lock-keyhole"></i><span>Check-in closes</span><strong>${formatPunchTime(schedule.cutoff)}</strong></div><p><i data-lucide="info"></i>Late after ${formatPunchTime(schedule.start)}. If Check In is after ${formatPunchTime(MORNING_WORK_COUNT_CUTOFF)}, morning time before lunch will not count.</p></div>`;
   const lunchModeBanner = lunchActive ? `<div class="lunch-mode-banner"><i data-lucide="sandwich"></i><div><strong>Lunch Break Active</strong><span>Work time is paused. Press End Lunch Break when you return.</span></div></div>` : "";
   const lunchLimitLabel = formatHours(lunchBreakLimitMinutes(date) / 60);
   const complete = Boolean(entry.finalOut && !blocked);
@@ -768,7 +742,7 @@ function renderSelfCheckin() {
       <div class="clock-secondary-actions">${undoControl}</div>
     </div>`;
   } else {
-    el("nextActionCard").innerHTML = `${ruleCard}${lunchModeBanner}<div class="time-clock-face"><div class="clock-readout"><span>CURRENT TIME</span><strong id="selfLiveClock">${liveTime}</strong></div><button class="timer-action ${lunchActive ? "is-lunch-mode" : ""}" ${action.attr}><span class="timer-icon"><i data-lucide="${action.icon}"></i></span><strong>${action.label}</strong><small>${action.detail}</small></button><div class="tracked-readout"><span>TRACKED TODAY</span><strong id="trackedLive">${formatDuration(liveEntryHours(entry))}</strong></div></div>${shiftSummaryCards(entry)}<p class="clock-helper ${officeClosed ? "office-closed-message" : ""}">${checkInClosed && !officeClosed ? `Employee Check In closes at ${formatPunchTime(schedule.cutoff)}. Send a request to the administrator below.` : activePersonal ? "You are marked as personal out. Press Return when you come back." : lunchActive ? `Lunch time is running. Over ${lunchLimitLabel} will be counted as Late Return, but no approval is required.` : scheduleMessage}</p><div class="clock-secondary-actions">${undoControl}</div>${lateRequest}${lateLunchReturnRequest}${personalControls}`;
+    el("nextActionCard").innerHTML = `${ruleCard}${lunchModeBanner}<div class="time-clock-face"><div class="clock-readout"><span>CURRENT TIME</span><strong id="selfLiveClock">${liveTime}</strong></div><button class="timer-action ${lunchActive ? "is-lunch-mode" : ""}" ${action.attr}><span class="timer-icon"><i data-lucide="${action.icon}"></i></span><strong>${action.label}</strong><small>${action.detail}</small></button></div><p class="clock-helper ${officeClosed ? "office-closed-message" : ""}">${checkInClosed && !officeClosed ? `Employee Check In closes at ${formatPunchTime(schedule.cutoff)}. Send a request to the administrator below.` : activePersonal ? "You are marked as personal out. Press Return when you come back." : lunchActive ? `Lunch time is running. Over ${lunchLimitLabel} will be counted as Late Return, but no approval is required.` : scheduleMessage}</p><div class="clock-secondary-actions">${undoControl}</div>${lateRequest}${lateLunchReturnRequest}${personalControls}`;
     if (el("personalReason")) el("personalReason").value = checkinDrafts.personalReason || "";
     if (el("lateCheckInReason")) el("lateCheckInReason").value = checkinDrafts.lateReason || "";
     if (el("lateLunchReturnReason")) el("lateLunchReturnReason").value = checkinDrafts.lunchReturnReason || "";
@@ -2253,7 +2227,7 @@ async function initializeApp() {
   el("specialHoursDate").value = localDate();
   el("specialHoursStart").value = "14:00";
   el("specialHoursCutoff").value = "14:20";
-  el("specialHoursEnd").value = "20:00";
+  el("specialHoursEnd").value = "19:00";
   el("correctionDate").value = localDate();
   el("leaveRequestFrom").value = localDate();
   el("leaveRequestTo").value = localDate();
