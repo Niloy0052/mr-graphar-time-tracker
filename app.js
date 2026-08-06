@@ -1373,6 +1373,11 @@ async function updateOwnPhoto(photo) {
   showToast(photo ? "Profile photo updated" : "Profile photo removed");
 }
 
+async function saveAdminEntry(entry) {
+  if (API_MODE) await apiFetch("/api/admin/entries", { method: "POST", body: JSON.stringify({ entry }) });
+  else saveState();
+}
+
 async function adminCheckOutMember(memberId, date = localDate()) {
   if (!isAdmin()) return;
   const member = memberById(memberId);
@@ -1393,11 +1398,7 @@ async function adminCheckOutMember(memberId, date = localDate()) {
   entry.changeReason = `Admin checked out ${member.name} because the employee left without stopping the timer.`;
   entry.updatedAt = new Date().toISOString();
   state.entries[entryKey(date, memberId)] = entry;
-  if (API_MODE) {
-    await apiFetch("/api/state", { method: "PUT", body: JSON.stringify(clone(state)) });
-  } else {
-    saveState();
-  }
+  await saveAdminEntry(entry);
   await reloadSecureData();
   showToast(`${member.name} checked out at ${formatPunchTime(checkoutTime)}`);
 }
@@ -1422,8 +1423,7 @@ async function adminPauseMemberTimer(memberId, date = localDate()) {
   entry.changeReason = `Admin paused ${member.name}'s timer: ${reason}`;
   entry.updatedAt = new Date().toISOString();
   state.entries[entryKey(date, memberId)] = entry;
-  if (API_MODE) await apiFetch("/api/state", { method: "PUT", body: JSON.stringify(clone(state)) });
-  else saveState();
+  await saveAdminEntry(entry);
   await reloadSecureData();
   showToast(`${member.name}'s timer paused at ${formatPunchTime(pauseTime)}`);
 }
@@ -1443,8 +1443,7 @@ async function adminResumeMemberTimer(memberId, date = localDate()) {
   entry.changeReason = `Admin resumed ${member.name}'s timer.`;
   entry.updatedAt = new Date().toISOString();
   state.entries[entryKey(date, memberId)] = entry;
-  if (API_MODE) await apiFetch("/api/state", { method: "PUT", body: JSON.stringify(clone(state)) });
-  else saveState();
+  await saveAdminEntry(entry);
   await reloadSecureData();
   showToast(`${member.name}'s timer resumed at ${formatPunchTime(resumeTime)}`);
 }

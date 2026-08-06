@@ -104,6 +104,7 @@ async function handleApi(request, env, url) {
   if (captureMatch && request.method === "DELETE") return deleteVerification(env, auth, Number(captureMatch[1]));
   if (url.pathname === "/api/workflow" && request.method === "GET") return json(await loadWorkflow(env, auth));
   if (url.pathname === "/api/requests" && request.method === "POST") return createWorkflowRequest(request, env, auth);
+  if (url.pathname === "/api/admin/entries" && request.method === "POST") return saveAdminEntry(request, env, auth);
   if (url.pathname === "/api/admin/leave" && request.method === "POST") return saveAdminLeave(request, env, auth);
   const leaveMatch = url.pathname.match(/^\/api\/admin\/leave\/(E\d{2})\/(\d{4}-\d{2}-\d{2})$/);
   if (leaveMatch && request.method === "DELETE") return deleteAdminLeave(env, auth, leaveMatch[1], leaveMatch[2]);
@@ -446,6 +447,28 @@ async function saveState(request, env, auth) {
       .bind(entry.date, entry.memberId, JSON.stringify(entry), now));
   }
   statements.push(env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'save_state', ?, ?)").bind(auth.userId, auth.role, now));
+  await env.DB.batch(statements);
+  return json({ ok: true });
+}
+
+async function saveAdminEntry(request, env, auth) {
+  requireAdmin(auth);
+  const body = await readJson(request);
+  const rawEntry = body.entry && typeof body.entry === "object" ? body.entry : body;
+  if (!validEntry(rawEntry)) return json({ error: "Entry is not valid." }, 400);
+  const entry = sanitizeEntry(rawEntry);
+  const now = new Date().toISOString();
+  const previousRow = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(entry.date, entry.memberId).first();
+  const previous = previousRow?.data_json ? JSON.parse(previousRow.data_json) : {};
+  const reason = cleanString(rawEntry.changeReason, 180) || (Object.keys(previous).length ? "Admin updated entry" : "Admin created entry");
+  const statements = [];
+  if (JSON.stringify(previous) !== JSON.stringify(entry)) {
+    statements.push(historyStatement(env, entry.memberId, entry.date, Object.keys(previous).length ? "Updated Entry" : "Created Entry", previous, entry, reason, auth.userId, now));
+  }
+  statements.push(env.DB.prepare(`INSERT INTO entries (date, member_id, data_json, updated_at) VALUES (?, ?, ?, ?)
+    ON CONFLICT(date, member_id) DO UPDATE SET data_json = excluded.data_json, updated_at = excluded.updated_at`)
+    .bind(entry.date, entry.memberId, JSON.stringify(entry), now));
+  statements.push(env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'save_entry', ?, ?)").bind(auth.userId, `${entry.memberId}:${entry.date}`, now));
   await env.DB.batch(statements);
   return json({ ok: true });
 }
