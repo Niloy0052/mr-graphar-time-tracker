@@ -718,6 +718,10 @@ function workHeroMetrics(entry) {
 function officeCharacterScene(status) {
   return `<div class="office-character-scene state-${status}" aria-hidden="true">
     <img src="assets/office-worker.png" alt="" />
+    <span class="typing-keyboard-glow"></span>
+    <span class="typing-motion typing-motion-one"></span>
+    <span class="typing-motion typing-motion-two"></span>
+    <span class="typing-motion typing-motion-three"></span>
     <div class="scene-away-mark"><i data-lucide="footprints"></i></div>
   </div>`;
 }

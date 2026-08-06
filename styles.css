@@ -1007,9 +1007,18 @@ textarea:focus {
 
 .office-character-scene { width: 205px; height: 112px; margin: 1px auto 0; overflow: visible; }
 .office-character-scene > img { width: 100%; height: 100%; display: block; object-fit: contain; object-position: center bottom; filter: drop-shadow(0 7px 8px rgba(21,54,91,.12)); animation: character-breathe 2.8s ease-in-out infinite; }
+.typing-keyboard-glow { position: absolute; left: 53%; bottom: 14%; width: 31%; height: 9%; border-radius: 50%; background: rgba(22,126,255,.18); filter: blur(5px); animation: keyboard-glow .78s ease-in-out infinite alternate; }
+.typing-motion { position: absolute; width: 11px; height: 3px; border-radius: 99px; background: #1680ff; opacity: 0; transform-origin: left center; animation: typing-tap 1.05s ease-out infinite; }
+.typing-motion-one { left: 49%; top: 67%; rotate: -28deg; }
+.typing-motion-two { left: 54%; top: 64%; rotate: -8deg; animation-delay: .2s; }
+.typing-motion-three { left: 58%; top: 68%; rotate: 20deg; animation-delay: .42s; }
 .office-character-scene .scene-away-mark { inset: 29px auto auto 76px; }
 .hero-state-lunch .office-character-scene > img,
 .hero-state-late-lunch .office-character-scene > img { transform: translateY(2px) rotate(-1deg); }
+.hero-state-lunch .typing-keyboard-glow, .hero-state-lunch .typing-motion,
+.hero-state-late-lunch .typing-keyboard-glow, .hero-state-late-lunch .typing-motion,
+.hero-state-personal .typing-keyboard-glow, .hero-state-personal .typing-motion,
+.hero-state-complete .typing-keyboard-glow, .hero-state-complete .typing-motion { display: none; }
 .hero-state-personal .office-character-scene > img { display: none; }
 .hero-state-complete .office-character-scene > img { transform: translateY(-2px); }
 
@@ -1035,6 +1044,13 @@ textarea:focus {
   .work-progress-ring { width: min(280px, 82vw); }
   .office-character-scene { width: 178px; height: 98px; }
   .hero-primary-time { font-size: 29px; }
+}
+
+@keyframes keyboard-glow { to { opacity: .35; transform: scaleX(.84); } }
+@keyframes typing-tap {
+  0%, 18% { opacity: 0; transform: translate(0, 5px) scaleX(.4); }
+  34%, 58% { opacity: .9; transform: translate(5px, 0) scaleX(1); }
+  82%, 100% { opacity: 0; transform: translate(11px, -4px) scaleX(.35); }
 }
 
 @media (max-width: 1280px) {
