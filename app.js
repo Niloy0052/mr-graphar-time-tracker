@@ -12,6 +12,7 @@ const LEGACY_LUNCH_BREAK_LIMIT_MINUTES = 120;
 const CURRENT_LUNCH_BREAK_LIMIT_MINUTES = 80;
 const MORNING_WORK_COUNT_CUTOFF = "10:00";
 const OFFICE_RULE_EFFECTIVE_DATE = "2026-08-06";
+const DAILY_OVERTIME_THRESHOLD_HOURS = 8;
 const YEARLY_LEAVE_LIMIT = 10;
 const COLORS = ["#0080ff", "#32cd32", "#006fdc", "#22b82a", "#3499ff", "#189b21", "#0064c8", "#51d751", "#228dde", "#26ad2c"];
 const DEFAULT_EMPLOYEE_NAMES = ["Niloy", "Shipto", "Ornob", "Tonmoy", "Nondo", "Srabonti", "Sanjida", "Roudra"];
@@ -57,6 +58,10 @@ function formatStoredDate(value) {
 function formatMonthCellDate(value) {
   const [year, month, day] = value.split("-").map(Number);
   return formatDhakaDate(new Date(Date.UTC(year, month - 1, day, 6)), { day: "2-digit", month: "short" });
+}
+function formatMonthName(value) {
+  const [year, month] = value.split("-").map(Number);
+  return formatDhakaDate(new Date(Date.UTC(year, month - 1, 1, 6)), { month: "long", year: "numeric" });
 }
 
 function defaultState() {
@@ -322,11 +327,11 @@ function workedIntervals(entry, includeActive = false) {
 }
 
 function regularEntryHours(entry, includeActive = false) {
-  return Math.min(entryHours(entry, includeActive), Number(state.normalHours || 8));
+  return Math.min(entryHours(entry, includeActive), DAILY_OVERTIME_THRESHOLD_HOURS);
 }
 
 function overtimeEntryHours(entry, includeActive = false) {
-  return Math.max(0, entryHours(entry, includeActive) - Number(state.normalHours || 8));
+  return Math.max(0, entryHours(entry, includeActive) - DAILY_OVERTIME_THRESHOLD_HOURS);
 }
 
 function liveStatus(entry) {
@@ -774,8 +779,10 @@ function markPunch(key) {
   if (key === "afternoonIn" && (!lunch?.start || lunch.end || activePersonal)) return;
   if (key === "finalOut" && (!entry.morningIn || (lunch?.start && !lunch.end) || activePersonal)) return;
   if (key === "finalOut" && !reportSubmitted(entry)) {
-    const continueCheckout = window.confirm("Your Daily Report is still pending. Press OK to Check Out Anyway, or Cancel to write the report first.");
-    if (!continueCheckout) { el("selfWorkReport").focus(); el("selfWorkReport").scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+    showToast("Submit today's Daily Report before Check Out.");
+    el("selfWorkReport").focus();
+    el("selfWorkReport").scrollIntoView({ behavior: "smooth", block: "center" });
+    return;
   }
   rememberUndo(entry, punchSteps.find((step) => step.key === key)?.label || "Time Action");
   entry[key] = currentTimeValue();
@@ -1236,17 +1243,22 @@ function renderWorkReports() {
   const previousMember = el("workReportMember").value || "all";
   el("workReportMember").innerHTML = `<option value="all">${isAdmin() ? "All employees" : "My reports"}</option>${visibleMembers().map((member) => `<option value="${member.id}">${escapeHtml(member.name)}</option>`).join("")}`;
   el("workReportMember").value = state.members.some((member) => member.id === previousMember) ? previousMember : "all";
-  const date = el("workReportDate").value || localDate();
+  const month = el("workReportDate").value || currentMonth();
   const memberFilter = el("workReportMember").value;
   const statusFilter = el("workReportStatus").value;
-  const entries = visibleMembers()
-    .filter((member) => memberFilter === "all" || member.id === memberFilter)
-    .map((member) => ({ member, entry: getEntry(date, member.id) }))
+  const visibleMemberIds = new Set(visibleMembers().map((member) => member.id));
+  const entries = Object.values(state.entries)
+    .filter((entry) => String(entry.date || "").startsWith(`${month}-`) && visibleMemberIds.has(entry.memberId))
+    .filter((entry) => memberFilter === "all" || entry.memberId === memberFilter)
+    .filter((entry) => entry.morningIn || reportSubmitted(entry))
+    .map((entry) => ({ member: memberById(entry.memberId), entry }))
+    .filter(({ member }) => member)
     .filter(({ entry }) => statusFilter === "all" || (reportSubmitted(entry) ? "Submitted" : "Pending") === statusFilter);
+  entries.sort((a, b) => b.entry.date.localeCompare(a.entry.date) || a.member.name.localeCompare(b.member.name));
   const totalHours = entries.reduce((sum, item) => sum + reportableHours(item.entry), 0);
   const submitted = entries.filter(({ entry }) => reportSubmitted(entry)).length;
   const totalAway = entries.reduce((sum, item) => sum + reportableBreakHours(item.entry), 0);
-  el("workReportSummary").innerHTML = `<strong>${submitted}/${entries.length}</strong> reports submitted · <strong>${formatHours(totalHours)}</strong> worked · <strong>${formatHours(totalAway)}</strong> away`;
+  el("workReportSummary").innerHTML = `<strong>${submitted}/${entries.length}</strong> reports submitted for ${formatMonthName(month)} · <strong>${formatHours(totalHours)}</strong> worked · <strong>${formatHours(totalAway)}</strong> away`;
   el("workReportList").innerHTML = entries.length ? entries.map(({ member, entry }) => {
     const awayDetails = entryBreaks(entry).map((item) => {
       const label = item.type === "lunch" || item.reason === "Lunch Break" ? "Lunch Break" : `Personal Out (${item.reason || "Personal work"})`;
@@ -2198,7 +2210,7 @@ async function initializeApp() {
   el("attendanceDate").value = localDate();
   el("reportMonth").value = currentMonth();
   el("lateOverviewMonth").value = currentMonth();
-  el("workReportDate").value = localDate();
+  el("workReportDate").value = currentMonth();
   el("captureDate").value = localDate();
   el("expenseDate").value = localDate();
   el("expenseMonth").value = currentMonth();
