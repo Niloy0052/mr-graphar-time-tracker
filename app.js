@@ -717,11 +717,7 @@ function workHeroMetrics(entry) {
 
 function officeCharacterScene(status) {
   return `<div class="office-character-scene state-${status}" aria-hidden="true">
-    <div class="scene-window"><span></span><span></span><span></span></div>
-    <div class="scene-clock"><i></i><b></b></div>
-    <div class="scene-plant"><i></i><i></i><i></i><b></b></div>
-    <div class="scene-person"><span class="person-hair"></span><span class="person-head"><i></i><b></b></span><span class="person-body"></span><span class="person-arm arm-left"></span><span class="person-arm arm-right"></span></div>
-    <div class="scene-desk"><span class="scene-laptop"></span><span class="scene-cup"></span></div>
+    <img src="assets/office-worker.png" alt="" />
     <div class="scene-away-mark"><i data-lucide="footprints"></i></div>
   </div>`;
 }
@@ -762,7 +758,6 @@ function renderWorkHero(entry, action, schedule, controls = {}) {
     </div>
     <div class="clock-secondary-actions">${controls.undoControl || ""}</div>
     ${controls.lateRequest || ""}${controls.lateLunchReturnRequest || ""}${controls.personalControls || ""}
-    <div class="remember-strip"><strong><i data-lucide="info"></i>Remember:</strong><span><i data-lucide="building-2"></i>Office ${formatPunchTime(schedule.start)}–${formatPunchTime(schedule.end)}</span><span><i data-lucide="coffee"></i>Lunch ${formatHeroDuration(metrics.lunchLimit)}</span><span><i data-lucide="timer"></i>Overtime after 8 effective hours</span><span><i data-lucide="file-check-2"></i>Submit report before Check Out</span></div>
   </div>`;
 }
 
@@ -770,6 +765,7 @@ function renderSelfCheckin() {
   const restoreTypingFocus = captureTypingFocus();
   const finishRenderSelfCheckin = () => { restoreTypingFocus(); refreshIcons(); };
   const date = localDate();
+  el("punchGrid").hidden = true;
   const member = memberById(selectedSelfMemberId);
   const today = new Date();
   el("checkinDay").textContent = formatDhakaDate(today, { weekday: "long" });
@@ -785,7 +781,7 @@ function renderSelfCheckin() {
     el("personalReport").hidden = true;
     el("selectedMemberCard").innerHTML = `<div class="selected-member-profile"><div class="avatar">?</div><div><strong>No profile selected</strong><small>Choose your name above to continue</small></div></div><div class="selected-hours"><span>Today's hours</span><strong>00:00:00</strong></div>`;
     el("nextActionCard").innerHTML = `<div class="next-action-clock">READY TO START<strong>Who are you?</strong></div><p>Select your profile before marking attendance.</p><button class="main-punch-button" disabled><i data-lucide="user-round-search"></i> Select Your Name</button>`;
-    el("punchGrid").innerHTML = ["Check In", "Lunch Break", "End Lunch", "Check Out"].map((label, index) => `<div class="timeline-step"><span class="step-dot">${index + 1}</span><strong>${label}</strong><time>Pending</time></div>`).join("");
+    el("punchGrid").innerHTML = "";
     el("selfWorkReport").value = "";
     el("selfWorkReport").disabled = true;
     el("saveSelfReport").disabled = true;
@@ -831,15 +827,7 @@ function renderSelfCheckin() {
   if (el("personalReason")) el("personalReason").value = checkinDrafts.personalReason || "";
   if (el("lateCheckInReason")) el("lateCheckInReason").value = checkinDrafts.lateReason || "";
   if (el("lateLunchReturnReason")) el("lateLunchReturnReason").value = checkinDrafts.lunchReturnReason || "";
-  const heroMetrics = workHeroMetrics(entry);
-  const statusCards = [
-    { icon: "log-in", label: "Check In", value: entry.morningIn ? formatPunchTime(entry.morningIn) : "--:--", state: entry.morningIn ? "Completed" : "Pending", tone: "green" },
-    { icon: "coffee", label: "Lunch Break", value: lunch?.start ? (lunch?.end ? formatHeroDuration(lunchHours(entry)) : "In progress") : "Not started", state: lunch?.end ? "Completed" : lunch?.start ? "Active" : "Pending", tone: "orange" },
-    { icon: "briefcase-business", label: "Personal Out", value: formatHeroDuration(personalHours(entry, true)), state: activePersonal ? "Active" : personalBreaks.length ? "Recorded" : "Not started", tone: "purple" },
-    { icon: "log-out", label: "Check Out", value: entry.finalOut ? formatPunchTime(entry.finalOut) : "--:--", state: entry.finalOut ? "Completed" : "Pending", tone: "blue" },
-    { icon: "timer-reset", label: "Overtime", value: formatHeroDuration(heroMetrics.overtime), state: heroMetrics.overtime > 0 ? "Active" : "Starts after 8h", tone: "red" },
-  ];
-  el("punchGrid").innerHTML = statusCards.map((card) => `<div class="work-status-card tone-${card.tone}"><span class="work-status-icon"><i data-lucide="${card.icon}"></i></span><div><strong>${card.label}</strong><b>${card.value}</b><small>${card.state}</small></div></div>`).join("");
+  el("punchGrid").innerHTML = "";
   el("selfWorkReport").value = checkinDrafts.work[draftKey] ?? entry.work ?? "";
   el("selfReportState").textContent = reportSubmitted(entry) ? `Submitted${entry.reportSubmittedAt ? ` · ${formatDhakaTime(new Date(entry.reportSubmittedAt))}` : ""}` : "Not submitted";
   el("reportReminder").hidden = !entry.morningIn || reportSubmitted(entry);

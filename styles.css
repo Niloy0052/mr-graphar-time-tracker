@@ -983,6 +983,60 @@ textarea:focus {
   .work-status-card { min-height: 88px; }
 }
 
+/* Compact employee clock requested for the final dashboard layout. */
+.simple-checkin-layout { max-width: 960px; }
+.work-hero-stage {
+  min-height: 410px;
+  padding: 20px 22px 16px;
+  grid-template-columns: minmax(118px, .8fr) minmax(300px, 1.65fr) minmax(118px, .8fr);
+  gap: 16px;
+}
+.work-hero-stage::before { width: 390px; height: 390px; }
+.hero-side-card { min-height: 128px; padding: 16px 10px; gap: 6px; border-radius: 14px; }
+.hero-side-card > svg { width: 25px; height: 25px; }
+.hero-side-card strong { font-size: 16px; }
+.work-progress-ring { width: min(310px, 34vw); padding: 11px; }
+.work-progress-inner { padding: 28px 22px 18px; }
+.hero-status-pill { min-width: 76px; padding: 5px 10px; font-size: 9px; }
+.hero-primary-time { margin-top: 2px; font-size: clamp(28px, 3vw, 36px); }
+.hero-primary-target { margin-top: 4px; font-size: 11px; }
+.hero-progress-copy { margin-top: 3px; font-size: 10px; }
+.hero-action-button { width: min(300px, 88%); min-height: 50px; margin-top: 13px; }
+.hero-action-button span { font-size: 14px; }
+.hero-live-message { margin-top: 7px !important; }
+
+.office-character-scene { width: 205px; height: 112px; margin: 1px auto 0; overflow: visible; }
+.office-character-scene > img { width: 100%; height: 100%; display: block; object-fit: contain; object-position: center bottom; filter: drop-shadow(0 7px 8px rgba(21,54,91,.12)); animation: character-breathe 2.8s ease-in-out infinite; }
+.office-character-scene .scene-away-mark { inset: 29px auto auto 76px; }
+.hero-state-lunch .office-character-scene > img,
+.hero-state-late-lunch .office-character-scene > img { transform: translateY(2px) rotate(-1deg); }
+.hero-state-personal .office-character-scene > img { display: none; }
+.hero-state-complete .office-character-scene > img { transform: translateY(-2px); }
+
+.break-action-row { max-width: 500px; padding: 8px; gap: 7px; border-radius: 9px; }
+.break-action-row input, .break-action-row select { height: 34px; }
+.break-button { min-height: 34px; padding-inline: 10px; font-size: 9px; }
+.break-action-row label span { font-size: 7px; }
+#punchGrid, .remember-strip { display: none !important; }
+
+@media (max-width: 980px) {
+  .work-hero-stage { grid-template-columns: 112px minmax(285px, 1fr) 112px; gap: 10px; padding-inline: 12px; }
+  .work-progress-ring { width: min(300px, 40vw); }
+}
+
+@media (max-width: 760px) {
+  .work-hero-stage { grid-template-columns: 1fr 1fr; padding: 16px 9px; }
+  .work-progress-ring { width: min(300px, 78vw); }
+  .hero-side-card { min-height: 105px; }
+  .break-action-row { max-width: 420px; }
+}
+
+@media (max-width: 470px) {
+  .work-progress-ring { width: min(280px, 82vw); }
+  .office-character-scene { width: 178px; height: 98px; }
+  .hero-primary-time { font-size: 29px; }
+}
+
 @media (max-width: 1280px) {
   .leave-form { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .leave-form .primary-button { width: 100%; }
