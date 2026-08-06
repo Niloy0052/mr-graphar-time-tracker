@@ -931,10 +931,11 @@ function reportRows(period) {
   const entries = Object.values(state.entries).filter((entry) => entry.date.startsWith(period));
   return visibleMembers().map((member) => {
     const own = entries.filter((entry) => entry.memberId === member.id);
-    const attendanceEntries = own.filter((entry) => !officeDay(entry.date).closed);
-    const total = own.reduce((sum, entry) => sum + reportableHours(entry), 0);
-    const lunch = own.reduce((sum, entry) => sum + lunchHours(entry), 0);
-    const personal = own.reduce((sum, entry) => sum + personalHours(entry), 0);
+    const finalized = own.filter((entry) => entry.date !== localDate() || entry.attendance !== "Present" || entry.finalOut);
+    const attendanceEntries = finalized.filter((entry) => !officeDay(entry.date).closed);
+    const total = finalized.reduce((sum, entry) => sum + entryHours(entry, false), 0);
+    const lunch = finalized.reduce((sum, entry) => sum + lunchHours(entry, false), 0);
+    const personal = finalized.reduce((sum, entry) => sum + personalHours(entry, false), 0);
     const present = attendanceEntries.filter((entry) => entry.attendance === "Present").length;
     const overtime = Math.max(0, total - (present * DAILY_OVERTIME_THRESHOLD_HOURS));
     return {
