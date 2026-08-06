@@ -371,6 +371,7 @@ function leaveUsage(memberId, year = localDate().slice(0, 4)) {
   return { used, remaining: Math.max(0, YEARLY_LEAVE_LIMIT - used), over: Math.max(0, used - YEARLY_LEAVE_LIMIT), limit: YEARLY_LEAVE_LIMIT, year };
 }
 function leaveUsageLabel(usage) {
+  if (usage.over > 0) return `${usage.used}/${usage.limit} days used · ${usage.over} days over limit`;
   return `${usage.used}/${usage.limit} days used · ${usage.remaining} days remaining`;
 }
 function leaveUsageClass(usage) {
@@ -1432,7 +1433,7 @@ function renderLeave() {
     <article><span>Yearly limit</span><strong>${YEARLY_LEAVE_LIMIT}</strong><small>${overLimitCount ? `${overLimitCount} over limit` : "All within limit"}</small></article>`;
   el("leaveBalanceList").innerHTML = leaveBalances.map(({ member, usage }) => {
     const percent = Math.min(100, Math.round((usage.used / usage.limit) * 100));
-    const note = usage.over > 0 ? `${usage.over} days over limit` : `${usage.remaining} days remaining`;
+    const note = usage.over > 0 ? `Over limit by ${usage.over} days` : `${usage.remaining} days remaining`;
     return `<article class="leave-balance-card ${leaveUsageClass(usage)}" data-scroll-leave="${member.id}" tabindex="0" role="button" aria-label="Show ${escapeHtml(member.name)} leave records">
       <div class="leave-balance-person">${avatar(member)}<div><strong>${escapeHtml(member.name)}</strong><small>${accountCode(member)} · ${usage.year}</small></div></div>
       <div class="leave-progress" aria-label="${escapeHtml(member.name)} leave usage"><span style="width:${percent}%"></span></div>
@@ -1449,7 +1450,7 @@ function renderLeave() {
     .filter(({ rows }) => rows.length)
     .sort((a, b) => b.usage.used - a.usage.used || a.member.name.localeCompare(b.member.name));
   el("leaveRecordGroups").innerHTML = membersWithLeaveRows.length ? membersWithLeaveRows.map(({ member, rows, usage }) => {
-    const note = usage.over > 0 ? `${usage.over} days over limit` : `${usage.remaining} days remaining`;
+    const note = usage.over > 0 ? `Over limit by ${usage.over} days` : `${usage.remaining} days remaining`;
     return `<article class="leave-record-group ${leaveUsageClass(usage)}" id="leave-record-${member.id}">
       <div class="leave-record-group-head">
         <div class="leave-record-person">${avatar(member)}<div><strong>${escapeHtml(member.name)}</strong><small>${accountCode(member)} · ${usage.used}/${usage.limit} days used · ${escapeHtml(note)}</small></div></div>
