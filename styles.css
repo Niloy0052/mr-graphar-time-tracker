@@ -814,6 +814,12 @@ textarea:focus {
 .employee-header-metrics svg { width: 17px; color: #087cff; }
 .employee-header-metrics span { color: #64758c; font-size: 10px; font-weight: 750; }
 .employee-header-metrics strong { margin-top: 4px; color: #087cff; font-size: 19px; font-variant-numeric: tabular-nums; }
+.session-breakdown-metrics { grid-template-columns: repeat(4, minmax(112px, 1fr)); }
+.session-breakdown-metrics > div { padding: 8px 12px; display: grid; grid-template-columns: 22px 1fr; column-gap: 7px; align-content: center; }
+.session-breakdown-metrics > div:first-child { padding-left: 12px; display: grid; align-items: initial; color: inherit; }
+.session-breakdown-metrics svg { grid-row: 1 / span 2; width: 18px; height: 18px; align-self: center; }
+.session-breakdown-metrics span { white-space: nowrap; }
+.session-breakdown-metrics strong { margin-top: 2px; font-size: 14px; }
 
 .next-action { margin-top: 14px; padding: 0; border: 1px solid #dbe8f7; border-radius: 18px; overflow: hidden; background: #fff; text-align: initial; }
 .next-action.workday-complete { padding: 0; background: #fff; text-align: initial; }
@@ -941,6 +947,8 @@ textarea:focus {
   .worker-summary { align-items: flex-start; flex-direction: column; }
   .employee-header-metrics { width: 100%; margin-left: 0; grid-template-columns: 1.4fr 1fr 1fr; }
   .employee-header-metrics > div:first-child { border-left: 0; padding-left: 0; }
+  .session-breakdown-metrics { grid-template-columns: repeat(4, minmax(100px, 1fr)); }
+  .session-breakdown-metrics > div:first-child { padding-left: 10px; }
   .work-policy-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .work-policy-grid > div:nth-of-type(2) { border-right: 0; }
   .work-policy-grid > div:nth-of-type(-n+2) { border-bottom: 1px solid #e4ecf6; }
@@ -959,6 +967,8 @@ textarea:focus {
   .employee-header-metrics > div { padding: 8px 10px; }
   .employee-header-metrics > div:first-child { grid-column: 1 / -1; border-bottom: 1px solid #e2ebf7; }
   .employee-header-metrics > div:nth-child(2) { border-left: 0; }
+  .session-breakdown-metrics { grid-template-columns: 1fr 1fr; }
+  .session-breakdown-metrics > div:first-child { grid-column: auto; padding-left: 10px; }
   .work-policy-grid { grid-template-columns: 1fr 1fr; padding: 7px; }
   .work-policy-grid > div { padding: 9px 7px; grid-template-columns: 24px 1fr; }
   .work-policy-grid svg { width: 19px; height: 19px; }

@@ -665,6 +665,39 @@ function formatHeroDuration(hours) {
   return `${pad(Math.floor(totalMinutes / 60))}h ${pad(totalMinutes % 60)}m`;
 }
 
+function sessionOverlapHours(start, end, awayStart, awayEnd) {
+  if (!start || !end || !awayStart || !awayEnd) return 0;
+  const startMinutes = minutesAt(start);
+  const endMinutes = minutesAt(end);
+  const awayStartMinutes = minutesAt(awayStart);
+  const awayEndMinutes = minutesAt(awayEnd);
+  if (endMinutes < startMinutes || awayEndMinutes < awayStartMinutes) return 0;
+  return Math.max(0, Math.min(endMinutes, awayEndMinutes) - Math.max(startMinutes, awayStartMinutes)) / 60;
+}
+
+function effectiveSessionHours(entry, start, end, excludeLateMorning = false) {
+  if (!start || !end) return 0;
+  const away = [...personalSessions(entry), ...offlineSessions(entry)].reduce((sum, item) => {
+    const awayEnd = item.end || (entry.date === localDate() ? currentTimeValue() : "");
+    return sum + sessionOverlapHours(start, end, item.start, awayEnd);
+  }, 0);
+  const lateExcluded = excludeLateMorning ? lateMorningExcludedHours(entry, end) : 0;
+  return Math.max(0, timeDifference(start, end) - away - lateExcluded);
+}
+
+function workSessionBreakdown(entry) {
+  const lunch = lunchSession(entry);
+  const liveEnd = entry.finalOut || (entry.date === localDate() && entry.morningIn ? currentTimeValue() : "");
+  const morningEnd = lunch?.start || liveEnd;
+  const afternoonEnd = lunch?.end ? liveEnd : "";
+  return {
+    morning: effectiveSessionHours(entry, entry.morningIn, morningEnd, true),
+    lunch: lunchHours(entry, true),
+    afternoon: effectiveSessionHours(entry, lunch?.end || entry.afternoonIn, afternoonEnd),
+    personal: personalHours(entry, true),
+  };
+}
+
 function workHeroMetrics(entry) {
   const effective = liveEntryHours(entry);
   const required = DAILY_OVERTIME_THRESHOLD_HOURS;
@@ -802,7 +835,8 @@ function renderSelfCheckin() {
   el("saveSelfReport").disabled = false;
   const ownLeaveUsage = leaveUsage(member.id);
   const lateMinutes = lateArrivalMinutes(entry);
-  el("selectedMemberCard").innerHTML = `<div class="selected-member-profile">${avatar(member)}<div><div class="employee-name-line"><strong>${member.name}</strong>${statusBadge(entry.attendance || "Pending")}</div><small>${accountCode(member)} · ${entry.morningIn ? `Checked in at ${formatPunchTime(entry.morningIn)}` : entry.attendance || "Not marked"}</small>${lateMinutes ? `<small class="employee-late-line"><i data-lucide="clock-alert"></i>${lateMinutes} minutes late</small>` : ""}<small class="leave-balance-mini ${leaveUsageClass(ownLeaveUsage)}">Leave: ${leaveUsageLabel(ownLeaveUsage)}</small></div></div><div class="employee-header-metrics"><div><i data-lucide="calendar-days"></i><span>${formatDhakaDate(today, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</span></div><div><span>Current Time</span><strong id="selfLiveClock">${formatDhakaClock()}</strong></div><div><span>Effective Work Time</span><strong id="todayHoursLive">${formatHeroDuration(liveEntryHours(entry))}</strong></div></div>`;
+  const sessionBreakdown = workSessionBreakdown(entry);
+  el("selectedMemberCard").innerHTML = `<div class="selected-member-profile">${avatar(member)}<div><div class="employee-name-line"><strong>${member.name}</strong>${statusBadge(entry.attendance || "Pending")}</div><small>${accountCode(member)} · ${entry.morningIn ? `Checked in at ${formatPunchTime(entry.morningIn)}` : entry.attendance || "Not marked"}</small>${lateMinutes ? `<small class="employee-late-line"><i data-lucide="clock-alert"></i>${lateMinutes} minutes late</small>` : ""}<small class="leave-balance-mini ${leaveUsageClass(ownLeaveUsage)}">Leave: ${leaveUsageLabel(ownLeaveUsage)}</small></div></div><div class="employee-header-metrics session-breakdown-metrics"><div><i data-lucide="sunrise"></i><span>Check In → Lunch</span><strong id="morningWorkLive">${formatHeroDuration(sessionBreakdown.morning)}</strong></div><div><i data-lucide="coffee"></i><span>Lunch Break</span><strong id="lunchBreakLive">${formatHeroDuration(sessionBreakdown.lunch)}</strong></div><div><i data-lucide="sunset"></i><span>End Lunch → Out</span><strong id="afternoonWorkLive">${formatHeroDuration(sessionBreakdown.afternoon)}</strong></div><div><i data-lucide="briefcase-business"></i><span>Personal Out</span><strong id="personalOutLive">${formatHeroDuration(sessionBreakdown.personal)}</strong></div></div>`;
   const lunch = lunchSession(entry);
   const lunchActive = Boolean(lunch?.start && !lunch.end);
   const lunchReturnLocked = isLunchReturnLockedNow(entry);
@@ -2275,13 +2309,17 @@ function updateClock() {
   const now = new Date();
   const time = formatDhakaClock(now);
   el("liveClock").textContent = time;
-  if (el("selfLiveClock")) el("selfLiveClock").textContent = time;
   if (selectedSelfMemberId) {
     const liveEntry = getEntry(localDate(), selectedSelfMemberId);
     const duration = formatDuration(liveEntryHours(liveEntry));
     const hero = workHeroMetrics(liveEntry);
+    const sessions = workSessionBreakdown(liveEntry);
     if (el("trackedLive")) el("trackedLive").textContent = duration;
     if (el("todayHoursLive")) el("todayHoursLive").textContent = formatHeroDuration(hero.effective);
+    if (el("morningWorkLive")) el("morningWorkLive").textContent = formatHeroDuration(sessions.morning);
+    if (el("lunchBreakLive")) el("lunchBreakLive").textContent = formatHeroDuration(sessions.lunch);
+    if (el("afternoonWorkLive")) el("afternoonWorkLive").textContent = formatHeroDuration(sessions.afternoon);
+    if (el("personalOutLive")) el("personalOutLive").textContent = formatHeroDuration(sessions.personal);
     if (el("heroProgressRing")) el("heroProgressRing").style.setProperty("--work-progress", `${hero.progress * 3.6}deg`);
     if (el("heroRemainingTime")) el("heroRemainingTime").textContent = formatHeroDuration(hero.remaining);
     if (el("heroStatus")) el("heroStatus").textContent = hero.label;
