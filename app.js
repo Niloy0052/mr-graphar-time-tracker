@@ -54,6 +54,10 @@ function formatStoredDate(value) {
   const [year, month, day] = value.split("-").map(Number);
   return formatDhakaDate(new Date(Date.UTC(year, month - 1, day, 6)), { day: "2-digit", month: "short", year: "numeric" });
 }
+function formatMonthCellDate(value) {
+  const [year, month, day] = value.split("-").map(Number);
+  return formatDhakaDate(new Date(Date.UTC(year, month - 1, day, 6)), { day: "2-digit", month: "short" });
+}
 
 function defaultState() {
   const members = Array.from({ length: 8 }, (_, i) => displayMember({ id: `E${pad(i + 1)}`, name: DEFAULT_EMPLOYEE_NAMES[i], color: COLORS[i], photo: "" }));
@@ -958,13 +962,22 @@ function renderReports() {
   el("reportStats").innerHTML = cards.map(([label, value, unit]) => `<article class="stat-card"><div><p>${label}</p><strong>${value}</strong><small>${unit}</small></div></article>`).join("");
   const [yearNumber, monthNumber] = month.split("-").map(Number);
   const daysInMonth = new Date(yearNumber, monthNumber, 0).getDate();
+  const visibleMemberIds = new Set(visibleMembers().map((member) => member.id));
   el("monthStrip").innerHTML = Array.from({ length: daysInMonth }, (_, index) => {
     const day = index + 1;
     const date = `${month}-${pad(day)}`;
-    const dailyEntries = Object.values(state.entries).filter((entry) => entry.date === date && memberById(entry.memberId));
+    const daySchedule = officeDay(date);
+    const dailyEntries = Object.values(state.entries).filter((entry) => entry.date === date && visibleMemberIds.has(entry.memberId));
     const hours = dailyEntries.reduce((sum, entry) => sum + reportableHours(entry), 0);
     const present = dailyEntries.filter((entry) => entry.attendance === "Present").length;
-    return `<div class="month-cell"><span>Day ${day}</span><strong>${formatHours(hours)}</strong><small>${present} present</small></div>`;
+    const closedClass = daySchedule.closed ? ` is-${daySchedule.type === "holiday" ? "holiday" : "weekly-off"}` : "";
+    const title = `Day ${day} · ${formatMonthCellDate(date)}`;
+    if (daySchedule.closed) {
+      const status = daySchedule.type === "weekly" ? "Friday Off" : "Office Holiday";
+      const detail = present ? `${formatHours(hours)} · ${present} present` : escapeHtml(daySchedule.name || status);
+      return `<div class="month-cell${closedClass}"><span>${title}</span><strong>${status}</strong><small>${detail}</small></div>`;
+    }
+    return `<div class="month-cell"><span>${title}</span><strong>${formatHours(hours)}</strong><small>${present} present</small></div>`;
   }).join("");
   el("reportTableBody").innerHTML = rows.map((r) => `<tr><td><div class="table-member">${avatar(r.member)}<div><strong>${r.member.name}</strong><small>${accountCode(r.member)}</small></div></div></td><td>${r.present}</td><td>${r.leave}</td><td><strong>${formatHours(r.total)}</strong></td><td>${formatHours(r.lunch)}</td><td>${formatHours(r.personal)}</td><td>${r.late}</td><td>${r.lateReturn}</td><td>${r.early}</td><td>${formatHours(r.overtime)}</td><td>${r.completed}</td></tr>`).join("");
 }
