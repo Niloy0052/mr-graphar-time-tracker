@@ -8,6 +8,7 @@ const CHECK_IN_CUTOFF = "09:20";
 const LUNCH_START_TIME = "14:00";
 const LUNCH_BREAK_LIMIT_MINUTES = 60;
 const MORNING_WORK_COUNT_CUTOFF = "10:00";
+const OFFICE_RULE_EFFECTIVE_DATE = "2026-08-06";
 const YEARLY_LEAVE_LIMIT = 10;
 const COLORS = ["#0080ff", "#32cd32", "#006fdc", "#22b82a", "#3499ff", "#189b21", "#0064c8", "#51d751", "#228dde", "#26ad2c"];
 const DEFAULT_EMPLOYEE_NAMES = ["Niloy", "Shipto", "Ornob", "Tonmoy", "Nondo", "Srabonti", "Sanjida", "Roudra"];
@@ -262,6 +263,7 @@ function officeHours(entry, includeActive = false) {
 }
 
 function lateMorningExcludedHours(entry, end) {
+  if ((entry?.date || "") < OFFICE_RULE_EFFECTIVE_DATE) return 0;
   if (!entry?.morningIn || !end || minutesAt(entry.morningIn) <= minutesAt(MORNING_WORK_COUNT_CUTOFF)) return 0;
   const exclusionEnd = minutesAt(end) > minutesAt(LUNCH_START_TIME) ? LUNCH_START_TIME : end;
   if (minutesAt(exclusionEnd) <= minutesAt(entry.morningIn)) return 0;
@@ -296,7 +298,7 @@ function workedIntervals(entry, includeActive = false) {
   if (!end) return [];
   let intervals = [{ start: entry.morningIn, end }];
   const exclusions = [...entryBreaks(entry)];
-  if (minutesAt(entry.morningIn) > minutesAt(MORNING_WORK_COUNT_CUTOFF)) exclusions.push({ start: entry.morningIn, end: LUNCH_START_TIME });
+  if ((entry.date || "") >= OFFICE_RULE_EFFECTIVE_DATE && minutesAt(entry.morningIn) > minutesAt(MORNING_WORK_COUNT_CUTOFF)) exclusions.push({ start: entry.morningIn, end: LUNCH_START_TIME });
   exclusions.forEach((item) => {
     const stop = item.end || (includeActive && entry.date === localDate() ? currentTimeValue() : "");
     if (!item.start || !stop) return;
