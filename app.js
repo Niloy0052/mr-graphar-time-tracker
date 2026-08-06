@@ -748,9 +748,24 @@ function workHeroMetrics(entry) {
   return { effective, required, remaining, overtime, progress, lunch, lunchActive, lunchElapsed, lunchLimit, activeLunchLateMinutes, activePersonal, personalElapsed, key, label, message, primaryHours, primaryLimit };
 }
 
-function officeCharacterScene(status) {
-  return `<div class="office-character-scene state-${status}" aria-hidden="true">
-    <img src="assets/office-worker.png" alt="" />
+function officeCharacterVisual(metrics) {
+  const completedHours = Math.max(0, Math.floor(Number(metrics?.effective || 0)));
+  const workingAsset = completedHours % 2 === 0 ? "employee-working-focus.png" : "employee-working-idea.png";
+  const justCheckedIn = metrics?.key === "working" && Number(metrics?.effective || 0) < (10 / 60);
+  let asset = workingAsset;
+  if (metrics?.key === "ready" || justCheckedIn) asset = "employee-checked-in.png";
+  else if (metrics?.key === "lunch" || metrics?.key === "late-lunch") asset = Number(metrics?.lunchElapsed || 0) < (10 / 60) ? "employee-lunch-eating.png" : "employee-lunch-rest.png";
+  else if (metrics?.key === "personal") asset = "employee-personal-out.png";
+  else if (metrics?.key === "complete") asset = "employee-checked-out.png";
+  else if (metrics?.key === "back") asset = "employee-back-to-work.png";
+  const typing = ["working", "overtime"].includes(metrics?.key) && !justCheckedIn;
+  return { asset: `assets/${asset}`, typing };
+}
+
+function officeCharacterScene(metrics) {
+  const visual = officeCharacterVisual(metrics);
+  return `<div class="office-character-scene state-${metrics.key} ${visual.typing ? "is-typing" : ""}" id="heroCharacterScene" aria-hidden="true">
+    <img src="${visual.asset}" id="heroCharacterImage" alt="" />
     <span class="typing-keyboard-glow"></span>
     <span class="typing-motion typing-motion-one"></span>
     <span class="typing-motion typing-motion-two"></span>
@@ -782,7 +797,7 @@ function renderWorkHero(entry, action, schedule, controls = {}) {
         <div class="work-progress-ring" id="heroProgressRing" style="--work-progress:${metrics.progress * 3.6}deg">
           <div class="work-progress-inner">
             <span class="hero-status-pill" id="heroStatus">${metrics.label}</span>
-            ${officeCharacterScene(metrics.key)}
+            ${officeCharacterScene(metrics)}
             <strong class="hero-primary-time" id="heroPrimaryTime">${primaryTime}</strong>
             <span class="hero-primary-target" id="heroPrimaryTarget">${primaryTarget}</span>
             <b class="hero-progress-copy" id="heroProgressCopy">${progressCopy}</b>
@@ -2328,6 +2343,11 @@ function updateClock() {
     if (el("heroPrimaryTarget")) el("heroPrimaryTarget").textContent = hero.lunchActive ? `/ ${formatHeroDuration(hero.lunchLimit)}` : hero.activePersonal ? "Timer paused" : `/ ${formatHeroDuration(hero.required)}`;
     if (el("heroProgressCopy")) el("heroProgressCopy").textContent = hero.key === "overtime" ? `+${formatHeroDuration(hero.overtime)} overtime` : hero.key === "late-lunch" ? "Return to resume work" : `${Math.round(hero.progress)}% Completed`;
     if (el("heroLunchValue")) el("heroLunchValue").textContent = hero.lunchActive ? formatHeroDuration(hero.lunchElapsed) : hero.lunch?.end ? "Completed" : "Not started";
+    const characterVisual = officeCharacterVisual(hero);
+    if (el("heroCharacterImage") && el("heroCharacterImage").getAttribute("src") !== characterVisual.asset) el("heroCharacterImage").setAttribute("src", characterVisual.asset);
+    if (el("heroCharacterScene")) {
+      el("heroCharacterScene").className = `office-character-scene state-${hero.key} ${characterVisual.typing ? "is-typing" : ""}`;
+    }
     maybeShowWorkMilestone(liveEntry, memberById(selectedSelfMemberId));
   }
   document.querySelectorAll("[data-live-hours-member]").forEach((node) => {

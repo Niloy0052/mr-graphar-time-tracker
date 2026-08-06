@@ -1008,17 +1008,19 @@ textarea:focus {
 .work-progress-ring { width: min(310px, 34vw); padding: 11px; }
 .work-progress-inner { padding: 28px 22px 18px; }
 .hero-status-pill { min-width: 76px; padding: 5px 10px; font-size: 9px; }
-.hero-primary-time { margin-top: 2px; font-size: clamp(28px, 3vw, 36px); }
+.hero-primary-time { margin-top: 2px; font-size: clamp(24px, 2.6vw, 31px); }
 .hero-primary-target { margin-top: 4px; font-size: 11px; }
 .hero-progress-copy { margin-top: 3px; font-size: 10px; }
 .hero-action-button { width: min(300px, 88%); min-height: 50px; margin-top: 13px; }
 .hero-action-button span { font-size: 14px; }
 .hero-live-message { margin-top: 7px !important; }
 
-.office-character-scene { width: 205px; height: 112px; margin: 1px auto 0; overflow: visible; }
+.office-character-scene { width: 238px; height: 136px; margin: 0 auto -4px; overflow: visible; }
 .office-character-scene > img { width: 100%; height: 100%; display: block; object-fit: contain; object-position: center bottom; filter: drop-shadow(0 7px 8px rgba(21,54,91,.12)); animation: character-breathe 2.8s ease-in-out infinite; }
-.typing-keyboard-glow { position: absolute; left: 53%; bottom: 14%; width: 31%; height: 9%; border-radius: 50%; background: rgba(22,126,255,.18); filter: blur(5px); animation: keyboard-glow .78s ease-in-out infinite alternate; }
-.typing-motion { position: absolute; width: 11px; height: 3px; border-radius: 99px; background: #1680ff; opacity: 0; transform-origin: left center; animation: typing-tap 1.05s ease-out infinite; }
+.typing-keyboard-glow { display: none; position: absolute; left: 53%; bottom: 14%; width: 31%; height: 9%; border-radius: 50%; background: rgba(22,126,255,.18); filter: blur(5px); animation: keyboard-glow .78s ease-in-out infinite alternate; }
+.typing-motion { display: none; position: absolute; width: 11px; height: 3px; border-radius: 99px; background: #1680ff; opacity: 0; transform-origin: left center; animation: typing-tap 1.05s ease-out infinite; }
+.office-character-scene.is-typing .typing-keyboard-glow,
+.office-character-scene.is-typing .typing-motion { display: block; }
 .typing-motion-one { left: 49%; top: 67%; rotate: -28deg; }
 .typing-motion-two { left: 54%; top: 64%; rotate: -8deg; animation-delay: .2s; }
 .typing-motion-three { left: 58%; top: 68%; rotate: 20deg; animation-delay: .42s; }
@@ -1029,7 +1031,7 @@ textarea:focus {
 .hero-state-late-lunch .typing-keyboard-glow, .hero-state-late-lunch .typing-motion,
 .hero-state-personal .typing-keyboard-glow, .hero-state-personal .typing-motion,
 .hero-state-complete .typing-keyboard-glow, .hero-state-complete .typing-motion { display: none; }
-.hero-state-personal .office-character-scene > img { display: none; }
+.hero-state-personal .office-character-scene > img { transform: translateY(-1px); }
 .hero-state-complete .office-character-scene > img { transform: translateY(-2px); }
 
 .break-action-row { max-width: 500px; padding: 8px; gap: 7px; border-radius: 9px; }
@@ -1052,8 +1054,8 @@ textarea:focus {
 
 @media (max-width: 470px) {
   .work-progress-ring { width: min(280px, 82vw); }
-  .office-character-scene { width: 178px; height: 98px; }
-  .hero-primary-time { font-size: 29px; }
+  .office-character-scene { width: 205px; height: 116px; }
+  .hero-primary-time { font-size: 26px; }
 }
 
 @keyframes keyboard-glow { to { opacity: .35; transform: scaleX(.84); } }
