@@ -660,6 +660,112 @@ function formatDuration(hours) {
   return `${pad(hh)}:${pad(mm)}:${pad(ss)}`;
 }
 
+function formatHeroDuration(hours) {
+  const totalMinutes = Math.max(0, Math.floor(Number(hours || 0) * 60));
+  return `${pad(Math.floor(totalMinutes / 60))}h ${pad(totalMinutes % 60)}m`;
+}
+
+function workHeroMetrics(entry) {
+  const effective = liveEntryHours(entry);
+  const required = DAILY_OVERTIME_THRESHOLD_HOURS;
+  const remaining = Math.max(0, required - effective);
+  const overtime = Math.max(0, effective - required);
+  const progress = Math.min(100, Math.max(0, (effective / required) * 100));
+  const lunch = lunchSession(entry);
+  const lunchActive = Boolean(lunch?.start && !lunch.end);
+  const activePersonal = personalSessions(entry).findLast((item) => item.start && !item.end);
+  const lunchElapsed = lunchHours(entry, true);
+  const personalElapsed = personalHours(entry, true);
+  const lunchLimit = lunchBreakLimitMinutes(entry.date) / 60;
+  const activeLunchLateMinutes = lunchActive ? Math.max(0, Math.floor((lunchElapsed - lunchLimit) * 60)) : lunchLateMinutes(entry);
+  let key = "ready";
+  let label = "READY";
+  let message = "Check in when you are ready to begin.";
+  if (entry.finalOut) {
+    key = "complete";
+    label = "WORK COMPLETED";
+    message = "Great job! Your workday has been saved.";
+  } else if (activePersonal) {
+    key = "personal";
+    label = "PERSONAL OUT";
+    message = "Work time is paused until you return.";
+  } else if (lunchActive && activeLunchLateMinutes > 0) {
+    key = "late-lunch";
+    label = "LATE RETURN";
+    message = `${activeLunchLateMinutes} minutes over the allowed lunch break.`;
+  } else if (lunchActive) {
+    key = "lunch";
+    label = "LUNCH BREAK";
+    message = "Enjoy your break. Work time is paused.";
+  } else if (overtime > 0) {
+    key = "overtime";
+    label = "OVERTIME";
+    message = "You're now working overtime.";
+  } else if (entry.morningIn && lunch?.end) {
+    key = "back";
+    label = "BACK TO WORK";
+    message = "Welcome back! Let's continue.";
+  } else if (entry.morningIn) {
+    key = "working";
+    label = "WORKING";
+    message = "You're making great progress today.";
+  }
+  const primaryHours = lunchActive ? lunchElapsed : activePersonal ? personalElapsed : effective;
+  const primaryLimit = lunchActive ? lunchLimit : activePersonal ? 0 : required;
+  return { effective, required, remaining, overtime, progress, lunch, lunchActive, lunchElapsed, lunchLimit, activeLunchLateMinutes, activePersonal, personalElapsed, key, label, message, primaryHours, primaryLimit };
+}
+
+function officeCharacterScene(status) {
+  return `<div class="office-character-scene state-${status}" aria-hidden="true">
+    <div class="scene-window"><span></span><span></span><span></span></div>
+    <div class="scene-clock"><i></i><b></b></div>
+    <div class="scene-plant"><i></i><i></i><i></i><b></b></div>
+    <div class="scene-person"><span class="person-hair"></span><span class="person-head"><i></i><b></b></span><span class="person-body"></span><span class="person-arm arm-left"></span><span class="person-arm arm-right"></span></div>
+    <div class="scene-desk"><span class="scene-laptop"></span><span class="scene-cup"></span></div>
+    <div class="scene-away-mark"><i data-lucide="footprints"></i></div>
+  </div>`;
+}
+
+function renderWorkHero(entry, action, schedule, controls = {}) {
+  const metrics = workHeroMetrics(entry);
+  const currentHour = Number(dhakaParts().hour);
+  const dayPhase = metrics.key === "overtime" ? "overtime" : currentHour < 12 ? "morning" : currentHour < 17 ? "afternoon" : "evening";
+  const lunchStatus = metrics.lunchActive ? formatHeroDuration(metrics.lunchElapsed) : metrics.lunch?.end ? "Completed" : "Not started";
+  const lunchTone = metrics.activeLunchLateMinutes > 0 ? "late" : metrics.lunchActive ? "active" : "";
+  const primaryTime = metrics.key === "late-lunch" ? `${metrics.activeLunchLateMinutes}m late` : formatHeroDuration(metrics.primaryHours);
+  const primaryTarget = metrics.lunchActive ? `/ ${formatHeroDuration(metrics.lunchLimit)}` : metrics.activePersonal ? "Timer paused" : `/ ${formatHeroDuration(metrics.required)}`;
+  const progressCopy = metrics.key === "overtime" ? `+${formatHeroDuration(metrics.overtime)} overtime` : metrics.key === "late-lunch" ? "Return to resume work" : `${Math.round(metrics.progress)}% Completed`;
+  return `<div class="employee-work-dashboard hero-state-${metrics.key} hero-phase-${dayPhase}">
+    <div class="work-policy-grid">
+      <div><i data-lucide="building-2"></i><span>Office Hours</span><strong>${formatPunchTime(schedule.start)} – ${formatPunchTime(schedule.end)}</strong></div>
+      <div><i data-lucide="clock-alert"></i><span>Late After</span><strong>${formatPunchTime(schedule.start)}</strong></div>
+      <div><i data-lucide="lock-keyhole"></i><span>Check-in Closes</span><strong>${formatPunchTime(schedule.cutoff)}</strong></div>
+      <div><i data-lucide="briefcase-business"></i><span>Required Work</span><strong>${pad(metrics.required)} Effective Hours</strong></div>
+      <p><i data-lucide="circle-alert"></i>Check-in after ${formatPunchTime(MORNING_WORK_COUNT_CUTOFF)} will not count as morning work time.</p>
+    </div>
+    <div class="work-hero-stage">
+      <aside class="hero-side-card remaining-card"><i data-lucide="clock-3"></i><span>Remaining Work Time</span><strong id="heroRemainingTime">${formatHeroDuration(metrics.remaining)}</strong><small>To complete ${metrics.required}h</small></aside>
+      <div class="work-progress-center">
+        <div class="work-progress-ring" id="heroProgressRing" style="--work-progress:${metrics.progress * 3.6}deg">
+          <div class="work-progress-inner">
+            <span class="hero-status-pill" id="heroStatus">${metrics.label}</span>
+            ${officeCharacterScene(metrics.key)}
+            <strong class="hero-primary-time" id="heroPrimaryTime">${primaryTime}</strong>
+            <span class="hero-primary-target" id="heroPrimaryTarget">${primaryTarget}</span>
+            <b class="hero-progress-copy" id="heroProgressCopy">${progressCopy}</b>
+          </div>
+        </div>
+        <button class="hero-action-button" ${action.attr}><i data-lucide="${action.icon}"></i><span>${action.label}</span><small>${action.detail}</small></button>
+        <p class="hero-live-message" id="heroLiveMessage">${metrics.message}</p>
+      </div>
+      <aside class="hero-side-card lunch-card ${lunchTone}"><i data-lucide="coffee"></i><span>Lunch Break</span><strong id="heroLunchValue">${lunchStatus}</strong><small>Allowed: ${formatHeroDuration(metrics.lunchLimit)}</small></aside>
+    </div>
+    <div class="clock-secondary-actions">${controls.undoControl || ""}</div>
+    ${controls.lateRequest || ""}${controls.lateLunchReturnRequest || ""}${controls.personalControls || ""}
+    <div class="remember-strip"><strong><i data-lucide="info"></i>Remember:</strong><span><i data-lucide="building-2"></i>Office ${formatPunchTime(schedule.start)}–${formatPunchTime(schedule.end)}</span><span><i data-lucide="coffee"></i>Lunch ${formatHeroDuration(metrics.lunchLimit)}</span><span><i data-lucide="timer"></i>Overtime after 8 effective hours</span><span><i data-lucide="file-check-2"></i>Submit report before Check Out</span></div>
+  </div>`;
+}
+
 function renderSelfCheckin() {
   const restoreTypingFocus = captureTypingFocus();
   const finishRenderSelfCheckin = () => { restoreTypingFocus(); refreshIcons(); };
@@ -694,9 +800,9 @@ function renderSelfCheckin() {
   el("personalReport").hidden = false;
   el("selfWorkReport").disabled = false;
   el("saveSelfReport").disabled = false;
-  const punctuality = punctualityStatus(entry);
   const ownLeaveUsage = leaveUsage(member.id);
-  el("selectedMemberCard").innerHTML = `<div class="selected-member-profile">${avatar(member)}<div><strong>${member.name}</strong><small>${accountCode(member)} · ${entry.attendance || "Not marked"}${punctuality.startsWith("Late") ? ` · ${punctuality}` : ""}</small><small class="leave-balance-mini ${leaveUsageClass(ownLeaveUsage)}">Leave: ${leaveUsageLabel(ownLeaveUsage)}</small></div></div><div class="selected-hours"><span>Today's hours</span><strong id="todayHoursLive">${formatDuration(liveEntryHours(entry))}</strong></div>`;
+  const lateMinutes = lateArrivalMinutes(entry);
+  el("selectedMemberCard").innerHTML = `<div class="selected-member-profile">${avatar(member)}<div><div class="employee-name-line"><strong>${member.name}</strong>${statusBadge(entry.attendance || "Pending")}</div><small>${accountCode(member)} · ${entry.morningIn ? `Checked in at ${formatPunchTime(entry.morningIn)}` : entry.attendance || "Not marked"}</small>${lateMinutes ? `<small class="employee-late-line"><i data-lucide="clock-alert"></i>${lateMinutes} minutes late</small>` : ""}<small class="leave-balance-mini ${leaveUsageClass(ownLeaveUsage)}">Leave: ${leaveUsageLabel(ownLeaveUsage)}</small></div></div><div class="employee-header-metrics"><div><i data-lucide="calendar-days"></i><span>${formatDhakaDate(today, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</span></div><div><span>Current Time</span><strong id="selfLiveClock">${formatDhakaClock()}</strong></div><div><span>Effective Work Time</span><strong id="todayHoursLive">${formatHeroDuration(liveEntryHours(entry))}</strong></div></div>`;
   const lunch = lunchSession(entry);
   const lunchActive = Boolean(lunch?.start && !lunch.end);
   const lunchReturnLocked = isLunchReturnLockedNow(entry);
@@ -704,7 +810,6 @@ function renderSelfCheckin() {
   const activePersonal = personalBreaks.findLast((item) => !item.end);
   const blocked = ["Absent", "Leave"].includes(entry.attendance);
   const checkInClosed = checkInWindowClosed(entry);
-  const liveTime = formatDhakaClock();
   let action = { label: "Check In", detail: "Start your shift", attr: 'data-punch="morningIn"', icon: "log-in" };
   if (entry.morningIn && !entry.finalOut && activePersonal) action = { label: "Return", detail: "Return from personal work", attr: "data-personal-end", icon: "corner-up-left" };
   else if (entry.morningIn && !entry.finalOut && !lunch?.start) action = { label: "Start Lunch Break", detail: "Work timer will pause", attr: 'data-punch="lunchOut"', icon: "pause" };
@@ -720,40 +825,21 @@ function renderSelfCheckin() {
   const pendingLateRequest = workflow.requests.some((item) => item.kind === "late_checkin" && item.date_from === date && item.status === "Pending" && item.employee_id === member.id);
   const lateRequest = checkInClosed && !officeClosed ? (pendingLateRequest ? `<div class="late-request-pending"><i data-lucide="clock-3"></i><span>Late Check-In request pending Admin approval.</span></div>` : `<div class="late-request-box"><label><span>LATE CHECK-IN REASON</span><input id="lateCheckInReason" type="text" maxlength="500" placeholder="Why are you late?" /></label><button class="secondary-button" data-late-request><i data-lucide="send"></i> Request Late Check-In</button></div>`) : "";
   const lateLunchReturnRequest = lunchReturnLocked ? `<div class="late-request-pending"><i data-lucide="clock-3"></i><span>Lunch return is blocked right now.</span></div>` : "";
-  const scheduleMessage = officeClosed ? `${escapeHtml(schedule.name)} — time tracking is closed today.` : schedule.type === "special" ? `${escapeHtml(schedule.name)}: ${formatPunchTime(schedule.start)}–${formatPunchTime(schedule.end)}. Check In closes at ${formatPunchTime(schedule.cutoff)}.` : `Office starts at ${formatPunchTime(schedule.start)}. Check In after that is Late; employee Check In closes at ${formatPunchTime(schedule.cutoff)}.`;
-  const ruleCard = officeClosed ? "" : `<div class="office-rule-card"><div><i data-lucide="building-2"></i><span>Office hours</span><strong>${formatPunchTime(schedule.start)} – ${formatPunchTime(schedule.end)}</strong></div><div><i data-lucide="sandwich"></i><span>Lunch break</span><strong>${lunchBreakLimitMinutes(date) === 80 ? "1h 20m" : formatHours(lunchBreakLimitMinutes(date) / 60)}</strong></div><div><i data-lucide="lock-keyhole"></i><span>Check-in closes</span><strong>${formatPunchTime(schedule.cutoff)}</strong></div><p><i data-lucide="info"></i>Late after ${formatPunchTime(schedule.start)}. If Check In is after ${formatPunchTime(MORNING_WORK_COUNT_CUTOFF)}, morning time before lunch will not count.</p></div>`;
-  const lunchModeBanner = lunchActive ? `<div class="lunch-mode-banner"><i data-lucide="sandwich"></i><div><strong>Lunch Break Active</strong><span>Work time is paused. Press End Lunch Break when you return.</span></div></div>` : "";
-  const lunchLimitLabel = formatHours(lunchBreakLimitMinutes(date) / 60);
   const complete = Boolean(entry.finalOut && !blocked);
   el("nextActionCard").classList.toggle("workday-complete", complete);
-  if (complete) {
-    const streak = onTimeStreak(member.id);
-    const streakCopy = streak > 1 ? `${streak}-day on-time streak` : punctuality === "On Time" ? "On time today" : "Shift saved safely";
-    el("nextActionCard").innerHTML = `<div class="complete-celebration">
-      <div class="confetti-field" aria-hidden="true">${Array.from({ length: 12 }, (_, index) => `<i style="--i:${index}"></i>`).join("")}</div>
-      <div class="complete-heading"><span class="complete-icon"><i data-lucide="party-popper"></i></span><div><p>SHIFT COMPLETE</p><h3>Woohoo, ${escapeHtml(member.name)}!</h3><span>You made today count. Now go recharge — tomorrow needs you.</span></div></div>
-      <div class="complete-summary">
-        <div><i data-lucide="timer"></i><span>Effective work</span><strong>${formatDuration(entryHours(entry))}</strong></div>
-        <div><i data-lucide="sandwich"></i><span>Lunch</span><strong>${formatDuration(lunchHours(entry))}</strong></div>
-        <div><i data-lucide="briefcase-business"></i><span>Personal out</span><strong>${formatDuration(personalHours(entry))}</strong></div>
-        <div class="${reportSubmitted(entry) ? "summary-done" : "summary-pending"}"><i data-lucide="${reportSubmitted(entry) ? "file-check-2" : "file-clock"}"></i><span>Daily Report</span><strong>${reportSubmitted(entry) ? "Submitted" : "Pending"}</strong></div>
-      </div>
-      <div class="complete-footer"><span><i data-lucide="flame"></i>${escapeHtml(streakCopy)}</span><span><i data-lucide="shield-check"></i>All time entries saved</span></div>
-      <div class="clock-secondary-actions">${undoControl}</div>
-    </div>`;
-  } else {
-    el("nextActionCard").innerHTML = `${ruleCard}${lunchModeBanner}<div class="time-clock-face"><div class="clock-readout"><span>CURRENT TIME</span><strong id="selfLiveClock">${liveTime}</strong></div><button class="timer-action ${lunchActive ? "is-lunch-mode" : ""}" ${action.attr}><span class="timer-icon"><i data-lucide="${action.icon}"></i></span><strong>${action.label}</strong><small>${action.detail}</small></button></div><p class="clock-helper ${officeClosed ? "office-closed-message" : ""}">${checkInClosed && !officeClosed ? `Employee Check In closes at ${formatPunchTime(schedule.cutoff)}. Send a request to the administrator below.` : activePersonal ? "You are marked as personal out. Press Return when you come back." : lunchActive ? `Lunch time is running. Over ${lunchLimitLabel} will be counted as Late Return, but no approval is required.` : scheduleMessage}</p><div class="clock-secondary-actions">${undoControl}</div>${lateRequest}${lateLunchReturnRequest}${personalControls}`;
-    if (el("personalReason")) el("personalReason").value = checkinDrafts.personalReason || "";
-    if (el("lateCheckInReason")) el("lateCheckInReason").value = checkinDrafts.lateReason || "";
-    if (el("lateLunchReturnReason")) el("lateLunchReturnReason").value = checkinDrafts.lunchReturnReason || "";
-  }
-  const timeline = [
-    { label: "Check In", done: Boolean(entry.morningIn), active: !entry.morningIn, value: entry.morningIn ? formatPunchTime(entry.morningIn) : "Pending" },
-    { label: "Start Lunch", done: Boolean(lunch?.start), active: Boolean(entry.morningIn && !lunch?.start && !activePersonal), value: lunch?.start ? formatPunchTime(lunch.start) : "Pending" },
-    { label: "End Lunch", done: Boolean(lunch?.end), active: lunchActive, value: lunch?.end ? formatPunchTime(lunch.end) : "Pending" },
-    { label: "Check Out", done: Boolean(entry.finalOut), active: Boolean(entry.morningIn && !entry.finalOut && !lunchActive && !activePersonal), value: entry.finalOut ? formatPunchTime(entry.finalOut) : "Pending" },
+  el("nextActionCard").innerHTML = renderWorkHero(entry, action, schedule, { undoControl, lateRequest, lateLunchReturnRequest, personalControls });
+  if (el("personalReason")) el("personalReason").value = checkinDrafts.personalReason || "";
+  if (el("lateCheckInReason")) el("lateCheckInReason").value = checkinDrafts.lateReason || "";
+  if (el("lateLunchReturnReason")) el("lateLunchReturnReason").value = checkinDrafts.lunchReturnReason || "";
+  const heroMetrics = workHeroMetrics(entry);
+  const statusCards = [
+    { icon: "log-in", label: "Check In", value: entry.morningIn ? formatPunchTime(entry.morningIn) : "--:--", state: entry.morningIn ? "Completed" : "Pending", tone: "green" },
+    { icon: "coffee", label: "Lunch Break", value: lunch?.start ? (lunch?.end ? formatHeroDuration(lunchHours(entry)) : "In progress") : "Not started", state: lunch?.end ? "Completed" : lunch?.start ? "Active" : "Pending", tone: "orange" },
+    { icon: "briefcase-business", label: "Personal Out", value: formatHeroDuration(personalHours(entry, true)), state: activePersonal ? "Active" : personalBreaks.length ? "Recorded" : "Not started", tone: "purple" },
+    { icon: "log-out", label: "Check Out", value: entry.finalOut ? formatPunchTime(entry.finalOut) : "--:--", state: entry.finalOut ? "Completed" : "Pending", tone: "blue" },
+    { icon: "timer-reset", label: "Overtime", value: formatHeroDuration(heroMetrics.overtime), state: heroMetrics.overtime > 0 ? "Active" : "Starts after 8h", tone: "red" },
   ];
-  el("punchGrid").innerHTML = timeline.map((step, index) => `<div class="timeline-step ${step.done ? "done" : ""} ${step.active ? "active" : ""}"><span class="step-dot">${step.done ? "✓" : index + 1}</span><strong>${step.label}</strong><time>${step.value}</time></div>`).join("");
+  el("punchGrid").innerHTML = statusCards.map((card) => `<div class="work-status-card tone-${card.tone}"><span class="work-status-icon"><i data-lucide="${card.icon}"></i></span><div><strong>${card.label}</strong><b>${card.value}</b><small>${card.state}</small></div></div>`).join("");
   el("selfWorkReport").value = checkinDrafts.work[draftKey] ?? entry.work ?? "";
   el("selfReportState").textContent = reportSubmitted(entry) ? `Submitted${entry.reportSubmittedAt ? ` · ${formatDhakaTime(new Date(entry.reportSubmittedAt))}` : ""}` : "Not submitted";
   el("reportReminder").hidden = !entry.morningIn || reportSubmitted(entry);
@@ -2201,8 +2287,17 @@ function updateClock() {
   if (selectedSelfMemberId) {
     const liveEntry = getEntry(localDate(), selectedSelfMemberId);
     const duration = formatDuration(liveEntryHours(liveEntry));
+    const hero = workHeroMetrics(liveEntry);
     if (el("trackedLive")) el("trackedLive").textContent = duration;
-    if (el("todayHoursLive")) el("todayHoursLive").textContent = duration;
+    if (el("todayHoursLive")) el("todayHoursLive").textContent = formatHeroDuration(hero.effective);
+    if (el("heroProgressRing")) el("heroProgressRing").style.setProperty("--work-progress", `${hero.progress * 3.6}deg`);
+    if (el("heroRemainingTime")) el("heroRemainingTime").textContent = formatHeroDuration(hero.remaining);
+    if (el("heroStatus")) el("heroStatus").textContent = hero.label;
+    if (el("heroLiveMessage")) el("heroLiveMessage").textContent = hero.message;
+    if (el("heroPrimaryTime")) el("heroPrimaryTime").textContent = hero.key === "late-lunch" ? `${hero.activeLunchLateMinutes}m late` : formatHeroDuration(hero.primaryHours);
+    if (el("heroPrimaryTarget")) el("heroPrimaryTarget").textContent = hero.lunchActive ? `/ ${formatHeroDuration(hero.lunchLimit)}` : hero.activePersonal ? "Timer paused" : `/ ${formatHeroDuration(hero.required)}`;
+    if (el("heroProgressCopy")) el("heroProgressCopy").textContent = hero.key === "overtime" ? `+${formatHeroDuration(hero.overtime)} overtime` : hero.key === "late-lunch" ? "Return to resume work" : `${Math.round(hero.progress)}% Completed`;
+    if (el("heroLunchValue")) el("heroLunchValue").textContent = hero.lunchActive ? formatHeroDuration(hero.lunchElapsed) : hero.lunch?.end ? "Completed" : "Not started";
     maybeShowWorkMilestone(liveEntry, memberById(selectedSelfMemberId));
   }
   document.querySelectorAll("[data-live-hours-member]").forEach((node) => {
