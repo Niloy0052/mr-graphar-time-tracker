@@ -406,6 +406,11 @@ function isLateCheckIn(entry) {
   return Boolean(entry?.morningIn && minutesAt(entry.morningIn) > minutesAt(scheduledStart(entry.date)));
 }
 
+function lateArrivalMinutes(entry) {
+  if (!entry?.morningIn || entry.attendance !== "Present") return 0;
+  return Math.max(0, minutesAt(entry.morningIn) - minutesAt(scheduledStart(entry.date)));
+}
+
 function isLateLunchReturn(entry) {
   const lunch = lunchSession(entry || {});
   const returnTime = lunch?.end || entry?.afternoonIn || entry?.lateLunchAttemptAt || "";
@@ -907,6 +912,8 @@ function reportRows(period) {
       late: attendanceEntries.filter((entry) => entry.attendance === "Present" && entry.morningIn && minutesAt(entry.morningIn) > minutesAt(scheduledStart(entry.date)) && minutesAt(entry.morningIn) <= minutesAt(scheduledCutoff(entry.date))).length,
       onTime: attendanceEntries.filter((entry) => entry.attendance === "Present" && entry.morningIn && minutesAt(entry.morningIn) <= minutesAt(scheduledStart(entry.date))).length,
       afterCutoff: attendanceEntries.filter((entry) => entry.attendance === "Present" && minutesAt(entry.morningIn) > minutesAt(scheduledCutoff(entry.date))).length,
+      lateMinutes: attendanceEntries.reduce((sum, entry) => sum + lateArrivalMinutes(entry), 0),
+      lateArrivalDays: attendanceEntries.filter((entry) => lateArrivalMinutes(entry) > 0).length,
       lateReturn: own.filter(isLateLunchReturn).length,
       early: attendanceEntries.filter((entry) => entry.attendance === "Present" && entry.finalOut && minutesAt(entry.finalOut) < minutesAt(scheduledEnd(entry.date))).length,
       completed: own.filter(reportSubmitted).length,
@@ -936,20 +943,24 @@ function renderReports() {
 
 function renderLateOverview() {
   const month = el("lateOverviewMonth").value || currentMonth();
-  const rows = [...reportRows(month)].sort((a, b) => b.late - a.late || b.afterCutoff - a.afterCutoff || a.member.name.localeCompare(b.member.name));
+  const rows = [...reportRows(month)].sort((a, b) => b.lateMinutes - a.lateMinutes || b.lateArrivalDays - a.lateArrivalDays || a.member.name.localeCompare(b.member.name));
   const lunchRows = state.members.map((member) => {
     const entries = Object.values(state.entries)
       .filter((entry) => entry.memberId === member.id && (!month || entry.date?.startsWith(month)) && isLateLunchReturn(entry))
       .sort((a, b) => b.date.localeCompare(a.date));
     return { member, entries, count: entries.length };
   }).filter((row) => row.count).sort((a, b) => b.count - a.count || a.member.name.localeCompare(b.member.name));
-  const totalLate = rows.reduce((sum, row) => sum + row.late, 0);
-  const totalCutoff = rows.reduce((sum, row) => sum + row.afterCutoff, 0);
-  const totalOnTime = rows.reduce((sum, row) => sum + row.onTime, 0);
+  const totalLateMinutes = rows.reduce((sum, row) => sum + row.lateMinutes, 0);
+  const totalLateArrivalDays = rows.reduce((sum, row) => sum + row.lateArrivalDays, 0);
+  const totalAttendedDays = rows.reduce((sum, row) => sum + row.present, 0);
+  const mostLateRow = rows.find((row) => row.lateMinutes > 0);
   const totalLunchLate = lunchRows.reduce((sum, row) => sum + row.count, 0);
-  const cards = [["Late check-in days", totalLate, "After start, by cutoff"], ["After daily cutoff", totalCutoff, "Arrived after check-in closed"], ["Lunch late return", totalLunchLate, "Lunch over 1 hour"], ["Total on-time days", totalOnTime, "Arrived by scheduled start"]];
+  const cards = [["Total late time", formatHours(totalLateMinutes / 60), "Office arrival delay"], ["Late arrivals", totalLateArrivalDays, `${totalAttendedDays} attended days checked`], ["Average late time", formatHours((totalLateArrivalDays ? totalLateMinutes / totalLateArrivalDays : 0) / 60), "Per late arrival"], ["Most late this month", mostLateRow ? formatHours(mostLateRow.lateMinutes / 60) : "0m", mostLateRow ? mostLateRow.member.name : "No late arrivals"]];
   el("lateOverviewStats").innerHTML = cards.map(([label, value, note]) => `<article class="stat-card"><div><p>${label}</p><strong>${value}</strong><small>${escapeHtml(note)}</small></div></article>`).join("");
-  el("monthlyPunctualityList").innerHTML = rows.map((row) => `<div class="punctuality-overview-row"><div class="punctuality-person">${avatar(row.member)}<div><strong>${escapeHtml(row.member.name)}</strong><small>${accountCode(row.member)} · ${row.present} attended days</small></div></div><div class="punctuality-metric on-time"><span>On time</span><strong>${row.onTime} days</strong></div><div class="punctuality-metric late"><span>Late check-in</span><strong>${row.late} days</strong></div><div class="punctuality-metric cutoff"><span>After ${formatPunchTime(CHECK_IN_CUTOFF)} cutoff</span><strong>${row.afterCutoff} days</strong></div></div>`).join("");
+  el("monthlyPunctualityList").innerHTML = rows.map((row) => {
+    const averageLate = row.lateArrivalDays ? row.lateMinutes / row.lateArrivalDays : 0;
+    return `<div class="punctuality-overview-row late-time-row"><div class="punctuality-person">${avatar(row.member)}<div><strong>${escapeHtml(row.member.name)}</strong><small>${accountCode(row.member)} · ${row.present} attended days</small></div></div><div class="punctuality-metric late-time-total"><span>Total late time</span><strong>${formatHours(row.lateMinutes / 60)}</strong></div><div class="punctuality-metric late-time-average"><span>Average late</span><strong>${formatHours(averageLate / 60)}</strong></div></div>`;
+  }).join("");
   el("lunchLateOverviewList").innerHTML = lunchRows.length ? lunchRows.map((row) => {
     const latest = row.entries.slice(0, 3).map((entry) => {
       const lunch = lunchSession(entry);
@@ -1940,8 +1951,13 @@ function exportCsv() {
 
 function exportLateOverviewCsv() {
   const month = el("lateOverviewMonth").value || currentMonth();
-  const header = ["Account Code", "Employee Name", "Attended Days", "On-Time Days", "Late Check-In Days", "After Daily Cutoff Days", "Lunch Late Return Days"];
-  const rows = [...reportRows(month)].sort((a, b) => b.late - a.late || b.afterCutoff - a.afterCutoff).map((row) => [accountCode(row.member), row.member.name, row.present, row.onTime, row.late, row.afterCutoff, row.lateReturn]);
+  const header = ["Account Code", "Employee Name", "Attended Days", "Total Late Time", "Total Late Minutes", "Late Arrival Days", "Average Late Time", "Lunch Late Return Days"];
+  const rows = [...reportRows(month)]
+    .sort((a, b) => b.lateMinutes - a.lateMinutes || b.lateArrivalDays - a.lateArrivalDays)
+    .map((row) => {
+      const averageLate = row.lateArrivalDays ? row.lateMinutes / row.lateArrivalDays : 0;
+      return [accountCode(row.member), row.member.name, row.present, formatHours(row.lateMinutes / 60), row.lateMinutes, row.lateArrivalDays, formatHours(averageLate / 60), row.lateReturn];
+    });
   const csv = [header, ...rows].map((row) => row.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(",")).join("\n");
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
