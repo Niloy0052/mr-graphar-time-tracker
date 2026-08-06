@@ -785,6 +785,7 @@ function renderWorkPolicyGrid(schedule, requiredHours) {
 
 function renderWorkHero(entry, action, schedule, controls = {}) {
   const metrics = workHeroMetrics(entry);
+  const sessions = workSessionBreakdown(entry);
   const currentHour = Number(dhakaParts().hour);
   const dayPhase = metrics.key === "overtime" ? "overtime" : currentHour < 12 ? "morning" : currentHour < 17 ? "afternoon" : "evening";
   const lunchStatus = metrics.lunchActive ? formatHeroDuration(metrics.lunchElapsed) : metrics.lunch?.end ? "Completed" : "Not started";
@@ -812,6 +813,12 @@ function renderWorkHero(entry, action, schedule, controls = {}) {
     </div>
     <div class="clock-secondary-actions">${controls.undoControl || ""}</div>
     ${controls.lateRequest || ""}${controls.lateLunchReturnRequest || ""}${controls.personalControls || ""}
+    <div class="employee-header-metrics session-breakdown-metrics hero-session-breakdown">
+      <div><i data-lucide="sunrise"></i><span>Check In → Lunch</span><strong id="morningWorkLive">${formatHeroDuration(sessions.morning)}</strong></div>
+      <div><i data-lucide="coffee"></i><span>Lunch Break</span><strong id="lunchBreakLive">${formatHeroDuration(sessions.lunch)}</strong></div>
+      <div><i data-lucide="sunset"></i><span>End Lunch → Out</span><strong id="afternoonWorkLive">${formatHeroDuration(sessions.afternoon)}</strong></div>
+      <div><i data-lucide="briefcase-business"></i><span>Personal Out</span><strong id="personalOutLive">${formatHeroDuration(sessions.personal)}</strong></div>
+    </div>
   </div>`;
 }
 
@@ -853,10 +860,9 @@ function renderSelfCheckin() {
   el("saveSelfReport").disabled = false;
   const ownLeaveUsage = leaveUsage(member.id);
   const lateMinutes = lateArrivalMinutes(entry);
-  const sessionBreakdown = workSessionBreakdown(entry);
   const headerMetrics = workHeroMetrics(entry);
   el("selectedMemberCard").classList.add("policy-first");
-  el("selectedMemberCard").innerHTML = `${renderWorkPolicyGrid(schedule, headerMetrics.required)}<div class="selected-member-summary-row"><div class="selected-member-profile">${avatar(member)}<div><div class="employee-name-line"><strong>${member.name}</strong>${statusBadge(entry.attendance || "Pending")}</div><small>${accountCode(member)} · ${entry.morningIn ? `Checked in at ${formatPunchTime(entry.morningIn)}` : entry.attendance || "Not marked"}</small>${lateMinutes ? `<small class="employee-late-line"><i data-lucide="clock-alert"></i>${lateMinutes} minutes late</small>` : ""}<small class="leave-balance-mini ${leaveUsageClass(ownLeaveUsage)}">Leave: ${leaveUsageLabel(ownLeaveUsage)}</small></div></div><div class="employee-header-metrics session-breakdown-metrics"><div><i data-lucide="sunrise"></i><span>Check In → Lunch</span><strong id="morningWorkLive">${formatHeroDuration(sessionBreakdown.morning)}</strong></div><div><i data-lucide="coffee"></i><span>Lunch Break</span><strong id="lunchBreakLive">${formatHeroDuration(sessionBreakdown.lunch)}</strong></div><div><i data-lucide="sunset"></i><span>End Lunch → Out</span><strong id="afternoonWorkLive">${formatHeroDuration(sessionBreakdown.afternoon)}</strong></div><div><i data-lucide="briefcase-business"></i><span>Personal Out</span><strong id="personalOutLive">${formatHeroDuration(sessionBreakdown.personal)}</strong></div></div></div>`;
+  el("selectedMemberCard").innerHTML = `<div class="selected-member-summary-row"><div class="selected-member-profile">${avatar(member)}<div><div class="employee-name-line"><strong>${member.name}</strong>${statusBadge(entry.attendance || "Pending")}</div><small>${accountCode(member)} · ${entry.morningIn ? `Checked in at ${formatPunchTime(entry.morningIn)}` : entry.attendance || "Not marked"}</small>${lateMinutes ? `<small class="employee-late-line"><i data-lucide="clock-alert"></i>${lateMinutes} minutes late</small>` : ""}<small class="leave-balance-mini ${leaveUsageClass(ownLeaveUsage)}">Leave: ${leaveUsageLabel(ownLeaveUsage)}</small></div></div>${renderWorkPolicyGrid(schedule, headerMetrics.required)}</div>`;
   const lunch = lunchSession(entry);
   const lunchActive = Boolean(lunch?.start && !lunch.end);
   const lunchReturnLocked = isLunchReturnLockedNow(entry);

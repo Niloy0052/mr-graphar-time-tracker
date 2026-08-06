@@ -834,8 +834,10 @@ textarea:focus {
 .work-policy-grid > p { grid-column: 1 / -1; margin: 10px 0 0 !important; padding: 9px 12px; display: flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid #ffe0ad; border-radius: 9px; color: #a45300; background: #fff8eb; font-size: 10px; font-weight: 750; }
 .work-policy-grid > p svg { width: 15px; height: 15px; color: #ee8b00; }
 .worker-summary.policy-first { display: block; padding: 12px 14px; }
-.worker-summary.policy-first .employee-policy-grid { margin: 0; }
-.selected-member-summary-row { margin-top: 10px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.worker-summary.policy-first .employee-policy-grid { min-width: 0; margin: 0; flex: 1 1 auto; }
+.selected-member-summary-row { display: flex; align-items: center; justify-content: space-between; gap: 22px; }
+.selected-member-summary-row .selected-member-profile { flex: 0 0 auto; }
+.hero-session-breakdown { max-width: 760px; margin: 12px auto 0; padding: 12px 14px; border: 1px solid #dfe9f6; border-radius: 13px; background: #fbfdff; }
 
 .work-hero-stage { position: relative; min-height: 540px; margin-top: 14px; padding: 28px 28px 20px; display: grid; grid-template-columns: minmax(150px, 1fr) minmax(390px, 2fr) minmax(150px, 1fr); align-items: center; gap: 22px; overflow: hidden; border: 1px solid #e2ebf7; border-radius: 16px; background: radial-gradient(circle at 50% 42%, rgba(24,124,255,.05), transparent 34%), linear-gradient(180deg, #fff, #fbfdff); }
 .work-hero-stage::before { content: ""; position: absolute; width: 540px; height: 540px; left: 50%; top: 48%; translate: -50% -50%; border-radius: 50%; background: radial-gradient(circle, rgba(22,116,238,.06), transparent 68%); pointer-events: none; }
@@ -1053,6 +1055,7 @@ textarea:focus {
   .hero-side-card { min-height: 105px; }
   .break-action-row { max-width: 420px; }
   .selected-member-summary-row { align-items: flex-start; flex-direction: column; }
+  .selected-member-summary-row .employee-policy-grid { width: 100%; }
 }
 
 @media (max-width: 470px) {
