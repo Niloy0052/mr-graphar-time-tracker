@@ -849,6 +849,8 @@ function renderOverviewMembers() {
     const reportDetail = activePersonal ? `Personal Out: ${activePersonal.reason || "No reason"}` : reportSubmitted(entry) ? entry.work || entry.completedWork || "Report submitted" : "Report pending";
     const detail = punctuality.startsWith("Late") ? `${punctuality} · ${reportDetail}` : reportDetail;
     const appActive = Boolean(state.appPresence?.[member.id]);
+    const canAdminCheckout = isAdmin() && entry.morningIn && !entry.finalOut && !["Absent", "Leave"].includes(entry.attendance);
+    const adminCheckoutButton = canAdminCheckout ? `<button class="icon-button row-action quick-checkout-action" data-admin-checkout="${member.id}" title="Admin Check Out Now" aria-label="Check out ${member.name} now"><i data-lucide="log-out"></i></button>` : "";
     return `<div class="member-row">
       <div class="member-name">${avatar(member)}<div><strong>${member.name}</strong><small>${accountCode(member)} · ${entry.morningIn ? `In ${formatPunchTime(entry.morningIn)}` : "No check-in"}</small></div></div>
       <div class="app-presence ${appActive ? "is-active" : "is-offline"}"><i></i>${appActive ? "Active" : "Offline"}</div>
@@ -856,7 +858,7 @@ function renderOverviewMembers() {
       <div class="time-cell"><span class="cell-label">Out</span>${entry.finalOut ? formatPunchTime(entry.finalOut) : "—"}</div>
       <div class="hours-cell" data-live-hours-member="${member.id}" title="Effective work time">${formatDuration(hours)}</div>
       <div class="work-snippet">${escapeHtml(detail)}</div>
-      <button class="icon-button row-action" data-edit="${member.id}" title="Edit entry" aria-label="Edit ${member.name}"><i data-lucide="pencil"></i></button>
+      <div class="row-action-group">${adminCheckoutButton}<button class="icon-button row-action" data-edit="${member.id}" title="Edit entry" aria-label="Edit ${member.name}"><i data-lucide="pencil"></i></button></div>
     </div>`;
   }).join("");
 }
@@ -905,7 +907,7 @@ function renderAttendance() {
     <td>${entry.morningIn ? formatPunchTime(entry.morningIn) : '<span class="empty-dash">--:--</span>'}</td><td>${entry.finalOut ? formatPunchTime(entry.finalOut) : '<span class="empty-dash">--:--</span>'}</td>
     <td>${formatHours(officeHours(entry, date === localDate()))}</td><td>${formatHours(lunchHours(entry, date === localDate()))}</td><td>${formatHours(personalHours(entry, date === localDate()))}</td><td><strong>${formatHours(reportableHours(entry))}</strong></td>
     <td>${statusBadge(punctualityStatus(entry))}</td><td>${statusBadge(liveStatus(entry))}</td><td>${reportSubmitted(entry) ? statusBadge("Submitted") : statusBadge("Pending")}</td>
-    <td>${isAdmin() ? `<button class="icon-button row-action" data-edit="${member.id}" data-date="${date}" title="Edit" aria-label="Edit ${member.name}"><i data-lucide="pencil"></i></button>` : ""}</td>
+    <td>${isAdmin() ? `<div class="row-action-group">${entry.morningIn && !entry.finalOut && !["Absent", "Leave"].includes(entry.attendance) ? `<button class="icon-button row-action quick-checkout-action" data-admin-checkout="${member.id}" data-date="${date}" title="Admin Check Out Now" aria-label="Check out ${member.name} now"><i data-lucide="log-out"></i></button>` : ""}<button class="icon-button row-action" data-edit="${member.id}" data-date="${date}" title="Edit" aria-label="Edit ${member.name}"><i data-lucide="pencil"></i></button></div>` : ""}</td>
   </tr>`).join("") || `<tr><td colspan="11">No employees found.</td></tr>`;
 }
 
@@ -1367,6 +1369,35 @@ async function updateOwnPhoto(photo) {
   showToast(photo ? "Profile photo updated" : "Profile photo removed");
 }
 
+async function adminCheckOutMember(memberId, date = localDate()) {
+  if (!isAdmin()) return;
+  const member = memberById(memberId);
+  if (!member) { showToast("Employee was not found"); return; }
+  const entry = clone(getEntry(date, memberId));
+  if (!entry.morningIn) { showToast(`${member.name} has not checked in today`); return; }
+  if (entry.finalOut) { showToast(`${member.name} is already checked out`); return; }
+  const checkoutTime = date === localDate() ? currentTimeValue() : "";
+  if (!checkoutTime) { showToast("Quick checkout is available for today only"); return; }
+  const ok = window.confirm(`Check out ${member.name} now at ${formatPunchTime(checkoutTime)}?`);
+  if (!ok) return;
+  if (entry.lunchOut && !entry.afternoonIn) entry.afternoonIn = checkoutTime;
+  entry.personalBreaks = personalSessions(entry).map((item) => item.start && !item.end ? { ...item, end: checkoutTime } : item);
+  entry.offlineBreaks = offlineSessions(entry).map((item) => item.start && !item.end ? { ...item, end: checkoutTime } : item);
+  rememberUndo(entry, "Admin Check Out");
+  entry.finalOut = checkoutTime;
+  entry.attendance = "Present";
+  entry.changeReason = `Admin checked out ${member.name} because the employee left without stopping the timer.`;
+  entry.updatedAt = new Date().toISOString();
+  state.entries[entryKey(date, memberId)] = entry;
+  if (API_MODE) {
+    await apiFetch("/api/state", { method: "PUT", body: JSON.stringify(clone(state)) });
+  } else {
+    saveState();
+  }
+  await reloadSecureData();
+  showToast(`${member.name} checked out at ${formatPunchTime(checkoutTime)}`);
+}
+
 function renderAccount() {
   const member = memberById(session?.memberId);
   const preview = el("employeePhotoPreview");
@@ -1647,6 +1678,11 @@ function bindEvents() {
     if (event.target.closest("[data-personal-start]")) startPersonalOut();
     if (event.target.closest("[data-personal-end]")) endPersonalOut();
     if (event.target.closest("[data-undo-last]")) undoLastAction();
+    const adminCheckout = event.target.closest("[data-admin-checkout]");
+    if (adminCheckout) {
+      adminCheckOutMember(adminCheckout.dataset.adminCheckout, adminCheckout.dataset.date || localDate()).catch((error) => showToast(error.message));
+      return;
+    }
     const lateRequest = event.target.closest("[data-late-request]");
     if (lateRequest) {
       const reason = el("lateCheckInReason")?.value.trim();

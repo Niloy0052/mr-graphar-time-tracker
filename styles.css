@@ -131,7 +131,7 @@ button { cursor: pointer; }
 .panel-heading.compact { min-height: 62px; }.panel-heading h2 { margin: 0; font-size: 15px; }.panel-heading p { margin: 4px 0 0; color: var(--muted); font-size: 11px; }
 .text-button { border: 0; background: transparent; color: var(--teal); font-weight: 750; padding: 6px; }
 .member-list { min-height: 440px; }
-.member-row { min-height: 65px; padding: 10px 14px 10px 18px; display: grid; grid-template-columns: minmax(150px, 1.2fr) 72px 118px 76px 90px minmax(130px, 1fr) 36px; align-items: center; gap: 12px; border-bottom: 1px solid #edf1f2; }
+.member-row { min-height: 65px; padding: 10px 14px 10px 18px; display: grid; grid-template-columns: minmax(150px, 1.2fr) 72px 118px 76px 90px minmax(130px, 1fr) 76px; align-items: center; gap: 12px; border-bottom: 1px solid #edf1f2; }
 .member-row:last-child { border-bottom: 0; }.member-name { display: flex; align-items: center; gap: 10px; min-width: 0; }.member-name strong, .member-name small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.member-name strong { font-size: 13px; }.member-name small { color: var(--muted); font-size: 10px; margin-top: 3px; }
 .cell-label { display: none; }.time-cell { font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }.hours-cell { font-size: 12px; font-weight: 800; }
 .status-badge { justify-self: start; display: inline-flex; align-items: center; min-height: 24px; padding: 0 8px; border-radius: 99px; font-size: 10px; font-weight: 800; white-space: nowrap; }
@@ -146,7 +146,7 @@ button { cursor: pointer; }
 .status-approved, .status-working-day { color: var(--green-ink); background: var(--green-soft); }
 .status-rejected { color: var(--red); background: var(--red-soft); }
 .status-holiday, .status-office-closed { color: var(--amber); background: var(--amber-soft); }
-.work-snippet { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.row-action { color: var(--muted); }.row-action:hover { background: var(--gray-soft, #eef1f3); color: var(--ink); }
+.work-snippet { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.row-action-group { display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; }.row-action { color: var(--muted); }.row-action:hover { background: var(--gray-soft, #eef1f3); color: var(--ink); }.quick-checkout-action { color: #d4483f; background: #fff5f3; }.quick-checkout-action:hover { background: #ffe4df; color: #b82920; }
 .coverage-content { padding: 20px 18px 22px; display: grid; grid-template-columns: 126px 1fr; align-items: center; gap: 22px; }
 .donut { width: 124px; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--green) 0deg, var(--green) var(--coverage-angle), #e7edef var(--coverage-angle)); position: relative; }
 .donut::after { content: ""; position: absolute; width: 82px; height: 82px; border-radius: 50%; background: white; }.donut > div { position: relative; z-index: 1; text-align: center; }.donut strong, .donut span { display: block; }.donut strong { font-size: 21px; }.donut span { color: var(--muted); font-size: 9px; margin-top: 2px; }
