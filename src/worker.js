@@ -35,7 +35,9 @@ const SITE_MAINTENANCE = false;
 const TRACKING_RESET_MARKER = "tracking_reset_2026_07_26_fresh_start_v1";
 const EXPENSES_RESET_MARKER = "expenses_reset_2026_07_26_fresh_start_v1";
 const YEARLY_LEAVE_LIMIT = 10;
+let seedReady = false;
 let featureTablesReady = false;
+let expensesResetReady = false;
 
 export default {
   async fetch(request, env) {
@@ -66,9 +68,6 @@ export default {
 
 async function handleApi(request, env, url) {
   await ensureSeeded(env);
-  await ensureFeatureTables(env);
-  await runOneTimeExpensesReset(env);
-  if (!["GET", "HEAD"].includes(request.method)) assertSameOrigin(request);
 
   if (url.pathname === "/api/bootstrap" && request.method === "GET") {
     return json({ state: await loadState(env, null, true) });
@@ -76,8 +75,15 @@ async function handleApi(request, env, url) {
   if (url.pathname === "/api/session" && request.method === "GET") {
     const auth = await authenticate(request, env);
     if (!auth) return json({ session: null });
+    await ensureFeatureTables(env);
+    await runOneTimeExpensesReset(env);
     return json({ session: sessionView(auth), state: await loadState(env, auth) });
   }
+
+  await ensureFeatureTables(env);
+  await runOneTimeExpensesReset(env);
+  if (!["GET", "HEAD"].includes(request.method)) assertSameOrigin(request);
+
   if (url.pathname === "/api/login" && request.method === "POST") return login(request, env);
   if (url.pathname === "/api/desktop/login" && request.method === "POST") return desktopLogin(request, env);
   if (url.pathname === "/api/logout" && request.method === "POST") return logout(request, env);
@@ -126,9 +132,11 @@ async function handleApi(request, env, url) {
 }
 
 async function ensureSeeded(env) {
+  if (seedReady) return;
   const row = await env.DB.prepare("SELECT COUNT(*) AS count FROM users").first();
   if (Number(row?.count || 0) > 0) {
     await env.DB.prepare("UPDATE users SET display_name = 'Tonmoy', updated_at = ? WHERE employee_id = 'E04' AND display_name = 'Tanmoy'").bind(new Date().toISOString()).run();
+    seedReady = true;
     return;
   }
   if (!env.BOOTSTRAP_ADMIN_PASSWORD || env.BOOTSTRAP_ADMIN_PASSWORD.length < 12) {
@@ -148,6 +156,7 @@ async function ensureSeeded(env) {
       .bind(employeeId, employeeId, name, COLORS[index], now, now));
   });
   await env.DB.batch(queries);
+  seedReady = true;
 }
 
 async function ensureFeatureTables(env) {
@@ -241,14 +250,19 @@ async function runOneTimeTrackingReset(env) {
 }
 
 async function runOneTimeExpensesReset(env) {
+  if (expensesResetReady) return;
   const marker = await env.DB.prepare("SELECT meta_value FROM app_meta WHERE meta_key = ?").bind(EXPENSES_RESET_MARKER).first();
-  if (marker) return;
+  if (marker) {
+    expensesResetReady = true;
+    return;
+  }
   const now = new Date().toISOString();
   await env.DB.batch([
     env.DB.prepare("DELETE FROM office_expenses"),
     env.DB.prepare(`INSERT INTO app_meta (meta_key, meta_value, updated_at) VALUES (?, ?, ?)
       ON DUPLICATE KEY UPDATE meta_value = VALUES(meta_value), updated_at = VALUES(updated_at)`).bind(EXPENSES_RESET_MARKER, JSON.stringify({ resetAt: now, preserved: ["office_expense_budgets", "shared_subscriptions"] }), now),
   ]);
+  expensesResetReady = true;
 }
 
 async function runOptionalMigration(statement, ignoreDuplicateColumn = false) {
