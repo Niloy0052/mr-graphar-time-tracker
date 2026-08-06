@@ -5,6 +5,8 @@ const TEST_RECORDS_RESET_KEY = "shomoy-test-records-reset-20260719-v1";
 const TIME_ZONE = "Asia/Dhaka";
 const API_MODE = location.protocol === "https:" && location.hostname !== "localhost" && location.hostname !== "127.0.0.1";
 const CHECK_IN_CUTOFF = "09:20";
+const LEGACY_OFFICE_START = "10:00";
+const LEGACY_CHECK_IN_CUTOFF = "10:20";
 const LUNCH_START_TIME = "14:00";
 const LUNCH_BREAK_LIMIT_MINUTES = 60;
 const MORNING_WORK_COUNT_CUTOFF = "10:00";
@@ -395,7 +397,15 @@ function officeDay(date = localDate()) {
   };
   const weekday = String(new Date(`${date}T00:00:00Z`).getUTCDay());
   if ((workflow.weeklyOffDays || state.weeklyOffDays || ["5"]).includes(weekday)) return { closed: true, name: weekday === "5" ? "Friday Weekly Holiday" : "Weekly Holiday", type: "weekly" };
-  return { closed: false, name: "Regular Office Day", type: "regular", start: state.officeStart, end: state.officeEnd, cutoff: CHECK_IN_CUTOFF };
+  const useLegacyOfficeTime = date < OFFICE_RULE_EFFECTIVE_DATE;
+  return {
+    closed: false,
+    name: "Regular Office Day",
+    type: "regular",
+    start: useLegacyOfficeTime ? LEGACY_OFFICE_START : state.officeStart,
+    end: state.officeEnd,
+    cutoff: useLegacyOfficeTime ? LEGACY_CHECK_IN_CUTOFF : CHECK_IN_CUTOFF,
+  };
 }
 
 function scheduledStart(date) { return officeDay(date).start || state.officeStart; }
