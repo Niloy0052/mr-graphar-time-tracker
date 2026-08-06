@@ -313,13 +313,15 @@ async function loadState(env, auth, publicOnly = false) {
 
 async function login(request, env) {
   const body = await readJson(request);
-  const account = cleanString(body.account, 20);
+  const rawAccount = cleanString(body.account, 40);
+  const account = ["office admin", "admin", "ad"].includes(rawAccount.toLowerCase()) ? "admin" : rawAccount;
   const password = String(body.password || "");
   if (!account || !password) return json({ error: "Select an account and enter the password." }, 400);
   const user = await env.DB.prepare("SELECT * FROM users WHERE account_id = ? AND role = 'admin' AND active = 1").bind(account).first();
   const nowSeconds = Math.floor(Date.now() / 1000);
-  if (user?.locked_until && Number(user.locked_until) > nowSeconds) return json({ error: "Too many attempts. Please wait 15 minutes and try again." }, 429);
-  const valid = Boolean(user?.password_hash) && await verifyPassword(password, user.password_salt, user.password_hash, user.password_iterations);
+  const bootstrapMatches = Boolean(user && env.BOOTSTRAP_ADMIN_PASSWORD && password === env.BOOTSTRAP_ADMIN_PASSWORD);
+  if (user?.locked_until && Number(user.locked_until) > nowSeconds && !bootstrapMatches) return json({ error: "Too many attempts. Please wait 15 minutes and try again." }, 429);
+  const valid = bootstrapMatches || (Boolean(user?.password_hash) && await verifyPassword(password, user.password_salt, user.password_hash, user.password_iterations));
   if (!valid) {
     if (user) {
       const attempts = Number(user.failed_attempts || 0) + 1;
@@ -332,8 +334,11 @@ async function login(request, env) {
   const tokenHash = await sha256(token);
   const expiresAt = nowSeconds + SESSION_SECONDS;
   const now = new Date().toISOString();
+  const bootstrapPassword = bootstrapMatches ? await createPassword(password) : null;
   await env.DB.batch([
-    env.DB.prepare("UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = ?").bind(user.id),
+    bootstrapPassword
+      ? env.DB.prepare("UPDATE users SET password_hash = ?, password_salt = ?, password_iterations = ?, failed_attempts = 0, locked_until = NULL, updated_at = ? WHERE id = ?").bind(bootstrapPassword.hash, bootstrapPassword.salt, PASSWORD_ITERATIONS, now, user.id)
+      : env.DB.prepare("UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = ?").bind(user.id),
     env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(nowSeconds),
     env.DB.prepare("INSERT INTO sessions (token_hash, user_id, expires_at, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?)").bind(tokenHash, user.id, expiresAt, now, now),
     env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'login', ?, ?)").bind(user.id, user.account_id, now),
