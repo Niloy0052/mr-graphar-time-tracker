@@ -8,6 +8,7 @@ await Promise.all([
   cp("app.js", "public/app.js"),
   cp("lucide.min.js", "public/lucide.min.js"),
   cp("assets/mr-graphar-logo.png", "public/assets/mr-graphar-logo.png"),
+  cp("assets/office-worker.png", "public/assets/office-worker.png"),
   cp("assets/poppins-400.ttf", "public/assets/poppins-400.ttf"),
   cp("assets/poppins-500.ttf", "public/assets/poppins-500.ttf"),
   cp("assets/poppins-600.ttf", "public/assets/poppins-600.ttf"),
