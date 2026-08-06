@@ -330,6 +330,7 @@ function liveStatus(entry) {
   if (entry.attendance === "Leave") return "On Leave";
   if (entry.attendance === "Absent") return "Absent";
   if (entry.finalOut) return "Checked Out";
+  if (offlineSessions(entry).some((item) => item.start && !item.end && item.reason === "Admin Pause")) return "Paused by Admin";
   if (offlineSessions(entry).some((item) => item.start && !item.end)) return "App Offline";
   if (personalSessions(entry).some((item) => item.start && !item.end)) return "Personal Out";
   const lunch = lunchSession(entry);
@@ -849,6 +850,9 @@ function renderOverviewMembers() {
     const reportDetail = activePersonal ? `Personal Out: ${activePersonal.reason || "No reason"}` : reportSubmitted(entry) ? entry.work || entry.completedWork || "Report submitted" : "Report pending";
     const detail = punctuality.startsWith("Late") ? `${punctuality} · ${reportDetail}` : reportDetail;
     const appActive = Boolean(state.appPresence?.[member.id]);
+    const adminPaused = offlineSessions(entry).some((item) => item.start && !item.end && item.reason === "Admin Pause");
+    const canAdminPause = isAdmin() && entry.morningIn && !entry.finalOut && !["Absent", "Leave"].includes(entry.attendance);
+    const adminPauseButton = canAdminPause ? `<button class="icon-button row-action admin-pause-action ${adminPaused ? "is-resume" : ""}" data-admin-${adminPaused ? "resume" : "pause"}="${member.id}" title="${adminPaused ? "Resume Timer" : "Pause Timer"}" aria-label="${adminPaused ? "Resume" : "Pause"} ${member.name} timer"><i data-lucide="${adminPaused ? "play" : "pause"}"></i></button>` : "";
     const canAdminCheckout = isAdmin() && entry.morningIn && !entry.finalOut && !["Absent", "Leave"].includes(entry.attendance);
     const adminCheckoutButton = canAdminCheckout ? `<button class="icon-button row-action quick-checkout-action" data-admin-checkout="${member.id}" title="Admin Check Out Now" aria-label="Check out ${member.name} now"><i data-lucide="log-out"></i></button>` : "";
     return `<div class="member-row">
@@ -858,7 +862,7 @@ function renderOverviewMembers() {
       <div class="time-cell"><span class="cell-label">Out</span>${entry.finalOut ? formatPunchTime(entry.finalOut) : "—"}</div>
       <div class="hours-cell" data-live-hours-member="${member.id}" title="Effective work time">${formatDuration(hours)}</div>
       <div class="work-snippet">${escapeHtml(detail)}</div>
-      <div class="row-action-group">${adminCheckoutButton}<button class="icon-button row-action" data-edit="${member.id}" title="Edit entry" aria-label="Edit ${member.name}"><i data-lucide="pencil"></i></button></div>
+      <div class="row-action-group">${adminPauseButton}${adminCheckoutButton}<button class="icon-button row-action" data-edit="${member.id}" title="Edit entry" aria-label="Edit ${member.name}"><i data-lucide="pencil"></i></button></div>
     </div>`;
   }).join("");
 }
@@ -907,7 +911,7 @@ function renderAttendance() {
     <td>${entry.morningIn ? formatPunchTime(entry.morningIn) : '<span class="empty-dash">--:--</span>'}</td><td>${entry.finalOut ? formatPunchTime(entry.finalOut) : '<span class="empty-dash">--:--</span>'}</td>
     <td>${formatHours(officeHours(entry, date === localDate()))}</td><td>${formatHours(lunchHours(entry, date === localDate()))}</td><td>${formatHours(personalHours(entry, date === localDate()))}</td><td><strong>${formatHours(reportableHours(entry))}</strong></td>
     <td>${statusBadge(punctualityStatus(entry))}</td><td>${statusBadge(liveStatus(entry))}</td><td>${reportSubmitted(entry) ? statusBadge("Submitted") : statusBadge("Pending")}</td>
-    <td>${isAdmin() ? `<div class="row-action-group">${entry.morningIn && !entry.finalOut && !["Absent", "Leave"].includes(entry.attendance) ? `<button class="icon-button row-action quick-checkout-action" data-admin-checkout="${member.id}" data-date="${date}" title="Admin Check Out Now" aria-label="Check out ${member.name} now"><i data-lucide="log-out"></i></button>` : ""}<button class="icon-button row-action" data-edit="${member.id}" data-date="${date}" title="Edit" aria-label="Edit ${member.name}"><i data-lucide="pencil"></i></button></div>` : ""}</td>
+    <td>${isAdmin() ? `<div class="row-action-group">${entry.morningIn && !entry.finalOut && !["Absent", "Leave"].includes(entry.attendance) ? `${offlineSessions(entry).some((item) => item.start && !item.end && item.reason === "Admin Pause") ? `<button class="icon-button row-action admin-pause-action is-resume" data-admin-resume="${member.id}" data-date="${date}" title="Resume Timer" aria-label="Resume ${member.name} timer"><i data-lucide="play"></i></button>` : `<button class="icon-button row-action admin-pause-action" data-admin-pause="${member.id}" data-date="${date}" title="Pause Timer" aria-label="Pause ${member.name} timer"><i data-lucide="pause"></i></button>`}<button class="icon-button row-action quick-checkout-action" data-admin-checkout="${member.id}" data-date="${date}" title="Admin Check Out Now" aria-label="Check out ${member.name} now"><i data-lucide="log-out"></i></button>` : ""}<button class="icon-button row-action" data-edit="${member.id}" data-date="${date}" title="Edit" aria-label="Edit ${member.name}"><i data-lucide="pencil"></i></button></div>` : ""}</td>
   </tr>`).join("") || `<tr><td colspan="11">No employees found.</td></tr>`;
 }
 
@@ -1398,6 +1402,53 @@ async function adminCheckOutMember(memberId, date = localDate()) {
   showToast(`${member.name} checked out at ${formatPunchTime(checkoutTime)}`);
 }
 
+async function adminPauseMemberTimer(memberId, date = localDate()) {
+  if (!isAdmin()) return;
+  const member = memberById(memberId);
+  if (!member) { showToast("Employee was not found"); return; }
+  const entry = clone(getEntry(date, memberId));
+  if (!entry.morningIn) { showToast(`${member.name} has not checked in today`); return; }
+  if (entry.finalOut) { showToast(`${member.name} is already checked out`); return; }
+  if (date !== localDate()) { showToast("Pause is available for today's timer only"); return; }
+  if (offlineSessions(entry).some((item) => item.start && !item.end && item.reason === "Admin Pause")) {
+    showToast(`${member.name}'s timer is already paused`);
+    return;
+  }
+  const pauseTime = currentTimeValue();
+  const reason = window.prompt(`Why are you pausing ${member.name}'s timer?`, "Admin pause")?.trim();
+  if (!reason) { showToast("Pause cancelled. A reason is required."); return; }
+  rememberUndo(entry, "Admin Pause Timer");
+  entry.offlineBreaks = [...offlineSessions(entry), { start: pauseTime, end: "", reason: "Admin Pause", note: reason, type: "offline" }];
+  entry.changeReason = `Admin paused ${member.name}'s timer: ${reason}`;
+  entry.updatedAt = new Date().toISOString();
+  state.entries[entryKey(date, memberId)] = entry;
+  if (API_MODE) await apiFetch("/api/state", { method: "PUT", body: JSON.stringify(clone(state)) });
+  else saveState();
+  await reloadSecureData();
+  showToast(`${member.name}'s timer paused at ${formatPunchTime(pauseTime)}`);
+}
+
+async function adminResumeMemberTimer(memberId, date = localDate()) {
+  if (!isAdmin()) return;
+  const member = memberById(memberId);
+  if (!member) { showToast("Employee was not found"); return; }
+  const entry = clone(getEntry(date, memberId));
+  if (date !== localDate()) { showToast("Resume is available for today's timer only"); return; }
+  const resumeTime = currentTimeValue();
+  const sessions = offlineSessions(entry);
+  const activeIndex = sessions.findLastIndex((item) => item.start && !item.end && item.reason === "Admin Pause");
+  if (activeIndex < 0) { showToast(`${member.name}'s timer is not paused by admin`); return; }
+  rememberUndo(entry, "Admin Resume Timer");
+  entry.offlineBreaks = sessions.map((item, index) => index === activeIndex ? { ...item, end: resumeTime } : item);
+  entry.changeReason = `Admin resumed ${member.name}'s timer.`;
+  entry.updatedAt = new Date().toISOString();
+  state.entries[entryKey(date, memberId)] = entry;
+  if (API_MODE) await apiFetch("/api/state", { method: "PUT", body: JSON.stringify(clone(state)) });
+  else saveState();
+  await reloadSecureData();
+  showToast(`${member.name}'s timer resumed at ${formatPunchTime(resumeTime)}`);
+}
+
 function renderAccount() {
   const member = memberById(session?.memberId);
   const preview = el("employeePhotoPreview");
@@ -1678,6 +1729,16 @@ function bindEvents() {
     if (event.target.closest("[data-personal-start]")) startPersonalOut();
     if (event.target.closest("[data-personal-end]")) endPersonalOut();
     if (event.target.closest("[data-undo-last]")) undoLastAction();
+    const adminPause = event.target.closest("[data-admin-pause]");
+    if (adminPause) {
+      adminPauseMemberTimer(adminPause.dataset.adminPause, adminPause.dataset.date || localDate()).catch((error) => showToast(error.message));
+      return;
+    }
+    const adminResume = event.target.closest("[data-admin-resume]");
+    if (adminResume) {
+      adminResumeMemberTimer(adminResume.dataset.adminResume, adminResume.dataset.date || localDate()).catch((error) => showToast(error.message));
+      return;
+    }
     const adminCheckout = event.target.closest("[data-admin-checkout]");
     if (adminCheckout) {
       adminCheckOutMember(adminCheckout.dataset.adminCheckout, adminCheckout.dataset.date || localDate()).catch((error) => showToast(error.message));
