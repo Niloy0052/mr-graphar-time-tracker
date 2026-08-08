@@ -9,7 +9,7 @@
     <meta http-equiv="Expires" content="0" />
     <title>MR GRAPHAR | Employee Time Tracker</title>
     <link rel="icon" type="image/png" href="assets/mr-graphar-logo.png" />
-    <link rel="stylesheet" href="styles.css?v=20260808-20" />
+    <link rel="stylesheet" href="styles.css?v=20260808-21" />
   </head>
   <body class="booting">
     <div class="app-loading" id="appLoading" role="status" aria-live="polite">
@@ -384,7 +384,14 @@
             </div>
             <div class="subscription-summary" id="subscriptionSummary"></div>
             <div class="subscription-admin-note admin-only"><i data-lucide="shield-check"></i><div><strong>Administrator controls</strong><span>Use “Add Subscription” to save a service, login instructions and employee access.</span></div><button class="secondary-button" type="button" data-open-subscription><i data-lucide="plus"></i> Add New</button></div>
-            <div class="subscription-grid" id="subscriptionGrid"></div>
+            <section class="subscription-access-section subscription-active-section">
+              <div class="subscription-section-heading"><div class="subscription-section-icon"><i data-lucide="circle-check-big"></i></div><div><h3>Active Subscriptions</h3><p>Available and expiring office accounts that can still be used.</p></div><span class="subscription-section-count" id="activeSubscriptionCount">0</span></div>
+              <div class="subscription-grid" id="activeSubscriptionGrid"></div>
+            </section>
+            <section class="subscription-access-section subscription-expired-section">
+              <div class="subscription-section-heading"><div class="subscription-section-icon"><i data-lucide="archive"></i></div><div><h3>Expired Subscriptions</h3><p>Expired accounts are kept here as a permanent purchase record.</p></div><span class="subscription-section-count" id="expiredSubscriptionCount">0</span></div>
+              <div class="subscription-grid" id="expiredSubscriptionGrid"></div>
+            </section>
             <dialog class="business-dialog" id="subscriptionDialog">
               <form method="dialog" id="subscriptionForm">
                 <div class="dialog-header"><div><p class="eyebrow">SHARED ACCESS</p><h2 id="subscriptionDialogTitle">Add Subscription</h2></div><button type="button" class="icon-button" id="closeSubscriptionDialog"><i data-lucide="x"></i></button></div>
@@ -517,6 +524,6 @@
     </div>
     <div class="toast" id="toast" role="status"></div>
     <script src="lucide.min.js?v=20260720-25"></script>
-    <script src="app.js?v=20260808-20"></script>
+    <script src="app.js?v=20260808-21"></script>
   </body>
 </html>

@@ -1337,14 +1337,18 @@ function resizeSubscriptionLogo(file) {
   });
 }
 function renderSubscriptions() {
-  if (!el("subscriptionGrid")) return;
+  if (!el("activeSubscriptionGrid") || !el("expiredSubscriptionGrid")) return;
   const records = businessData.subscriptions || [];
-  const active = records.filter((record) => (record.status || "Active") === "Active").length;
-  const expiring = records.filter((record) => record.status === "Expiring").length;
-  const expired = records.filter((record) => record.status === "Expired").length;
-  el("subscriptionSummary").innerHTML = `<article><span>Available services</span><strong>${records.length}</strong><small>Visible to your account</small></article><article><span>Active</span><strong>${active}</strong><small>Ready to use</small></article><article><span>Expiring</span><strong>${expiring}</strong><small>Needs attention</small></article><article><span>Expired</span><strong>${expired}</strong><small>Renew or replace</small></article>`;
-  el("subscriptionGrid").innerHTML = records.length ? records.map((record) => { const expiryInfo = subscriptionExpiryInfo(record.expiry); return `<article class="subscription-card">
-    <div class="subscription-card-head"><div class="service-logo ${subscriptionServiceClass(record.name)}">${record.logo ? `<img src="${escapeHtml(record.logo)}" alt="${escapeHtml(record.name)} logo" />` : subscriptionInitial(record.name)}</div><div><strong>${escapeHtml(record.name)}</strong><small>Office service</small></div>${statusBadge(record.status || "Active")}</div>
+  const isExpired = (record) => record.status === "Expired" || subscriptionExpiryInfo(record.expiry).tone === "expired";
+  const expiredRecords = records.filter(isExpired);
+  const activeRecords = records.filter((record) => !isExpired(record));
+  const active = activeRecords.filter((record) => (record.status || "Active") === "Active" && subscriptionExpiryInfo(record.expiry).tone !== "warning").length;
+  const expiring = activeRecords.length - active;
+  el("subscriptionSummary").innerHTML = `<article><span>Available services</span><strong>${records.length}</strong><small>Visible to your account</small></article><article><span>Active</span><strong>${active}</strong><small>Ready to use</small></article><article><span>Expiring</span><strong>${expiring}</strong><small>Needs attention</small></article><article><span>Expired</span><strong>${expiredRecords.length}</strong><small>Saved in history</small></article>`;
+  el("activeSubscriptionCount").textContent = activeRecords.length;
+  el("expiredSubscriptionCount").textContent = expiredRecords.length;
+  const subscriptionCard = (record, expiredCard = false) => { const expiryInfo = subscriptionExpiryInfo(record.expiry); const effectiveStatus = expiredCard ? "Expired" : (expiryInfo.tone === "warning" ? "Expiring" : (record.status || "Active")); return `<article class="subscription-card${expiredCard ? " is-expired" : ""}">
+    <div class="subscription-card-head"><div class="service-logo ${subscriptionServiceClass(record.name)}">${record.logo ? `<img src="${escapeHtml(record.logo)}" alt="${escapeHtml(record.name)} logo" />` : subscriptionInitial(record.name)}</div><div><strong>${escapeHtml(record.name)}</strong><small>${expiredCard ? "Saved subscription record" : "Office service"}</small></div>${statusBadge(effectiveStatus)}</div>
     <div class="credential-row"><span>Login</span><code>${escapeHtml(record.login)}</code><button class="icon-button copy-credential" data-copy-value="${escapeHtml(record.login)}" title="Copy login"><i data-lucide="copy"></i></button></div>
     <div class="credential-row"><span>Password / Instruction</span><code class="secret-value" data-secret-value="${escapeHtml(record.secret || "")}">••••••••</code><button class="icon-button reveal-credential" title="Show or hide"><i data-lucide="eye"></i></button><button class="icon-button copy-credential" data-copy-value="${escapeHtml(record.secret || "")}" title="Copy"><i data-lucide="copy"></i></button></div>
     <div class="subscription-date-grid"><div><span><i data-lucide="shopping-bag"></i>Purchased</span><strong>${record.purchaseDate ? formatStoredDate(normalizedRecordDate(record.purchaseDate)) : "Not recorded"}</strong></div><div><span><i data-lucide="calendar-days"></i>Expires</span><strong>${record.expiry ? formatStoredDate(normalizedRecordDate(record.expiry)) : "No expiry"}</strong></div></div>
@@ -1352,7 +1356,9 @@ function renderSubscriptions() {
     <div class="subscription-meta"><span><i data-lucide="users"></i>${record.everyone ? "Everyone" : `${record.members?.length || 0} employees`}</span></div>
     ${record.note ? `<p class="subscription-note">${escapeHtml(record.note)}</p>` : ""}
     ${isAdmin() ? `<button class="secondary-button edit-subscription" data-edit-subscription="${record.id}"><i data-lucide="pencil"></i> Edit</button>` : ""}
-  </article>`; }).join("") : `<div class="empty-business-state"><i data-lucide="key-round"></i><strong>No subscription access added yet</strong><span>An administrator can add the first office subscription.</span>${isAdmin() ? `<button class="primary-button" type="button" data-open-subscription><i data-lucide="plus"></i> Add First Subscription</button>` : ""}</div>`;
+  </article>`; };
+  el("activeSubscriptionGrid").innerHTML = activeRecords.length ? activeRecords.map((record) => subscriptionCard(record)).join("") : `<div class="empty-business-state compact"><i data-lucide="key-round"></i><strong>No active subscriptions</strong><span>New and renewed accounts will appear here.</span>${isAdmin() ? `<button class="primary-button" type="button" data-open-subscription><i data-lucide="plus"></i> Add Subscription</button>` : ""}</div>`;
+  el("expiredSubscriptionGrid").innerHTML = expiredRecords.length ? expiredRecords.map((record) => subscriptionCard(record, true)).join("") : `<div class="empty-business-state compact"><i data-lucide="archive"></i><strong>No expired subscriptions</strong><span>Expired records will be kept here automatically.</span></div>`;
 }
 
 function openSubscriptionDialog(id = "") {
