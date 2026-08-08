@@ -1005,11 +1005,16 @@ async function reviewWorkflowRequest(request, env, auth, requestId) {
   if (item.status !== "Pending") return json({ error: "This request was already reviewed." }, 409);
   const now = new Date().toISOString();
   const statements = [];
+  let appliedTime = "";
+  let appliedType = "";
   if (status === "Approved") {
     if (item.kind === "correction" || item.kind === "late_checkin") {
+      appliedType = ["morningIn", "lunchOut", "afternoonIn", "finalOut"].includes(item.request_type) ? item.request_type : "morningIn";
+      appliedTime = validTime(item.requested_time) ? item.requested_time : "";
+      if (!appliedTime) throw new HttpError(400, "The requested attendance time is invalid. Ask the employee to submit the request again.");
       const stored = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(item.date_from, item.employee_id).first();
       const before = stored?.data_json ? JSON.parse(stored.data_json) : blankEntry(item.date_from, item.employee_id);
-      const after = { ...before, [item.request_type || "morningIn"]: item.requested_time, attendance: "Present", updatedAt: now };
+      const after = { ...before, [appliedType]: appliedTime, attendance: "Present", updatedAt: now };
       statements.push(env.DB.prepare(`INSERT INTO entries (date, member_id, data_json, updated_at) VALUES (?, ?, ?, ?)
         ON CONFLICT(date, member_id) DO UPDATE SET data_json = excluded.data_json, updated_at = excluded.updated_at`).bind(item.date_from, item.employee_id, JSON.stringify(after), now));
       statements.push(historyStatement(env, item.employee_id, item.date_from, item.kind === "late_checkin" ? "Approved Late Check-In" : "Approved Correction", before, after, item.reason, auth.userId, now));
@@ -1027,7 +1032,7 @@ async function reviewWorkflowRequest(request, env, auth, requestId) {
   statements.push(env.DB.prepare("UPDATE workflow_requests SET status = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?").bind(status, auth.userId, now, requestId));
   statements.push(env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'review_request', ?, ?)").bind(auth.userId, `${requestId}:${status}`, now));
   await env.DB.batch(statements);
-  return json({ ok: true });
+  return json({ ok: true, appliedTime, appliedType });
 }
 
 function expensePayload(body) {

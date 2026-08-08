@@ -1913,7 +1913,11 @@ function bindEvents() {
       else sendWorkflowRequest({ kind: "correction", dateFrom: localDate(), dateTo: localDate(), requestType: "afternoonIn", requestedTime: currentTimeValue(), reason }).then(() => { checkinDrafts.lunchReturnReason = ""; showToast("Lunch return request sent"); renderSelfCheckin(); }).catch((error) => showToast(error.message));
     }
     const review = event.target.closest("[data-review-request]");
-    if (review) apiFetch(`/api/admin/requests/${review.dataset.reviewRequest}`, { method: "PATCH", body: JSON.stringify({ status: review.dataset.reviewStatus }) }).then(() => reloadSecureData()).then(() => showToast(`Request ${review.dataset.reviewStatus.toLowerCase()}`)).catch((error) => showToast(error.message));
+    if (review) apiFetch(`/api/admin/requests/${review.dataset.reviewRequest}`, { method: "PATCH", body: JSON.stringify({ status: review.dataset.reviewStatus }) }).then(async (result) => {
+      await reloadSecureData();
+      const appliedLabel = result.appliedType === "morningIn" && result.appliedTime ? ` · Check In set to ${formatPunchTime(result.appliedTime)}` : "";
+      showToast(`Request ${review.dataset.reviewStatus.toLowerCase()}${appliedLabel}`);
+    }).catch((error) => showToast(error.message));
     const deleteCapture = event.target.closest("[data-delete-capture]");
     if (deleteCapture && window.confirm("Delete this screenshot permanently?")) {
       apiFetch(`/api/admin/captures/${deleteCapture.dataset.deleteCapture}`, { method: "DELETE" }).then(renderCaptures).then(() => showToast("Screenshot deleted")).catch((error) => showToast(error.message));
