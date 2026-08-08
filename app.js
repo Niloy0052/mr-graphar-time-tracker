@@ -10,7 +10,6 @@ const LEGACY_CHECK_IN_CUTOFF = "10:20";
 const LUNCH_START_TIME = "14:00";
 const LEGACY_LUNCH_BREAK_LIMIT_MINUTES = 120;
 const CURRENT_LUNCH_BREAK_LIMIT_MINUTES = 80;
-const MORNING_WORK_COUNT_CUTOFF = "10:00";
 const OFFICE_RULE_EFFECTIVE_DATE = "2026-08-06";
 const DAILY_OVERTIME_THRESHOLD_HOURS = 8;
 const YEARLY_LEAVE_LIMIT = 10;
@@ -274,19 +273,11 @@ function officeHours(entry, includeActive = false) {
   return end ? timeDifference(entry.morningIn, end) : 0;
 }
 
-function lateMorningExcludedHours(entry, end) {
-  if ((entry?.date || "") < OFFICE_RULE_EFFECTIVE_DATE) return 0;
-  if (!entry?.morningIn || !end || minutesAt(entry.morningIn) <= minutesAt(MORNING_WORK_COUNT_CUTOFF)) return 0;
-  const exclusionEnd = minutesAt(end) > minutesAt(LUNCH_START_TIME) ? LUNCH_START_TIME : end;
-  if (minutesAt(exclusionEnd) <= minutesAt(entry.morningIn)) return 0;
-  return timeDifference(entry.morningIn, exclusionEnd);
-}
-
 function entryHours(entry, includeActive = false) {
   if (!entry?.morningIn || ["Absent", "Leave"].includes(entry.attendance)) return 0;
   const end = entry.finalOut || (includeActive && entry.date === localDate() ? currentTimeValue() : "");
   if (!end) return 0;
-  return Math.max(0, timeDifference(entry.morningIn, end) - breakHours(entry, includeActive) - lateMorningExcludedHours(entry, end));
+  return Math.max(0, timeDifference(entry.morningIn, end) - breakHours(entry, includeActive));
 }
 
 function reportableHours(entry) {
@@ -310,7 +301,6 @@ function workedIntervals(entry, includeActive = false) {
   if (!end) return [];
   let intervals = [{ start: entry.morningIn, end }];
   const exclusions = [...entryBreaks(entry)];
-  if ((entry.date || "") >= OFFICE_RULE_EFFECTIVE_DATE && minutesAt(entry.morningIn) > minutesAt(MORNING_WORK_COUNT_CUTOFF)) exclusions.push({ start: entry.morningIn, end: LUNCH_START_TIME });
   exclusions.forEach((item) => {
     const stop = item.end || (includeActive && entry.date === localDate() ? currentTimeValue() : "");
     if (!item.start || !stop) return;
@@ -676,14 +666,13 @@ function sessionOverlapHours(start, end, awayStart, awayEnd) {
   return Math.max(0, Math.min(endMinutes, awayEndMinutes) - Math.max(startMinutes, awayStartMinutes)) / 60;
 }
 
-function effectiveSessionHours(entry, start, end, excludeLateMorning = false) {
+function effectiveSessionHours(entry, start, end) {
   if (!start || !end) return 0;
   const away = [...personalSessions(entry), ...offlineSessions(entry)].reduce((sum, item) => {
     const awayEnd = item.end || (entry.date === localDate() ? currentTimeValue() : "");
     return sum + sessionOverlapHours(start, end, item.start, awayEnd);
   }, 0);
-  const lateExcluded = excludeLateMorning ? lateMorningExcludedHours(entry, end) : 0;
-  return Math.max(0, timeDifference(start, end) - away - lateExcluded);
+  return Math.max(0, timeDifference(start, end) - away);
 }
 
 function workSessionBreakdown(entry) {
@@ -692,7 +681,7 @@ function workSessionBreakdown(entry) {
   const morningEnd = lunch?.start || liveEnd;
   const afternoonEnd = lunch?.end ? liveEnd : "";
   return {
-    morning: effectiveSessionHours(entry, entry.morningIn, morningEnd, true),
+    morning: effectiveSessionHours(entry, entry.morningIn, morningEnd),
     lunch: lunchHours(entry, true),
     afternoon: effectiveSessionHours(entry, lunch?.end || entry.afternoonIn, afternoonEnd),
     personal: personalHours(entry, true),
@@ -780,7 +769,6 @@ function renderWorkPolicyGrid(schedule, requiredHours) {
     <div><i data-lucide="clock-alert"></i><span>Late After</span><strong>${formatPunchTime(schedule.start)}</strong></div>
     <div><i data-lucide="lock-keyhole"></i><span>Check-in Closes</span><strong>${formatPunchTime(schedule.cutoff)}</strong></div>
     <div><i data-lucide="briefcase-business"></i><span>Required Work</span><strong>${pad(requiredHours)} Effective Hours</strong></div>
-    <p><i data-lucide="circle-alert"></i>Check-in after ${formatPunchTime(MORNING_WORK_COUNT_CUTOFF)} will not count as morning work time.</p>
   </div>`;
 }
 

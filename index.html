@@ -9,7 +9,7 @@
     <meta http-equiv="Expires" content="0" />
     <title>MR GRAPHAR | Employee Time Tracker</title>
     <link rel="icon" type="image/png" href="assets/mr-graphar-logo.png" />
-    <link rel="stylesheet" href="styles.css?v=20260806-18" />
+    <link rel="stylesheet" href="styles.css?v=20260808-19" />
   </head>
   <body class="booting">
     <div class="app-loading" id="appLoading" role="status" aria-live="polite">
@@ -319,7 +319,7 @@
               <div><h2>Office Team & Accounts</h2><p>Set each employee's real name and individual password.</p></div>
               <div class="settings-row"><div class="normal-hours"><span>Normal daily hours</span><input type="number" id="normalHours" min="1" max="24" step="0.5" /><b>hours</b></div><div class="normal-hours"><span>Office start</span><input type="time" id="officeStart" /></div><div class="normal-hours"><span>Office end</span><input type="time" id="officeEnd" /></div></div>
             </div>
-            <section class="panel attendance-policy"><i data-lucide="clock-alert"></i><div><strong>Attendance timing rules</strong><p>Office hours are 9:00 AM to 7:00 PM. Check In after 9:00 AM is Late; employee Check In closes at 9:20 AM. If Check In is after 10:00 AM, morning time before lunch is not counted. Lunch break is 1 hour 20 minutes; additional time counts as Late Return, but no approval is required.</p></div></section>
+            <section class="panel attendance-policy"><i data-lucide="clock-alert"></i><div><strong>Attendance timing rules</strong><p>Office hours are 9:00 AM to 7:00 PM. Check In after 9:00 AM is Late; employee Check In closes at 9:20 AM. Work time starts from the employee's actual Check In time. Lunch break is 1 hour 20 minutes; additional time counts as Late Return, but no approval is required.</p></div></section>
             <section class="panel admin-security-panel">
               <div><p class="eyebrow">ADMIN SECURITY</p><h3>Change Admin Password</h3><p>Use at least 8 characters and keep it private.</p></div>
               <label class="field"><span>Admin password</span><input type="password" id="adminPasswordInput" minlength="8" autocomplete="new-password" /></label>
@@ -517,6 +517,6 @@
     </div>
     <div class="toast" id="toast" role="status"></div>
     <script src="lucide.min.js?v=20260720-25"></script>
-    <script src="app.js?v=20260806-18"></script>
+    <script src="app.js?v=20260808-19"></script>
   </body>
 </html>
