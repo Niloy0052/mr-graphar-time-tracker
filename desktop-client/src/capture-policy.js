@@ -1,6 +1,6 @@
 export const STATUS_INTERVAL_MS = 30_000;
-export const MIN_CAPTURE_MINUTES = 10;
-export const MAX_CAPTURE_MINUTES = 30;
+export const MIN_CAPTURE_MINUTES = 5;
+export const MAX_CAPTURE_MINUTES = 15;
 
 export function captureDelay(randomValue = Math.random()) {
   const safeRandom = Math.min(0.999999, Math.max(0, Number(randomValue) || 0));
