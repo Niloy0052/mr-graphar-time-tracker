@@ -1150,15 +1150,15 @@ function renderLateOverview() {
   })).sort((a, b) => b.combinedLateMinutes - a.combinedLateMinutes || b.combinedLateEvents - a.combinedLateEvents || a.member.name.localeCompare(b.member.name));
   const totalMorningLateMinutes = rows.reduce((sum, row) => sum + row.lateMinutes, 0);
   const totalLunchLateMinutes = rows.reduce((sum, row) => sum + row.lunchLateMinutes, 0);
-  const totalLateMinutes = rows.reduce((sum, row) => sum + row.adjustedLateMinutes, 0);
-  const totalOvertimeCreditMinutes = rows.reduce((sum, row) => sum + row.overtimeCreditMinutes, 0);
+  const overallLateMinutes = totalMorningLateMinutes + totalLunchLateMinutes;
+  const remainingLateMinutes = rows.reduce((sum, row) => sum + row.adjustedLateMinutes, 0);
   const totalAttendedDays = rows.reduce((sum, row) => sum + row.present, 0);
   const mostLateRow = rows.find((row) => row.combinedLateMinutes > 0);
-  const cards = [["Net late time", formatHours(totalLateMinutes / 60), "After overtime adjustment"], ["Morning late", formatHours(totalMorningLateMinutes / 60), `${totalAttendedDays} attended days checked`], ["Lunch return late", formatHours(totalLunchLateMinutes / 60), "Extra time beyond lunch allowance"], ["Overtime adjusted", formatHours(totalOvertimeCreditMinutes / 60), "Used to reduce late time first"]];
+  const cards = [["Overall late hours", formatHours(overallLateMinutes / 60), "Morning and lunch late combined"], ["Late remaining", formatHours(remainingLateMinutes / 60), "After overtime has been deducted"], ["Morning late", formatHours(totalMorningLateMinutes / 60), `${totalAttendedDays} attended days checked`], ["Lunch return late", formatHours(totalLunchLateMinutes / 60), "Time beyond the allowed lunch break"]];
   el("lateOverviewStats").innerHTML = cards.map(([label, value, note]) => `<article class="stat-card"><div><p>${label}</p><strong>${value}</strong><small>${escapeHtml(note)}</small></div></article>`).join("");
   el("monthlyPunctualityList").innerHTML = rows.map((row) => {
     const detail = `${row.lateArrivalDays} morning late · ${row.lunchLateDays} lunch late`;
-    return `<div class="punctuality-overview-row late-time-row"><div class="punctuality-person">${avatar(row.member)}<div><strong>${escapeHtml(row.member.name)}</strong><small>${accountCode(row.member)} · ${row.present} attended days · ${detail}</small></div></div><div class="punctuality-metric morning-late"><span>Morning late</span><strong>${formatHours(row.lateMinutes / 60)}</strong></div><div class="punctuality-metric lunch-late"><span>Lunch late</span><strong>${formatHours(row.lunchLateMinutes / 60)}</strong></div><div class="punctuality-metric combined-late"><span>Net late</span><strong>${formatHours(row.combinedLateMinutes / 60)}</strong><small>${row.overtimeCreditMinutes ? `${formatHours(row.overtimeCreditMinutes / 60)} adjusted` : "No adjustment"}</small></div></div>`;
+    return `<div class="punctuality-overview-row late-time-row"><div class="punctuality-person">${avatar(row.member)}<div><strong>${escapeHtml(row.member.name)}</strong><small>${accountCode(row.member)} · ${row.present} attended days · ${detail}</small></div></div><div class="punctuality-metric morning-late"><span>Morning late</span><strong>${formatHours(row.lateMinutes / 60)}</strong></div><div class="punctuality-metric lunch-late"><span>Lunch late</span><strong>${formatHours(row.lunchLateMinutes / 60)}</strong></div><div class="punctuality-metric total-late"><span>Total late</span><strong>${formatHours(row.grossLateMinutes / 60)}</strong></div><div class="punctuality-metric remaining-late"><span>Late remaining</span><strong>${formatHours(row.combinedLateMinutes / 60)}</strong></div></div>`;
   }).join("");
 }
 
