@@ -457,6 +457,8 @@ async function saveAdminEntry(request, env, auth) {
   const rawEntry = body.entry && typeof body.entry === "object" ? body.entry : body;
   if (!validEntry(rawEntry)) return json({ error: "Entry is not valid." }, 400);
   const entry = sanitizeEntry(rawEntry);
+  const originalKey = cleanString(body.originalKey, 40);
+  const originalMatch = originalKey.match(/^(\d{4}-\d{2}-\d{2})_(E\d{2})$/);
   const now = new Date().toISOString();
   const previousRow = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(entry.date, entry.memberId).first();
   const previous = previousRow?.data_json ? JSON.parse(previousRow.data_json) : {};
@@ -464,6 +466,9 @@ async function saveAdminEntry(request, env, auth) {
   const statements = [];
   if (JSON.stringify(previous) !== JSON.stringify(entry)) {
     statements.push(historyStatement(env, entry.memberId, entry.date, Object.keys(previous).length ? "Updated Entry" : "Created Entry", previous, entry, reason, auth.userId, now));
+  }
+  if (originalMatch && (originalMatch[1] !== entry.date || originalMatch[2] !== entry.memberId)) {
+    statements.push(env.DB.prepare("DELETE FROM entries WHERE date = ? AND member_id = ?").bind(originalMatch[1], originalMatch[2]));
   }
   statements.push(env.DB.prepare(`INSERT INTO entries (date, member_id, data_json, updated_at) VALUES (?, ?, ?, ?)
     ON CONFLICT(date, member_id) DO UPDATE SET data_json = excluded.data_json, updated_at = excluded.updated_at`)

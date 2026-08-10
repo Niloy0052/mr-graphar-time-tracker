@@ -1536,8 +1536,8 @@ async function updateOwnPhoto(photo) {
   showToast(photo ? "Profile photo updated" : "Profile photo removed");
 }
 
-async function saveAdminEntry(entry) {
-  if (API_MODE) await apiFetch("/api/admin/entries", { method: "POST", body: JSON.stringify({ entry }) });
+async function saveAdminEntry(entry, originalKey = "") {
+  if (API_MODE) await apiFetch("/api/admin/entries", { method: "POST", body: JSON.stringify({ entry, originalKey }) });
   else saveState();
 }
 
@@ -1996,7 +1996,7 @@ function bindEvents() {
     saveState(); renderAll(); showToast("Work report saved");
     showWorkMoment({ title: "Daily Report submitted!", message: "Mission accomplished — today's work is documented.", icon: "file-check-2", tone: "green" });
   });
-  el("entryForm").addEventListener("submit", (event) => {
+  el("entryForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     if (el("entryAttendance").value === "Present" && !el("morningIn").value) {
       showToast("Enter Morning In or use Check In Now");
@@ -2009,9 +2009,20 @@ function bindEvents() {
     if (Object.keys(existingEntry).length && !changeReason) { showToast("Enter a reason for changing this record"); el("entryChangeReason").focus(); return; }
     const entry = { date: el("entryDate").value, memberId: el("entryMember").value, morningIn: el("morningIn").value, lunchOut: el("lunchOut").value, afternoonIn: el("afternoonIn").value, finalOut: el("finalOut").value, attendance: el("entryAttendance").value, work: el("entryWork").value.trim(), completedWork: existingEntry.completedWork || "", ongoingWork: existingEntry.ongoingWork || "", reportSubmittedAt: existingEntry.reportSubmittedAt || "", workStatus: el("entryWorkStatus").value, notes: el("entryNotes").value.trim(), leaveType: existingEntry.leaveType || "", leaveDuration: existingEntry.leaveDuration || "", leaveSession: existingEntry.leaveSession || "", leaveReason: existingEntry.leaveReason || "", breaks: existingEntry.breaks, personalBreaks: existingEntry.personalBreaks, changeReason, updatedAt: new Date().toISOString() };
     const newKey = entryKey(entry.date, entry.memberId);
-    if (originalKey !== newKey) delete state.entries[originalKey];
-    state.entries[newKey] = entry;
-    saveState(); renderAll(); closeDialog(); showToast("Entry saved");
+    const saveButton = event.submitter || el("entryForm").querySelector('button[type="submit"]');
+    if (saveButton) saveButton.disabled = true;
+    try {
+      if (API_MODE) await saveAdminEntry(entry, originalKey);
+      if (originalKey !== newKey) delete state.entries[originalKey];
+      state.entries[newKey] = entry;
+      if (API_MODE) await reloadSecureData(); else { saveState(); renderAll(); }
+      closeDialog();
+      showToast("Entry saved successfully");
+    } catch (error) {
+      showToast(error.message || "Entry could not be saved");
+    } finally {
+      if (saveButton) saveButton.disabled = false;
+    }
   });
   el("deleteEntryButton").addEventListener("click", () => {
     const reason = window.prompt("Why are you deleting this entry?");
