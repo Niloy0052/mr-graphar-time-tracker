@@ -1079,9 +1079,11 @@ function reportRows(period) {
     const lunch = finalized.reduce((sum, entry) => sum + lunchHours(entry, false), 0);
     const personal = finalized.reduce((sum, entry) => sum + personalHours(entry, false), 0);
     const present = attendanceEntries.filter((entry) => entry.attendance === "Present").length;
-    const overtime = finalized.reduce((sum, entry) => sum + overtimeEntryHours(entry, false), 0);
     const grossLateMinutes = attendanceEntries.reduce((sum, entry) => sum + combinedLateMinutes(entry), 0);
-    const adjustedLateMinutes = attendanceEntries.reduce((sum, entry) => sum + netLateMinutes(entry, false), 0);
+    const rawOvertimeMinutes = Math.round(finalized.reduce((sum, entry) => sum + rawOvertimeEntryHours(entry, false), 0) * 60);
+    const overtimeCreditMinutes = Math.min(rawOvertimeMinutes, grossLateMinutes);
+    const overtime = Math.max(0, rawOvertimeMinutes - grossLateMinutes) / 60;
+    const adjustedLateMinutes = Math.max(0, grossLateMinutes - rawOvertimeMinutes);
     return {
       member,
       present,
@@ -1095,7 +1097,7 @@ function reportRows(period) {
       overtime,
       grossLateMinutes,
       adjustedLateMinutes,
-      overtimeCreditMinutes: Math.max(0, grossLateMinutes - adjustedLateMinutes),
+      overtimeCreditMinutes,
       late: attendanceEntries.filter((entry) => entry.attendance === "Present" && entry.morningIn && minutesAt(entry.morningIn) > minutesAt(scheduledStart(entry.date)) && minutesAt(entry.morningIn) <= minutesAt(scheduledCutoff(entry.date))).length,
       onTime: attendanceEntries.filter((entry) => entry.attendance === "Present" && entry.morningIn && minutesAt(entry.morningIn) <= minutesAt(scheduledStart(entry.date))).length,
       afterCutoff: attendanceEntries.filter((entry) => entry.attendance === "Present" && minutesAt(entry.morningIn) > minutesAt(scheduledCutoff(entry.date))).length,
