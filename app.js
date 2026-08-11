@@ -1117,7 +1117,10 @@ function renderReports() {
   const month = el("reportMonth").value || currentMonth();
   const rows = reportRows(month);
   const totals = rows.reduce((a, r) => ({ present: a.present + r.present, hours: a.hours + r.total, away: a.away + r.away, overtime: a.overtime + r.overtime }), { present: 0, hours: 0, away: 0, overtime: 0 });
-  const cards = [["Total present days", totals.present, "days"], ["Total work hours", formatHours(totals.hours), ""], ["Total away time", formatHours(totals.away), ""], ["Total overtime", formatHours(totals.overtime), ""]];
+  const ownRow = !isAdmin() ? rows.find((row) => row.member.id === session?.memberId) : null;
+  const cards = ownRow
+    ? [["My working days", ownRow.present, "days"], ["My work hours", formatHours(ownRow.total), month], ["My overall late", formatHours(ownRow.grossLateMinutes / 60), `Morning ${formatHours(ownRow.lateMinutes / 60)} · Lunch ${formatHours(ownRow.lunchLateMinutes / 60)}`], ["My overtime", formatHours(ownRow.overtime), "After late deduction"]]
+    : [["Total present days", totals.present, "days"], ["Total work hours", formatHours(totals.hours), ""], ["Total away time", formatHours(totals.away), ""], ["Total overtime", formatHours(totals.overtime), ""]];
   el("reportStats").innerHTML = cards.map(([label, value, unit]) => `<article class="stat-card"><div><p>${label}</p><strong>${value}</strong><small>${unit}</small></div></article>`).join("");
   const [yearNumber, monthNumber] = month.split("-").map(Number);
   const daysInMonth = new Date(yearNumber, monthNumber, 0).getDate();
