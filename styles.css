@@ -372,6 +372,9 @@ button { cursor: pointer; }
 .subscription-attachment-link strong, .subscription-card-attachment strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .subscription-attachment-link small, .subscription-card-attachment small { color: var(--muted); }
 .subscription-card-attachment { padding: 11px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-soft); }
+.subscription-card-attachment strong { font-size: 12px; line-height: 1.25; font-weight: 700; }
+.subscription-card-attachment small { font-size: 10px; line-height: 1.25; }
+.subscription-card-attachment svg { width: 15px; height: 15px; flex: 0 0 15px; }
 
 @media (max-width: 600px) {
   .subscription-attachment-picker { align-items: stretch; flex-direction: column; }
