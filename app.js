@@ -1352,6 +1352,34 @@ function setSubscriptionLogoPreview(value = "") {
   el("subscriptionLogoPreview").classList.toggle("has-image", Boolean(value));
   el("clearSubscriptionLogo").hidden = !value;
 }
+function setSubscriptionAttachment(value = "", name = "", type = "") {
+  el("subscriptionAttachmentData").value = value;
+  el("subscriptionAttachmentName").value = name;
+  el("subscriptionAttachmentType").value = type;
+  const preview = el("subscriptionAttachmentPreview");
+  const clear = el("clearSubscriptionAttachment");
+  if (!value) {
+    preview.innerHTML = "<small>No file attached</small>";
+    clear.hidden = true;
+    return;
+  }
+  const safeName = escapeHtml(name || "Attached file");
+  preview.innerHTML = `<a class="subscription-attachment-link" href="${escapeHtml(value)}" download="${safeName}"><i data-lucide="file-check-2"></i><span><strong>${safeName}</strong><small>Ready to save</small></span></a>`;
+  clear.hidden = false;
+  refreshIcons();
+}
+function readSubscriptionAttachment(file) {
+  return new Promise((resolve, reject) => {
+    const allowedTypes = new Set(["image/png", "image/jpeg", "image/webp", "image/gif", "text/plain", "text/markdown", "text/csv", "application/json"]);
+    const extensionAllowed = /\.(txt|md|csv|json)$/i.test(file?.name || "");
+    if (!file || (!allowedTypes.has(file.type) && !extensionAllowed)) { reject(new Error("Choose an image or text file")); return; }
+    if (file.size > 2_000_000) { reject(new Error("Attachment must be 2 MB or smaller")); return; }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("The attachment could not be read"));
+    reader.onload = () => resolve({ data: String(reader.result || ""), name: file.name.slice(0, 180), type: file.type || "text/plain" });
+    reader.readAsDataURL(file);
+  });
+}
 function resizeSubscriptionLogo(file) {
   return new Promise((resolve, reject) => {
     if (!file || !/^image\/(png|jpe?g|webp)$/i.test(file.type)) { reject(new Error("Choose a PNG, JPG or WebP logo")); return; }
@@ -1396,6 +1424,7 @@ function renderSubscriptions() {
     <div class="subscription-expiry-state ${expiryInfo.tone}"><i data-lucide="timer"></i>${expiryInfo.label}</div>
     <div class="subscription-meta"><span><i data-lucide="users"></i>${record.everyone ? "Everyone" : `${record.members?.length || 0} employees`}</span></div>
     ${record.note ? `<p class="subscription-note">${escapeHtml(record.note)}</p>` : ""}
+    ${record.attachmentData ? `<a class="subscription-card-attachment" href="${escapeHtml(record.attachmentData)}" download="${escapeHtml(record.attachmentName || "subscription-file")}"><i data-lucide="paperclip"></i><span><strong>${escapeHtml(record.attachmentName || "Attached file")}</strong><small>Open or download</small></span></a>` : ""}
     ${isAdmin() ? `<button class="secondary-button edit-subscription" data-edit-subscription="${record.id}"><i data-lucide="pencil"></i> Edit</button>` : ""}
   </article>`; };
   el("activeSubscriptionGrid").innerHTML = activeRecords.length ? activeRecords.map((record) => subscriptionCard(record)).join("") : `<div class="empty-business-state compact"><i data-lucide="key-round"></i><strong>No active subscriptions</strong><span>New and renewed accounts will appear here.</span>${isAdmin() ? `<button class="primary-button" type="button" data-open-subscription><i data-lucide="plus"></i> Add Subscription</button>` : ""}</div>`;
@@ -1406,7 +1435,8 @@ function openSubscriptionDialog(id = "") {
   const record = businessData.subscriptions.find((item) => Number(item.id) === Number(id));
   el("subscriptionForm").reset(); el("subscriptionId").value = record?.id || ""; el("subscriptionDialogTitle").textContent = record ? "Edit Subscription" : "Add Subscription";
   el("subscriptionName").value = record?.name || ""; el("subscriptionLogin").value = record?.login || ""; setSubscriptionLogoPreview(record?.logo || "");
-  el("subscriptionSecret").value = ""; el("subscriptionPurchaseDate").value = record ? normalizedRecordDate(record.purchaseDate) : localDate(); el("subscriptionExpiry").value = normalizedRecordDate(record?.expiry); el("subscriptionStatus").value = record?.status || "Active"; el("subscriptionNote").value = record?.note || "";
+  el("subscriptionSecret").type = "password"; el("subscriptionSecret").value = record?.secret || ""; el("subscriptionPurchaseDate").value = record ? normalizedRecordDate(record.purchaseDate) : localDate(); el("subscriptionExpiry").value = normalizedRecordDate(record?.expiry); el("subscriptionStatus").value = record?.status || "Active"; el("subscriptionNote").value = record?.note || "";
+  setSubscriptionAttachment(record?.attachmentData || "", record?.attachmentName || "", record?.attachmentType || "");
   el("subscriptionSecret").required = !record;
   el("subscriptionEveryone").checked = record ? Boolean(record.everyone) : true;
   el("subscriptionMemberAccess").innerHTML = state.members.map((member) => `<label><input type="checkbox" value="${member.id}" ${record?.members?.includes(member.id) ? "checked" : ""} /> ${escapeHtml(member.name)}</label>`).join("");
@@ -2235,10 +2265,23 @@ function bindEvents() {
     catch (error) { el("subscriptionLogoFile").value = ""; showToast(error.message); }
   });
   el("clearSubscriptionLogo").addEventListener("click", () => { el("subscriptionLogoFile").value = ""; setSubscriptionLogoPreview(""); refreshIcons(); });
+  el("toggleSubscriptionSecret").addEventListener("click", () => {
+    const input = el("subscriptionSecret");
+    input.type = input.type === "password" ? "text" : "password";
+    el("toggleSubscriptionSecret").innerHTML = `<i data-lucide="${input.type === "password" ? "eye" : "eye-off"}"></i>`;
+    refreshIcons(); input.focus();
+  });
+  el("subscriptionAttachmentFile").addEventListener("change", async () => {
+    const file = el("subscriptionAttachmentFile").files?.[0];
+    if (!file) return;
+    try { const attachment = await readSubscriptionAttachment(file); setSubscriptionAttachment(attachment.data, attachment.name, attachment.type); }
+    catch (error) { el("subscriptionAttachmentFile").value = ""; showToast(error.message); }
+  });
+  el("clearSubscriptionAttachment").addEventListener("click", () => { el("subscriptionAttachmentFile").value = ""; setSubscriptionAttachment(); });
   el("subscriptionForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     const id = el("subscriptionId").value;
-    const payload = { name: el("subscriptionName").value.trim(), logo: el("subscriptionLogoData").value, purchaseDate: el("subscriptionPurchaseDate").value, login: el("subscriptionLogin").value.trim(), secret: el("subscriptionSecret").value, expiry: el("subscriptionExpiry").value, status: el("subscriptionStatus").value, note: el("subscriptionNote").value.trim(), everyone: el("subscriptionEveryone").checked, members: [...el("subscriptionMemberAccess").querySelectorAll("input:checked")].map((input) => input.value) };
+    const payload = { name: el("subscriptionName").value.trim(), logo: el("subscriptionLogoData").value, purchaseDate: el("subscriptionPurchaseDate").value, login: el("subscriptionLogin").value.trim(), secret: el("subscriptionSecret").value, expiry: el("subscriptionExpiry").value, status: el("subscriptionStatus").value, note: el("subscriptionNote").value.trim(), attachmentData: el("subscriptionAttachmentData").value, attachmentName: el("subscriptionAttachmentName").value, attachmentType: el("subscriptionAttachmentType").value, everyone: el("subscriptionEveryone").checked, members: [...el("subscriptionMemberAccess").querySelectorAll("input:checked")].map((input) => input.value) };
     try {
       if (API_MODE) await apiFetch(id ? `/api/subscriptions/${id}` : "/api/subscriptions", { method: id ? "PATCH" : "POST", body: JSON.stringify(payload) });
       else {
