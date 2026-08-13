@@ -1151,15 +1151,19 @@ function subscriptionPayload(body) {
   const members = Array.isArray(body.members) ? [...new Set(body.members.filter((id) => /^E\d{2}$/.test(id)))].slice(0, 20) : [];
   const logo = String(body.logo || "").trim();
   if (logo && (!/^data:image\/(png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(logo) || logo.length > 500_000)) throw new HttpError(400, "The service logo is not valid or is too large.");
-  const attachmentData = String(body.attachmentData || "").trim();
-  const attachmentName = cleanString(body.attachmentName, 180);
-  const attachmentType = cleanString(body.attachmentType, 100);
   const allowedAttachment = /^data:(?:image\/(?:png|jpeg|webp|gif)|text\/(?:plain|markdown|csv)|application\/(?:json|octet-stream));base64,[a-z0-9+/=]+$/i;
-  const genericTextFile = /^data:application\/octet-stream;base64,/i.test(attachmentData) && /\.(?:txt|md|csv|json)$/i.test(attachmentName);
-  if (attachmentData && ((!allowedAttachment.test(attachmentData) || (/^data:application\/octet-stream/i.test(attachmentData) && !genericTextFile)) || attachmentData.length > 2_800_000 || !attachmentName)) throw new HttpError(400, "The attachment is not valid or is larger than 2 MB.");
+  const rawAttachments = Array.isArray(body.attachments) ? body.attachments : (body.attachmentData ? [{ data: body.attachmentData, name: body.attachmentName, type: body.attachmentType }] : []);
+  if (rawAttachments.length > 6) throw new HttpError(400, "A subscription can contain up to 6 files.");
+  const attachments = rawAttachments.map((file) => ({ data: String(file?.data || "").trim(), name: cleanString(file?.name, 180), type: cleanString(file?.type, 100) }));
+  for (const file of attachments) {
+    const genericTextFile = /^data:application\/octet-stream;base64,/i.test(file.data) && /\.(?:txt|md|csv|json)$/i.test(file.name);
+    if (!file.name || file.data.length > 2_800_000 || !allowedAttachment.test(file.data) || (/^data:application\/octet-stream/i.test(file.data) && !genericTextFile)) throw new HttpError(400, "Each attachment must be a valid image or text file no larger than 2 MB.");
+  }
+  const attachmentData = attachments.length ? JSON.stringify(attachments) : "";
+  if (attachmentData.length > 13_500_000) throw new HttpError(400, "All attachments together must be 10 MB or smaller.");
   const secret = String(body.secret || "").slice(0, 240);
-  if (!login && !secret && !attachmentData) throw new HttpError(400, "Add a login, password/instruction, or attachment.");
-  return { name, login, status, members, logo, attachmentData, attachmentName: attachmentData ? attachmentName : "", attachmentType: attachmentData ? attachmentType : "", purchaseDate: validDate(body.purchaseDate) ? body.purchaseDate : null, expiry: validDate(body.expiry) ? body.expiry : null, note: cleanString(body.note, 240), everyone: Boolean(body.everyone), secret };
+  if (!login && !secret && !attachments.length) throw new HttpError(400, "Add a login, password/instruction, or attachment.");
+  return { name, login, status, members, logo, attachments, attachmentData, attachmentName: "", attachmentType: "", purchaseDate: validDate(body.purchaseDate) ? body.purchaseDate : null, expiry: validDate(body.expiry) ? body.expiry : null, note: cleanString(body.note, 240), everyone: Boolean(body.everyone), secret };
 }
 
 async function listSubscriptions(env, auth) {
@@ -1171,8 +1175,10 @@ async function listSubscriptions(env, auth) {
     try { members = JSON.parse(row.access_members_json || "[]"); } catch { members = []; }
     const allowed = auth.role === "admin" || Number(row.access_everyone) === 1 || members.includes(auth.employeeId);
     if (!allowed) continue;
+    let attachments = [];
+    try { attachments = JSON.parse(row.attachment_data || "[]"); } catch { if (row.attachment_data) attachments = [{ data: row.attachment_data, name: row.attachment_name || "Attached file", type: row.attachment_type || "" }]; }
     records.push({
-      id: Number(row.id), name: row.service_name, logo: row.logo_data || "", attachmentData: row.attachment_data || "", attachmentName: row.attachment_name || "", attachmentType: row.attachment_type || "", purchaseDate: row.purchase_date || "", login: row.login_name,
+      id: Number(row.id), name: row.service_name, logo: row.logo_data || "", attachments, purchaseDate: row.purchase_date || "", login: row.login_name,
       secret: row.secret_cipher ? await decryptOfficeSecret(row.secret_cipher, env) : "",
       expiry: row.expiry_date || "", status: row.status, note: row.usage_note || "",
       everyone: Number(row.access_everyone) === 1, members, updatedAt: row.updated_at,
@@ -1183,7 +1189,7 @@ async function listSubscriptions(env, auth) {
 
 async function createSubscription(request, env, auth) {
   requireAdmin(auth);
-  const item = subscriptionPayload(await readJson(request));
+  const item = subscriptionPayload(await readJson(request, 15_000_000));
   const now = new Date().toISOString();
   const result = await env.DB.prepare(`INSERT INTO shared_subscriptions
     (service_name, brand, logo_data, attachment_data, attachment_name, attachment_type, purchase_date, login_name, secret_cipher, expiry_date, status, usage_note, access_everyone, access_members_json, created_by, created_at, updated_at)
@@ -1193,7 +1199,7 @@ async function createSubscription(request, env, auth) {
 
 async function updateSubscription(request, env, auth, subscriptionId) {
   requireAdmin(auth);
-  const item = subscriptionPayload(await readJson(request));
+  const item = subscriptionPayload(await readJson(request, 15_000_000));
   const current = await env.DB.prepare("SELECT secret_cipher FROM shared_subscriptions WHERE id = ?").bind(subscriptionId).first();
   if (!current) throw new HttpError(404, "Subscription was not found.");
   const cipher = item.secret ? await encryptOfficeSecret(item.secret, env) : current.secret_cipher;
@@ -1401,9 +1407,9 @@ function cleanProfilePhoto(value) {
   return photo;
 }
 
-async function readJson(request) {
+async function readJson(request, maxBytes = 1_000_000) {
   const length = Number(request.headers.get("content-length") || 0);
-  if (length > 1_000_000) throw new HttpError(413, "Request is too large.");
+  if (length > maxBytes) throw new HttpError(413, "Request is too large.");
   try { return await request.json(); } catch { throw new HttpError(400, "Invalid request data."); }
 }
 function assertSameOrigin(request) {

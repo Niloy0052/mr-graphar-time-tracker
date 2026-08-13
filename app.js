@@ -1352,19 +1352,23 @@ function setSubscriptionLogoPreview(value = "") {
   el("subscriptionLogoPreview").classList.toggle("has-image", Boolean(value));
   el("clearSubscriptionLogo").hidden = !value;
 }
-function setSubscriptionAttachment(value = "", name = "", type = "") {
-  el("subscriptionAttachmentData").value = value;
-  el("subscriptionAttachmentName").value = name;
-  el("subscriptionAttachmentType").value = type;
+function subscriptionAttachmentsFromRecord(record = {}) {
+  if (Array.isArray(record.attachments)) return record.attachments;
+  return record.attachmentData ? [{ data: record.attachmentData, name: record.attachmentName || "Attached file", type: record.attachmentType || "" }] : [];
+}
+function setSubscriptionAttachments(files = []) {
+  const attachments = files.slice(0, 6);
+  el("subscriptionAttachmentData").value = JSON.stringify(attachments);
+  el("subscriptionAttachmentName").value = "";
+  el("subscriptionAttachmentType").value = "";
   const preview = el("subscriptionAttachmentPreview");
   const clear = el("clearSubscriptionAttachment");
-  if (!value) {
-    preview.innerHTML = "<small>No file attached</small>";
+  if (!attachments.length) {
+    preview.innerHTML = "<small>No files attached</small>";
     clear.hidden = true;
     return;
   }
-  const safeName = escapeHtml(name || "Attached file");
-  preview.innerHTML = `<a class="subscription-attachment-link" href="${escapeHtml(value)}" download="${safeName}"><i data-lucide="file-check-2"></i><span><strong>${safeName}</strong><small>Ready to save</small></span></a>`;
+  preview.innerHTML = `<div class="subscription-attachment-list">${attachments.map((file, index) => `<div class="subscription-attachment-item"><a class="subscription-attachment-link" href="${escapeHtml(file.data)}" download="${escapeHtml(file.name || "subscription-file")}"><i data-lucide="file-check-2"></i><span><strong>${escapeHtml(file.name || "Attached file")}</strong><small>Ready to save</small></span></a><button type="button" class="icon-button" data-remove-subscription-file="${index}" title="Remove file"><i data-lucide="x"></i></button></div>`).join("")}</div>`;
   clear.hidden = false;
   refreshIcons();
 }
@@ -1424,7 +1428,7 @@ function renderSubscriptions() {
     <div class="subscription-expiry-state ${expiryInfo.tone}"><i data-lucide="timer"></i>${expiryInfo.label}</div>
     <div class="subscription-meta"><span><i data-lucide="users"></i>${record.everyone ? "Everyone" : `${record.members?.length || 0} employees`}</span></div>
     ${record.note ? `<p class="subscription-note">${escapeHtml(record.note)}</p>` : ""}
-    ${record.attachmentData ? `<a class="subscription-card-attachment" href="${escapeHtml(record.attachmentData)}" download="${escapeHtml(record.attachmentName || "subscription-file")}"><i data-lucide="paperclip"></i><span><strong>${escapeHtml(record.attachmentName || "Attached file")}</strong><small>Open or download</small></span></a>` : ""}
+    ${subscriptionAttachmentsFromRecord(record).map((file) => `<a class="subscription-card-attachment" href="${escapeHtml(file.data)}" download="${escapeHtml(file.name || "subscription-file")}"><i data-lucide="paperclip"></i><span><strong>${escapeHtml(file.name || "Attached file")}</strong><small>Open or download</small></span></a>`).join("")}
     ${isAdmin() ? `<button class="secondary-button edit-subscription" data-edit-subscription="${record.id}"><i data-lucide="pencil"></i> Edit</button>` : ""}
   </article>`; };
   el("activeSubscriptionGrid").innerHTML = activeRecords.length ? activeRecords.map((record) => subscriptionCard(record)).join("") : `<div class="empty-business-state compact"><i data-lucide="key-round"></i><strong>No active subscriptions</strong><span>New and renewed accounts will appear here.</span>${isAdmin() ? `<button class="primary-button" type="button" data-open-subscription><i data-lucide="plus"></i> Add Subscription</button>` : ""}</div>`;
@@ -1436,7 +1440,7 @@ function openSubscriptionDialog(id = "") {
   el("subscriptionForm").reset(); el("subscriptionId").value = record?.id || ""; el("subscriptionDialogTitle").textContent = record ? "Edit Subscription" : "Add Subscription";
   el("subscriptionName").value = record?.name || ""; el("subscriptionLogin").value = record?.login || ""; setSubscriptionLogoPreview(record?.logo || "");
   el("subscriptionSecret").type = "password"; el("subscriptionSecret").value = record?.secret || ""; el("subscriptionPurchaseDate").value = record ? normalizedRecordDate(record.purchaseDate) : localDate(); el("subscriptionExpiry").value = normalizedRecordDate(record?.expiry); el("subscriptionStatus").value = record?.status || "Active"; el("subscriptionNote").value = record?.note || "";
-  setSubscriptionAttachment(record?.attachmentData || "", record?.attachmentName || "", record?.attachmentType || "");
+  setSubscriptionAttachments(subscriptionAttachmentsFromRecord(record));
   el("subscriptionSecret").required = false;
   el("subscriptionEveryone").checked = record ? Boolean(record.everyone) : true;
   el("subscriptionMemberAccess").innerHTML = state.members.map((member) => `<label><input type="checkbox" value="${member.id}" ${record?.members?.includes(member.id) ? "checked" : ""} /> ${escapeHtml(member.name)}</label>`).join("");
@@ -2272,16 +2276,30 @@ function bindEvents() {
     refreshIcons(); input.focus();
   });
   el("subscriptionAttachmentFile").addEventListener("change", async () => {
-    const file = el("subscriptionAttachmentFile").files?.[0];
-    if (!file) return;
-    try { const attachment = await readSubscriptionAttachment(file); setSubscriptionAttachment(attachment.data, attachment.name, attachment.type); }
+    const files = [...(el("subscriptionAttachmentFile").files || [])];
+    if (!files.length) return;
+    try {
+      const current = JSON.parse(el("subscriptionAttachmentData").value || "[]");
+      if (current.length + files.length > 6) throw new Error("A subscription can contain up to 6 files");
+      const added = await Promise.all(files.map(readSubscriptionAttachment));
+      if ([...current, ...added].reduce((sum, file) => sum + String(file.data || "").length, 0) > 13_500_000) throw new Error("All attachments together must be 10 MB or smaller");
+      setSubscriptionAttachments([...current, ...added]);
+      el("subscriptionAttachmentFile").value = "";
+    }
     catch (error) { el("subscriptionAttachmentFile").value = ""; showToast(error.message); }
   });
-  el("clearSubscriptionAttachment").addEventListener("click", () => { el("subscriptionAttachmentFile").value = ""; setSubscriptionAttachment(); });
+  el("subscriptionAttachmentPreview").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-remove-subscription-file]");
+    if (!button) return;
+    const files = JSON.parse(el("subscriptionAttachmentData").value || "[]");
+    files.splice(Number(button.dataset.removeSubscriptionFile), 1);
+    setSubscriptionAttachments(files);
+  });
+  el("clearSubscriptionAttachment").addEventListener("click", () => { el("subscriptionAttachmentFile").value = ""; setSubscriptionAttachments(); });
   el("subscriptionForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     const id = el("subscriptionId").value;
-    const payload = { name: el("subscriptionName").value.trim(), logo: el("subscriptionLogoData").value, purchaseDate: el("subscriptionPurchaseDate").value, login: el("subscriptionLogin").value.trim(), secret: el("subscriptionSecret").value, expiry: el("subscriptionExpiry").value, status: el("subscriptionStatus").value, note: el("subscriptionNote").value.trim(), attachmentData: el("subscriptionAttachmentData").value, attachmentName: el("subscriptionAttachmentName").value, attachmentType: el("subscriptionAttachmentType").value, everyone: el("subscriptionEveryone").checked, members: [...el("subscriptionMemberAccess").querySelectorAll("input:checked")].map((input) => input.value) };
+    const payload = { name: el("subscriptionName").value.trim(), logo: el("subscriptionLogoData").value, purchaseDate: el("subscriptionPurchaseDate").value, login: el("subscriptionLogin").value.trim(), secret: el("subscriptionSecret").value, expiry: el("subscriptionExpiry").value, status: el("subscriptionStatus").value, note: el("subscriptionNote").value.trim(), attachments: JSON.parse(el("subscriptionAttachmentData").value || "[]"), everyone: el("subscriptionEveryone").checked, members: [...el("subscriptionMemberAccess").querySelectorAll("input:checked")].map((input) => input.value) };
     try {
       if (API_MODE) await apiFetch(id ? `/api/subscriptions/${id}` : "/api/subscriptions", { method: id ? "PATCH" : "POST", body: JSON.stringify(payload) });
       else {

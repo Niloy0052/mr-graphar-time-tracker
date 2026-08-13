@@ -363,6 +363,9 @@ button { cursor: pointer; }
 .subscription-attachment-field { grid-column: 1 / -1; }
 .subscription-attachment-picker { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px dashed var(--line); border-radius: 14px; background: var(--surface-soft); }
 #subscriptionAttachmentPreview { min-width: 0; flex: 1; }
+.subscription-attachment-list { display: grid; gap: 8px; }
+.subscription-attachment-item { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 7px 8px; border-radius: 10px; background: #fff; }
+.subscription-attachment-item .subscription-attachment-link { flex: 1; }
 .subscription-attachment-link, .subscription-card-attachment { display: flex; align-items: center; gap: 10px; min-width: 0; color: var(--ink); text-decoration: none; }
 .subscription-attachment-link svg, .subscription-card-attachment svg { width: 19px; color: var(--primary); }
 .subscription-attachment-link span, .subscription-card-attachment span { display: grid; min-width: 0; }
