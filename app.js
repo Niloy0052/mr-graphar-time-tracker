@@ -214,6 +214,13 @@ function saveState() {
   const snapshot = clone(state);
   saveQueue = saveQueue.then(() => apiFetch("/api/state", { method: "PUT", body: JSON.stringify(snapshot) })).catch((error) => showToast(error.message));
 }
+async function saveOwnEntry(entry, action, reason = "") {
+  if (!API_MODE) { saveState(); return entry; }
+  await saveQueue;
+  const result = await apiFetch("/api/employee/entry", { method: "PUT", body: JSON.stringify({ entry, action, reason }) });
+  if (result.entry) state.entries[entryKey(result.entry.date, result.entry.memberId)] = result.entry;
+  return result.entry || entry;
+}
 const isAdmin = () => session?.role === "admin";
 const visibleMembers = () => isAdmin() ? state.members : state.members.filter((member) => member.id === session?.memberId);
 
@@ -637,7 +644,7 @@ function rememberUndo(entry, label) {
   entry.lastUndo = { label, at: new Date().toISOString(), before };
 }
 
-function undoLastAction() {
+async function undoLastAction() {
   if (!selectedSelfMemberId) return;
   const date = localDate();
   const current = clone(getEntry(date, selectedSelfMemberId));
@@ -649,7 +656,14 @@ function undoLastAction() {
   restored.updatedAt = new Date().toISOString();
   delete restored.lastUndo;
   state.entries[entryKey(date, selectedSelfMemberId)] = restored;
-  saveState(); renderAll(); showToast(`${label} undone`);
+  try {
+    await saveOwnEntry(restored, `Undo ${label}`, `${label} undone by employee`);
+    await reloadSecureData();
+    showToast(`${label} undone`);
+  } catch (error) {
+    await reloadSecureData().catch(() => {});
+    showToast(error.message);
+  }
 }
 
 function liveEntryHours(entry) {
@@ -943,7 +957,7 @@ function markPunch(key) {
   if (moments[key]) showWorkMoment(moments[key]);
 }
 
-function startPersonalOut() {
+async function startPersonalOut() {
   if (!selectedSelfMemberId) return;
   const date = localDate();
   const entry = clone(getEntry(date, selectedSelfMemberId));
@@ -957,11 +971,18 @@ function startPersonalOut() {
   checkinDrafts.personalReason = "";
   entry.updatedAt = new Date().toISOString();
   state.entries[entryKey(date, selectedSelfMemberId)] = entry;
-  saveState(); renderAll(); showToast("Personal out time started");
-  showWorkMoment({ title: "Personal Out started", message: "No worries — this time will stay outside your working hours.", icon: "briefcase-business", tone: "amber" });
+  try {
+    await saveOwnEntry(entry, "Personal Out Started", reason);
+    await reloadSecureData();
+    showToast("Personal out time started");
+    showWorkMoment({ title: "Personal Out started", message: "No worries — this time will stay outside your working hours.", icon: "briefcase-business", tone: "amber" });
+  } catch (error) {
+    await reloadSecureData().catch(() => {});
+    showToast(error.message);
+  }
 }
 
-function endPersonalOut() {
+async function endPersonalOut() {
   if (!selectedSelfMemberId) return;
   const date = localDate();
   const entry = clone(getEntry(date, selectedSelfMemberId));
@@ -973,8 +994,15 @@ function endPersonalOut() {
   active.end = currentTimeValue();
   entry.updatedAt = new Date().toISOString();
   state.entries[entryKey(date, selectedSelfMemberId)] = entry;
-  saveState(); renderAll(); showToast(`Returned after ${formatDuration(timeDifference(active.start, active.end))}`);
-  showWorkMoment({ title: "Welcome back!", message: "Personal Out ended and your work timer is moving again.", icon: "corner-up-left", tone: "green" });
+  try {
+    await saveOwnEntry(entry, "Returned from Personal Out", active.reason || "Personal work completed");
+    await reloadSecureData();
+    showToast(`Returned after ${formatDuration(timeDifference(active.start, active.end))}`);
+    showWorkMoment({ title: "Welcome back!", message: "Personal Out ended and your work timer is moving again.", icon: "corner-up-left", tone: "green" });
+  } catch (error) {
+    await reloadSecureData().catch(() => {});
+    showToast(error.message);
+  }
 }
 
 function renderStats() {

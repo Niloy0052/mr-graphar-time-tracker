@@ -91,6 +91,7 @@ async function handleApi(request, env, url) {
   if (!auth) return json({ error: "Please log in again." }, 401, { "Set-Cookie": clearCookie() });
 
   if (url.pathname === "/api/state" && request.method === "PUT") return saveState(request, env, auth);
+  if (url.pathname === "/api/employee/entry" && request.method === "PUT") return saveEmployeeEntry(request, env, auth);
   if (url.pathname === "/api/automation" && request.method === "GET") return getAutomationStatus(env, auth);
   if (url.pathname === "/api/automation/respond" && request.method === "POST") return respondToAutomation(request, env, auth);
   if (url.pathname === "/api/desktop/status" && request.method === "GET") return desktopStatus(env, auth);
@@ -449,6 +450,34 @@ async function saveState(request, env, auth) {
   statements.push(env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'save_state', ?, ?)").bind(auth.userId, auth.role, now));
   await env.DB.batch(statements);
   return json({ ok: true });
+}
+
+async function saveEmployeeEntry(request, env, auth) {
+  if (auth.role !== "employee" || !auth.employeeId) throw new HttpError(403, "Employee access is required.");
+  const body = await readJson(request);
+  const rawEntry = body.entry && typeof body.entry === "object" ? body.entry : body;
+  if (!validEntry(rawEntry) || rawEntry.memberId !== auth.employeeId) return json({ error: "Entry is not valid." }, 400);
+  const dhakaNow = dhakaDateTime();
+  if (rawEntry.date !== dhakaNow.date) return json({ error: "Only today's attendance can be updated." }, 400);
+  const entry = sanitizeEntry(rawEntry);
+  const previousRow = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(entry.date, entry.memberId).first();
+  const previous = previousRow?.data_json ? JSON.parse(previousRow.data_json) : {};
+  if (entry.morningIn && !previous.morningIn) {
+    const officeDay = await resolveOfficeDay(env, dhakaNow.date);
+    if (officeDay.closed) throw new HttpError(403, `${officeDay.name}. Time tracking is closed today.`);
+    if (timeToMinutes(dhakaNow.time) > timeToMinutes(officeDay.checkInCutoff)) throw new HttpError(403, `Employee Check In closed at ${formatTimeLabel(officeDay.checkInCutoff)}. Please contact the administrator for a manual entry.`);
+    entry.morningIn = dhakaNow.time;
+  }
+  entry.automation = sanitizeAutomation(previous.automation);
+  const now = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare(`INSERT INTO entries (date, member_id, data_json, updated_at) VALUES (?, ?, ?, ?)
+      ON CONFLICT(date, member_id) DO UPDATE SET data_json = excluded.data_json, updated_at = excluded.updated_at`)
+      .bind(entry.date, entry.memberId, JSON.stringify(entry), now),
+    historyStatement(env, entry.memberId, entry.date, cleanString(body.action, 80) || "Employee Time Action", previous, entry, cleanString(body.reason, 180) || "Employee updated today's attendance", auth.userId, now),
+    env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'employee_entry', ?, ?)").bind(auth.userId, `${entry.memberId}:${entry.date}`, now),
+  ]);
+  return json({ ok: true, entry });
 }
 
 async function saveAdminEntry(request, env, auth) {
