@@ -1147,7 +1147,7 @@ function subscriptionPayload(body) {
   const name = cleanString(body.name, 80);
   const login = cleanString(body.login, 160);
   const status = ["Active", "Expiring", "Expired"].includes(body.status) ? body.status : "Active";
-  if (!name || !login) throw new HttpError(400, "Service name and login are required.");
+  if (!name) throw new HttpError(400, "Service name is required.");
   const members = Array.isArray(body.members) ? [...new Set(body.members.filter((id) => /^E\d{2}$/.test(id)))].slice(0, 20) : [];
   const logo = String(body.logo || "").trim();
   if (logo && (!/^data:image\/(png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(logo) || logo.length > 500_000)) throw new HttpError(400, "The service logo is not valid or is too large.");
@@ -1157,7 +1157,9 @@ function subscriptionPayload(body) {
   const allowedAttachment = /^data:(?:image\/(?:png|jpeg|webp|gif)|text\/(?:plain|markdown|csv)|application\/(?:json|octet-stream));base64,[a-z0-9+/=]+$/i;
   const genericTextFile = /^data:application\/octet-stream;base64,/i.test(attachmentData) && /\.(?:txt|md|csv|json)$/i.test(attachmentName);
   if (attachmentData && ((!allowedAttachment.test(attachmentData) || (/^data:application\/octet-stream/i.test(attachmentData) && !genericTextFile)) || attachmentData.length > 2_800_000 || !attachmentName)) throw new HttpError(400, "The attachment is not valid or is larger than 2 MB.");
-  return { name, login, status, members, logo, attachmentData, attachmentName: attachmentData ? attachmentName : "", attachmentType: attachmentData ? attachmentType : "", purchaseDate: validDate(body.purchaseDate) ? body.purchaseDate : null, expiry: validDate(body.expiry) ? body.expiry : null, note: cleanString(body.note, 240), everyone: Boolean(body.everyone), secret: String(body.secret || "").slice(0, 240) };
+  const secret = String(body.secret || "").slice(0, 240);
+  if (!login && !secret && !attachmentData) throw new HttpError(400, "Add a login, password/instruction, or attachment.");
+  return { name, login, status, members, logo, attachmentData, attachmentName: attachmentData ? attachmentName : "", attachmentType: attachmentData ? attachmentType : "", purchaseDate: validDate(body.purchaseDate) ? body.purchaseDate : null, expiry: validDate(body.expiry) ? body.expiry : null, note: cleanString(body.note, 240), everyone: Boolean(body.everyone), secret };
 }
 
 async function listSubscriptions(env, auth) {
@@ -1182,7 +1184,6 @@ async function listSubscriptions(env, auth) {
 async function createSubscription(request, env, auth) {
   requireAdmin(auth);
   const item = subscriptionPayload(await readJson(request));
-  if (!item.secret) throw new HttpError(400, "Password or login instruction is required.");
   const now = new Date().toISOString();
   const result = await env.DB.prepare(`INSERT INTO shared_subscriptions
     (service_name, brand, logo_data, attachment_data, attachment_name, attachment_type, purchase_date, login_name, secret_cipher, expiry_date, status, usage_note, access_everyone, access_members_json, created_by, created_at, updated_at)
