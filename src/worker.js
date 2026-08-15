@@ -562,7 +562,7 @@ async function uploadDesktopCapture(request, env, auth) {
   const entry = stored?.data_json ? JSON.parse(stored.data_json) : null;
   if (!entryIsActivelyWorking(entry)) throw new HttpError(409, "Tracking is paused. Screenshot was not stored.");
   const latest = await env.DB.prepare("SELECT requested_at FROM work_verifications WHERE employee_id = ? AND device_id = ? AND status = 'completed' ORDER BY id DESC LIMIT 1").bind(auth.employeeId, deviceId).first();
-  if (latest?.requested_at && recordedAt.getTime() - new Date(latest.requested_at).getTime() < 4 * 60 * 1000) throw new HttpError(429, "Please wait before sending another screenshot.");
+  if (latest?.requested_at && recordedAt.getTime() - new Date(latest.requested_at).getTime() < 2 * 60 * 1000) throw new HttpError(429, "Please wait before sending another screenshot.");
   const now = new Date().toISOString();
   const objectKey = `desktop/${dhaka.date}/${auth.employeeId}/${Date.now()}-${randomToken(12)}.jpg`;
   await env.WORK_CAPTURES.put(objectKey, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
