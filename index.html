@@ -65,6 +65,9 @@
           <button class="nav-item admin-only" data-view="captures">
             <span class="nav-symbol"><i data-lucide="monitor-dot"></i></span><span>Screenshots</span>
           </button>
+          <button class="nav-item admin-only" data-view="inputactivity">
+            <span class="nav-symbol"><i data-lucide="keyboard"></i></span><span>Keyboard & Mouse</span>
+          </button>
           <button class="nav-item admin-only" data-view="leave">
             <span class="nav-symbol"><i data-lucide="calendar-minus-2"></i></span><span>Leave Register</span>
           </button>
@@ -263,11 +266,24 @@
               <button class="secondary-button" id="refreshCaptures"><i data-lucide="refresh-cw"></i> Refresh</button>
             </div>
             <div class="screenshot-summary" id="captureSummary"></div>
+            <div class="screenshot-grid" id="captureGrid"><div class="screenshot-loading"><i data-lucide="loader-circle"></i><span>Loading private screenshots…</span></div></div>
+          </section>
+
+          <section class="view" id="inputactivityView">
+            <div class="screenshot-heading">
+              <div><p class="eyebrow">PRIVACY-SAFE ACTIVITY TOTALS</p><h2>Keyboard & Mouse Activity</h2><p>See daily keyboard and mouse-click totals without recording typed content, key names, passwords, or pointer location.</p></div>
+              <div class="capture-retention-badge"><i data-lucide="shield-check"></i><div><strong>Counts only</strong><small>No content is recorded</small></div></div>
+            </div>
+            <div class="toolbar panel-flat screenshot-toolbar">
+              <label class="field compact-field"><span>Date</span><input type="date" id="activityDate" /></label>
+              <label class="field compact-field"><span>Employee</span><select id="activityMember"><option value="">All employees</option></select></label>
+              <button class="secondary-button" id="refreshActivity"><i data-lucide="refresh-cw"></i> Refresh</button>
+            </div>
+            <div class="screenshot-summary" id="activitySummary"></div>
             <section class="panel input-activity-panel">
-              <div class="panel-heading"><div><h2>Keyboard & Mouse Activity</h2><p>Anonymous totals only · no typed content, key names, passwords, or pointer location</p></div><span class="privacy-safe-badge"><i data-lucide="shield-check"></i> Privacy-safe counts</span></div>
+              <div class="panel-heading"><div><h2>Daily Activity</h2><p>Totals reported by the desktop office app during active checked-in work</p></div><span class="privacy-safe-badge"><i data-lucide="shield-check"></i> Privacy-safe counts</span></div>
               <div class="input-activity-grid" id="inputActivityGrid"><div class="screenshot-loading"><i data-lucide="loader-circle"></i><span>Loading activity totals…</span></div></div>
             </section>
-            <div class="screenshot-grid" id="captureGrid"><div class="screenshot-loading"><i data-lucide="loader-circle"></i><span>Loading private screenshots…</span></div></div>
           </section>
 
           <section class="view" id="leaveView">

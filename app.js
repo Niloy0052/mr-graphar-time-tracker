@@ -158,7 +158,7 @@ function renderRequestNotification(announce = false) {
   requestNotificationsReady = true;
 }
 
-const pageTitles = { checkin: "Time Clock", reports: "Monthly Timesheet", lateoverview: "Late Overview", workreports: "Daily Work Reports", captures: "Work Screenshots", leave: "Leave Register", schedule: "Office Schedule", account: "My Account", requests: "Requests", overview: "Today's Office", attendance: "Daily Report", expenses: "Expenses", subscriptions: "Subscription Access" };
+const pageTitles = { checkin: "Time Clock", reports: "Monthly Timesheet", lateoverview: "Late Overview", workreports: "Daily Work Reports", captures: "Work Screenshots", inputactivity: "Keyboard & Mouse Activity", leave: "Leave Register", schedule: "Office Schedule", account: "My Account", requests: "Requests", overview: "Today's Office", attendance: "Daily Report", expenses: "Expenses", subscriptions: "Subscription Access" };
 let selectedSelfMemberId = null;
 const avatarInitials = (name) => name.trim().split(/\s+/).slice(0, 2).map((p) => p[0] || "").join("").toUpperCase();
 const entryKey = (date, memberId) => `${date}_${memberId}`;
@@ -1696,24 +1696,25 @@ function renderAccount() {
 }
 
 let captureLoadToken = 0;
-function populateCaptureMembers() {
-  const select = el("captureMember");
+let activityLoadToken = 0;
+function populateMonitoringMembers(selectId) {
+  const select = el(selectId);
   if (!select) return;
   const selected = select.value;
   select.innerHTML = `<option value="">All employees</option>${state.members.map((member) => `<option value="${member.id}">${accountCode(member)} · ${escapeHtml(member.name)}</option>`).join("")}`;
   if ([...select.options].some((option) => option.value === selected)) select.value = selected;
 }
+function populateCaptureMembers() { populateMonitoringMembers("captureMember"); }
+function populateActivityMembers() { populateMonitoringMembers("activityMember"); }
 
 async function renderCaptures() {
   if (!el("captureGrid") || !isAdmin()) return;
   populateCaptureMembers();
   const token = ++captureLoadToken;
   el("captureGrid").innerHTML = `<div class="screenshot-loading"><i data-lucide="loader-circle"></i><span>Loading private screenshots…</span></div>`;
-  el("inputActivityGrid").innerHTML = `<div class="screenshot-loading"><i data-lucide="loader-circle"></i><span>Loading activity totals…</span></div>`;
   refreshIcons();
   if (!API_MODE) {
     el("captureSummary").innerHTML = "";
-    el("inputActivityGrid").innerHTML = `<div class="screenshot-empty"><strong>Activity totals require the live secure server</strong></div>`;
     el("captureGrid").innerHTML = `<div class="screenshot-empty"><i data-lucide="monitor-off"></i><strong>Desktop screenshots require the live secure server</strong></div>`;
     refreshIcons();
     return;
@@ -1721,10 +1722,7 @@ async function renderCaptures() {
   try {
     const date = el("captureDate").value || localDate();
     const employee = el("captureMember").value;
-    const [result, activityResult] = await Promise.all([
-      apiFetch(`/api/admin/captures?date=${encodeURIComponent(date)}&employee=${encodeURIComponent(employee)}&status=completed`),
-      apiFetch(`/api/admin/input-activity?date=${encodeURIComponent(date)}&employee=${encodeURIComponent(employee)}`).catch((error) => ({ records: [], error: error.message })),
-    ]);
+    const result = await apiFetch(`/api/admin/captures?date=${encodeURIComponent(date)}&employee=${encodeURIComponent(employee)}&status=completed`);
     if (token !== captureLoadToken) return;
     const records = result.records || [];
     const employeeCount = new Set(records.map((item) => item.employee_id)).size;
@@ -1733,12 +1731,6 @@ async function renderCaptures() {
       ["Screenshots", records.length], ["Employees", employeeCount],
       ["Storage", totalBytes >= 1_000_000 ? `${(totalBytes / 1_000_000).toFixed(1)} MB` : `${Math.round(totalBytes / 1000)} KB`], ["Retention", "7 days"],
     ].map(([label, value]) => `<article><span>${label}</span><strong>${value}</strong></article>`).join("");
-    const activityRecords = activityResult.records || [];
-    el("inputActivityGrid").innerHTML = activityRecords.length ? activityRecords.map((item) => {
-      const recorded = new Date(item.last_recorded_at);
-      const lastUpdate = Number.isNaN(recorded.getTime()) ? "No recent update" : `Updated ${recorded.toLocaleTimeString("en-US", { timeZone: TIME_ZONE, hour: "2-digit", minute: "2-digit" })}`;
-      return `<article class="input-activity-card"><div class="input-activity-person"><span class="input-activity-avatar">${escapeHtml((item.employee_name || item.employee_id || "?").slice(0, 1))}</span><div><strong>${escapeHtml(item.employee_name || item.employee_id)}</strong><small>${lastUpdate}</small></div></div><div class="input-activity-count"><i data-lucide="keyboard"></i><span>Keyboard</span><strong>${Number(item.keyboard_count || 0).toLocaleString("en-US")}</strong></div><div class="input-activity-count"><i data-lucide="mouse-pointer-click"></i><span>Mouse clicks</span><strong>${Number(item.mouse_click_count || 0).toLocaleString("en-US")}</strong></div></article>`;
-    }).join("") : activityResult.error ? `<div class="input-activity-empty"><i data-lucide="triangle-alert"></i><strong>Could not load activity totals</strong><span>${escapeHtml(activityResult.error)}</span></div>` : `<div class="input-activity-empty"><i data-lucide="keyboard-off"></i><strong>No keyboard or mouse activity totals for this selection</strong><span>Totals appear after the updated desktop app records active checked-in work.</span></div>`;
     el("captureGrid").innerHTML = records.length ? records.map((item) => {
       const captured = new Date(item.requested_at);
       const time = Number.isNaN(captured.getTime()) ? "Unknown time" : captured.toLocaleTimeString("en-US", { timeZone: TIME_ZONE, hour: "2-digit", minute: "2-digit" });
@@ -1748,20 +1740,59 @@ async function renderCaptures() {
     refreshIcons();
   } catch (error) {
     if (token !== captureLoadToken) return;
-    el("inputActivityGrid").innerHTML = `<div class="input-activity-empty"><i data-lucide="triangle-alert"></i><strong>Could not load activity totals</strong><span>${escapeHtml(error.message)}</span></div>`;
     el("captureGrid").innerHTML = `<div class="screenshot-empty"><i data-lucide="triangle-alert"></i><strong>Could not load screenshots</strong><span>${escapeHtml(error.message)}</span></div>`;
+    refreshIcons();
+  }
+}
+
+async function renderInputActivity() {
+  if (!el("inputActivityGrid") || !isAdmin()) return;
+  populateActivityMembers();
+  const token = ++activityLoadToken;
+  el("inputActivityGrid").innerHTML = `<div class="screenshot-loading"><i data-lucide="loader-circle"></i><span>Loading activity totals…</span></div>`;
+  refreshIcons();
+  if (!API_MODE) {
+    el("activitySummary").innerHTML = "";
+    el("inputActivityGrid").innerHTML = `<div class="input-activity-empty"><i data-lucide="keyboard-off"></i><strong>Activity totals require the live secure server</strong></div>`;
+    refreshIcons();
+    return;
+  }
+  try {
+    const date = el("activityDate").value || localDate();
+    const employee = el("activityMember").value;
+    const result = await apiFetch(`/api/admin/input-activity?date=${encodeURIComponent(date)}&employee=${encodeURIComponent(employee)}`);
+    if (token !== activityLoadToken) return;
+    const records = result.records || [];
+    const keyboardTotal = records.reduce((sum, item) => sum + Number(item.keyboard_count || 0), 0);
+    const mouseTotal = records.reduce((sum, item) => sum + Number(item.mouse_click_count || 0), 0);
+    el("activitySummary").innerHTML = [
+      ["Employees", records.length],
+      ["Keyboard activity", keyboardTotal.toLocaleString("en-US")],
+      ["Mouse clicks", mouseTotal.toLocaleString("en-US")],
+      ["Privacy", "Counts only"],
+    ].map(([label, value]) => `<article><span>${label}</span><strong>${value}</strong></article>`).join("");
+    el("inputActivityGrid").innerHTML = records.length ? records.map((item) => {
+      const recorded = new Date(item.last_recorded_at);
+      const lastUpdate = Number.isNaN(recorded.getTime()) ? "No recent update" : `Updated ${recorded.toLocaleTimeString("en-US", { timeZone: TIME_ZONE, hour: "2-digit", minute: "2-digit" })}`;
+      return `<article class="input-activity-card"><div class="input-activity-person"><span class="input-activity-avatar">${escapeHtml((item.employee_name || item.employee_id || "?").slice(0, 1))}</span><div><strong>${escapeHtml(item.employee_name || item.employee_id)}</strong><small>${lastUpdate}</small></div></div><div class="input-activity-count"><i data-lucide="keyboard"></i><span>Keyboard activity</span><strong>${Number(item.keyboard_count || 0).toLocaleString("en-US")}</strong></div><div class="input-activity-count"><i data-lucide="mouse-pointer-click"></i><span>Mouse clicks</span><strong>${Number(item.mouse_click_count || 0).toLocaleString("en-US")}</strong></div></article>`;
+    }).join("") : `<div class="input-activity-empty"><i data-lucide="keyboard-off"></i><strong>No keyboard or mouse activity totals for this selection</strong><span>Totals appear after the updated desktop app records active checked-in work.</span></div>`;
+    refreshIcons();
+  } catch (error) {
+    if (token !== activityLoadToken) return;
+    el("activitySummary").innerHTML = "";
+    el("inputActivityGrid").innerHTML = `<div class="input-activity-empty"><i data-lucide="triangle-alert"></i><strong>Could not load activity totals</strong><span>${escapeHtml(error.message)}</span></div>`;
     refreshIcons();
   }
 }
 
 function populateMemberSelect() { el("entryMember").innerHTML = state.members.map((m) => `<option value="${m.id}">${accountCode(m)} · ${m.name}</option>`).join(""); }
 
-function renderAll() { renderSelfCheckin(); renderStats(); renderOverviewMembers(); renderCoverage(); renderActivities(); renderAttendance(); renderReports(); renderLateOverview(); renderOverall(); renderWorkReports(); renderLeave(); renderSchedule(); renderTeam(); renderAccount(); renderRequests(); renderRequestNotification(); renderExpenses(); renderSubscriptions(); populateMemberSelect(); populateCaptureMembers(); refreshIcons(); }
+function renderAll() { renderSelfCheckin(); renderStats(); renderOverviewMembers(); renderCoverage(); renderActivities(); renderAttendance(); renderReports(); renderLateOverview(); renderOverall(); renderWorkReports(); renderLeave(); renderSchedule(); renderTeam(); renderAccount(); renderRequests(); renderRequestNotification(); renderExpenses(); renderSubscriptions(); populateMemberSelect(); populateCaptureMembers(); populateActivityMembers(); refreshIcons(); }
 
 function switchView(view) {
   if (isAdmin() && view === "checkin") view = "overview";
   if (isAdmin() && view === "account") view = "overview";
-  if (!isAdmin() && ["overview", "attendance", "lateoverview", "overall", "captures", "leave", "schedule", "team", "expenses"].includes(view)) view = "checkin";
+  if (!isAdmin() && ["overview", "attendance", "lateoverview", "overall", "captures", "inputactivity", "leave", "schedule", "team", "expenses"].includes(view)) view = "checkin";
   document.querySelectorAll(".view").forEach((node) => node.classList.toggle("active", node.id === `${view}View`));
   document.querySelectorAll(".nav-item").forEach((node) => node.classList.toggle("active", node.dataset.view === view));
   el("pageTitle").textContent = pageTitles[view];
@@ -1776,6 +1807,7 @@ function switchView(view) {
   if (view === "attendance") renderAttendance();
   if (view === "requests") renderRequests();
   if (view === "captures") renderCaptures();
+  if (view === "inputactivity") renderInputActivity();
   refreshIcons();
   if (view === "team") renderTeam();
   if (view === "expenses") { refreshBusinessData().then(() => { renderExpenses(); refreshIcons(); }).catch((error) => showToast(error.message)); }
@@ -1879,6 +1911,8 @@ function bindEvents() {
   ["attendanceDate", "memberSearch", "statusFilter"].forEach((id) => el(id).addEventListener("input", renderAttendance));
   ["captureDate", "captureMember"].forEach((id) => el(id).addEventListener("change", renderCaptures));
   el("refreshCaptures").addEventListener("click", renderCaptures);
+  ["activityDate", "activityMember"].forEach((id) => el(id).addEventListener("change", renderInputActivity));
+  el("refreshActivity").addEventListener("click", renderInputActivity);
   el("reportMonth").addEventListener("change", renderReports);
   el("lateOverviewMonth").addEventListener("change", renderLateOverview);
   ["workReportDate", "workReportMember", "workReportStatus"].forEach((id) => el(id).addEventListener("change", renderWorkReports));
@@ -2445,6 +2479,7 @@ async function refreshServerData() {
     else if (activeView === "overallView") renderOverall();
     else if (activeView === "requestsView") renderRequests();
     else if (activeView === "capturesView") renderCaptures();
+    else if (activeView === "inputactivityView") renderInputActivity();
     refreshIcons();
     await pollAttendanceAutomation();
   } catch (error) {
@@ -2496,6 +2531,7 @@ async function initializeApp() {
   el("lateOverviewMonth").value = currentMonth();
   el("workReportDate").value = currentMonth();
   el("captureDate").value = localDate();
+  el("activityDate").value = localDate();
   el("expenseDate").value = localDate();
   el("expenseMonth").value = currentMonth();
   el("expenseBudgetMonth").value = currentMonth();
