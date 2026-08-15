@@ -41,7 +41,12 @@ $("loginForm").addEventListener("submit", async (event) => {
   catch (error) { $("loginError").textContent = error.message; }
   finally { setBusy(false); }
 });
-$("logout").addEventListener("click", async () => render(await window.mrGraphar.logout()));
+$("logout").addEventListener("click", async () => {
+  setBusy(true); $("serverError").textContent = "";
+  try { render(await window.mrGraphar.logout()); }
+  catch (error) { $("serverError").textContent = error.message; }
+  finally { setBusy(false); }
+});
 $("openWeb").addEventListener("click", () => window.mrGraphar.openWeb());
 $("reloadWeb").addEventListener("click", () => window.mrGraphar.reloadWeb());
 $("openPermission").addEventListener("click", () => window.mrGraphar.openPermission());

@@ -327,10 +327,20 @@ async function api(endpoint, options = {}) {
   if (options.auth !== false && config.token) headers.set("Authorization", `Bearer ${config.token}`);
   let body = options.body;
   if (options.json) { headers.set("Content-Type", "application/json"); body = JSON.stringify(options.json); }
-  const response = await fetch(`${APP_URL}${endpoint}`, { method: options.method || "GET", headers, body });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) { const error = new Error(payload.error || "The server could not complete this request."); error.status = response.status; throw error; }
-  return payload;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), options.timeoutMs || 20_000);
+  try {
+    const response = await fetch(`${APP_URL}${endpoint}`, { method: options.method || "GET", headers, body, signal: controller.signal });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) { const error = new Error(payload.error || "The server could not complete this request."); error.status = response.status; throw error; }
+    return payload;
+  } catch (error) {
+    if (error?.name === "AbortError") throw new Error("Login server took too long to respond. Check the internet connection and try again.");
+    if (error instanceof TypeError) throw new Error("Could not connect to the login server. Check the internet connection and try again.");
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 function updatePermission() {

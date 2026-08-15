@@ -378,9 +378,9 @@ async function desktopLogin(request, env) {
   const loginAccount = employeeIdForLogin(account) || account;
   const user = await env.DB.prepare("SELECT * FROM users WHERE account_id = ? AND role = 'employee' AND active = 1").bind(loginAccount).first();
   const nowSeconds = Math.floor(Date.now() / 1000);
-  if (user?.locked_until && Number(user.locked_until) > nowSeconds) return json({ error: "Too many attempts. Please wait 15 minutes and try again." }, 429);
   const valid = Boolean(user?.password_hash) && await verifyPassword(password, user.password_salt, user.password_hash, user.password_iterations);
   if (!valid) {
+    if (user?.locked_until && Number(user.locked_until) > nowSeconds) return json({ error: "Too many incorrect attempts. Please wait a few minutes or enter the correct password." }, 429);
     if (user) {
       const attempts = Number(user.failed_attempts || 0) + 1;
       await env.DB.prepare("UPDATE users SET failed_attempts = ?, locked_until = ? WHERE id = ?").bind(attempts >= 5 ? 0 : attempts, attempts >= 5 ? nowSeconds + 900 : null, user.id).run();
