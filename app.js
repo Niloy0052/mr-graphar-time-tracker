@@ -1790,7 +1790,21 @@ async function renderInputActivity() {
         const count = Number(row.keyboard_count || 0) + Number(row.mouse_click_count || 0);
         return `<span class="activity-trend-bar" style="--activity-height:${Math.max(8, Math.round(count / maxDaily * 100))}%" title="${escapeHtml(formatStoredDate(row.recorded_date))}: ${count.toLocaleString("en-US")}"></span>`;
       }).join("");
-      return `<article class="input-activity-card"><div class="input-activity-person"><span class="input-activity-avatar">${escapeHtml((item.employee_name || item.employee_id || "?").slice(0, 1))}</span><div><strong>${escapeHtml(item.employee_name || item.employee_id)}</strong><small>${accountCode(item.employee_id)} · ${lastUpdate}</small></div></div><div class="input-activity-metrics"><div><span>Monthly total</span><strong>${total.toLocaleString("en-US")}</strong></div><div><span>Monthly keyboard</span><strong>${keyboard.toLocaleString("en-US")}</strong></div><div><span>Monthly mouse</span><strong>${mouse.toLocaleString("en-US")}</strong></div><div><span>Active days</span><strong>${Number(item.active_days || 0)}</strong></div><div><span>Average per active day</span><strong>${Math.round(total / days).toLocaleString("en-US")}</strong></div><div><span>Monthly effective work</span><strong>${formatHours(effective)}</strong></div><div><span>Activity / hour</span><strong>${perHour.toLocaleString("en-US")}</strong></div></div><div class="activity-trend"><div><strong>Monthly activity trend</strong><small>${formatMonthName(month)}</small></div><div class="activity-trend-bars">${trend || "<em>No activity this month</em>"}</div></div></article>`;
+      return `<article class="input-activity-card">
+        <header class="input-activity-card-header">
+          <div class="input-activity-person"><span class="input-activity-avatar">${escapeHtml((item.employee_name || item.employee_id || "?").slice(0, 1))}</span><div><strong>${escapeHtml(item.employee_name || item.employee_id)}</strong><small>${accountCode(item.employee_id)} · ${lastUpdate}</small></div></div>
+          <div class="input-activity-total"><span>Total activity this month</span><strong>${total.toLocaleString("en-US")}</strong><small>keyboard actions + mouse clicks</small></div>
+        </header>
+        <div class="input-activity-metrics">
+          <div class="metric-keyboard"><i data-lucide="keyboard"></i><span>Keyboard actions</span><strong>${keyboard.toLocaleString("en-US")}</strong><small>Count only—typed content is not saved</small></div>
+          <div class="metric-mouse"><i data-lucide="mouse-pointer-click"></i><span>Mouse clicks</span><strong>${mouse.toLocaleString("en-US")}</strong><small>Total clicks recorded during active work</small></div>
+          <div><i data-lucide="calendar-check-2"></i><span>Active days</span><strong>${Number(item.active_days || 0)}</strong><small>Days with recorded keyboard or mouse activity</small></div>
+          <div><i data-lucide="chart-no-axes-combined"></i><span>Average per active day</span><strong>${Math.round(total / days).toLocaleString("en-US")}</strong><small>Average keyboard and mouse actions per active day</small></div>
+          <div><i data-lucide="timer"></i><span>Effective work time</span><strong>${formatHours(effective)}</strong><small>Monthly tracked work excluding breaks</small></div>
+          <div><i data-lucide="gauge"></i><span>Activity per work hour</span><strong>${perHour.toLocaleString("en-US")}</strong><small>Average actions for each effective work hour</small></div>
+        </div>
+        <div class="activity-trend"><div><strong>Daily activity trend</strong><small>${formatMonthName(month)} · each bar represents one active day</small></div><div class="activity-trend-bars">${trend || "<em>No activity this month</em>"}</div></div>
+      </article>`;
     }).join("") : `<div class="input-activity-empty"><i data-lucide="keyboard-off"></i><strong>No keyboard or mouse activity totals for this selection</strong><span>Totals appear after the updated desktop app records active checked-in work.</span></div>`;
     refreshIcons();
   } catch (error) {
