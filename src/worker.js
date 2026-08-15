@@ -623,19 +623,23 @@ async function listInputActivity(env, auth, url) {
   requireAdmin(auth);
   const requestedMonth = String(url.searchParams.get("month") || "");
   const month = /^\d{4}-\d{2}$/.test(requestedMonth) ? requestedMonth : dhakaDateTime().date.slice(0, 7);
+  const [year, monthNumber] = month.split("-").map(Number);
+  const nextMonthDate = new Date(Date.UTC(year, monthNumber, 1));
+  const nextMonth = `${nextMonthDate.getUTCFullYear()}-${String(nextMonthDate.getUTCMonth() + 1).padStart(2, "0")}-01`;
+  const monthStart = `${month}-01`;
   const employeeId = /^E\d{2}$/.test(url.searchParams.get("employee") || "") ? url.searchParams.get("employee") : "";
   const employeeClause = employeeId ? "AND a.employee_id = ?" : "";
-  const values = employeeId ? [month, employeeId] : [month];
+  const values = employeeId ? [monthStart, nextMonth, employeeId] : [monthStart, nextMonth];
   const rows = await env.DB.prepare(`SELECT a.employee_id, u.display_name AS employee_name,
     SUM(a.keyboard_count) AS keyboard_count, SUM(a.mouse_click_count) AS mouse_click_count,
     COUNT(DISTINCT a.recorded_date) AS active_days, MAX(a.recorded_at) AS last_recorded_at
     FROM desktop_input_activity a LEFT JOIN users u ON u.employee_id = a.employee_id
-    WHERE SUBSTR(a.recorded_date, 1, 7) = ? ${employeeClause}
+    WHERE a.recorded_date >= ? AND a.recorded_date < ? ${employeeClause}
     GROUP BY a.employee_id, u.display_name ORDER BY (SUM(a.keyboard_count) + SUM(a.mouse_click_count)) DESC`).bind(...values).all();
   const daily = await env.DB.prepare(`SELECT a.employee_id, a.recorded_date,
     SUM(a.keyboard_count) AS keyboard_count, SUM(a.mouse_click_count) AS mouse_click_count
     FROM desktop_input_activity a
-    WHERE SUBSTR(a.recorded_date, 1, 7) = ? ${employeeClause}
+    WHERE a.recorded_date >= ? AND a.recorded_date < ? ${employeeClause}
     GROUP BY a.employee_id, a.recorded_date ORDER BY a.recorded_date`).bind(...values).all();
   return json({ month, records: rows.results, daily: daily.results });
 }
