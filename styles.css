@@ -30,6 +30,22 @@
   font-family: "Poppins", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
+/* Individual monthly keyboard and mouse performance cards */
+.input-activity-card { grid-template-columns: 1fr; align-items: stretch; border-radius: 12px; padding: 15px; }
+.input-activity-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
+.input-activity-metrics div { padding: 9px; border-radius: 8px; background: #f1f7fd; }
+.input-activity-metrics span, .input-activity-metrics strong { display: block; }
+.input-activity-metrics span { color: var(--muted); font-size: 8px; }
+.input-activity-metrics strong { margin-top: 3px; font-size: 12px; }
+.activity-trend { display: grid; grid-template-columns: 110px 1fr; gap: 10px; align-items: end; }
+.activity-trend > div:first-child strong, .activity-trend > div:first-child small { display: block; }
+.activity-trend > div:first-child strong { font-size: 9px; }
+.activity-trend > div:first-child small { margin-top: 2px; color: var(--muted); font-size: 8px; }
+.activity-trend-bars { height: 52px; display: flex; align-items: end; gap: 3px; padding: 5px 7px; border-bottom: 1px solid #cbddee; background: linear-gradient(#f8fbff, #fff); }
+.activity-trend-bar { flex: 1; min-width: 3px; max-width: 14px; height: var(--activity-height); border-radius: 3px 3px 0 0; background: linear-gradient(180deg, #1685ff, #27bb77); }
+.activity-trend-bars em { margin: auto; color: var(--muted); font-size: 8px; }
+@media (max-width: 760px) { .input-activity-grid { grid-template-columns: 1fr; } .input-activity-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .activity-trend { grid-template-columns: 1fr; } }
+
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 .booting > :not(.app-loading) { display: none !important; }

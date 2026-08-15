@@ -1758,23 +1758,39 @@ async function renderInputActivity() {
     return;
   }
   try {
-    const date = el("activityDate").value || localDate();
+    const month = el("activityMonth").value || currentMonth();
     const employee = el("activityMember").value;
-    const result = await apiFetch(`/api/admin/input-activity?date=${encodeURIComponent(date)}&employee=${encodeURIComponent(employee)}`);
+    const result = await apiFetch(`/api/admin/input-activity?month=${encodeURIComponent(month)}&employee=${encodeURIComponent(employee)}`);
     if (token !== activityLoadToken) return;
     const records = result.records || [];
     const keyboardTotal = records.reduce((sum, item) => sum + Number(item.keyboard_count || 0), 0);
     const mouseTotal = records.reduce((sum, item) => sum + Number(item.mouse_click_count || 0), 0);
+    const activityTotal = keyboardTotal + mouseTotal;
+    const activeDays = new Set((result.daily || []).map((item) => `${item.employee_id}:${item.recorded_date}`)).size;
     el("activitySummary").innerHTML = [
       ["Employees", records.length],
+      ["Active employee-days", activeDays],
       ["Keyboard activity", keyboardTotal.toLocaleString("en-US")],
       ["Mouse clicks", mouseTotal.toLocaleString("en-US")],
-      ["Privacy", "Counts only"],
+      ["Total activity", activityTotal.toLocaleString("en-US")],
     ].map(([label, value]) => `<article><span>${label}</span><strong>${value}</strong></article>`).join("");
     el("inputActivityGrid").innerHTML = records.length ? records.map((item) => {
       const recorded = new Date(item.last_recorded_at);
       const lastUpdate = Number.isNaN(recorded.getTime()) ? "No recent update" : `Updated ${recorded.toLocaleTimeString("en-US", { timeZone: TIME_ZONE, hour: "2-digit", minute: "2-digit" })}`;
-      return `<article class="input-activity-card"><div class="input-activity-person"><span class="input-activity-avatar">${escapeHtml((item.employee_name || item.employee_id || "?").slice(0, 1))}</span><div><strong>${escapeHtml(item.employee_name || item.employee_id)}</strong><small>${lastUpdate}</small></div></div><div class="input-activity-count"><i data-lucide="keyboard"></i><span>Keyboard activity</span><strong>${Number(item.keyboard_count || 0).toLocaleString("en-US")}</strong></div><div class="input-activity-count"><i data-lucide="mouse-pointer-click"></i><span>Mouse clicks</span><strong>${Number(item.mouse_click_count || 0).toLocaleString("en-US")}</strong></div></article>`;
+      const keyboard = Number(item.keyboard_count || 0);
+      const mouse = Number(item.mouse_click_count || 0);
+      const total = keyboard + mouse;
+      const days = Math.max(1, Number(item.active_days || 0));
+      const memberEntries = Object.values(state.entries || {}).filter((entry) => entry.memberId === item.employee_id && entry.date?.startsWith(month) && entry.morningIn);
+      const effective = memberEntries.reduce((sum, entry) => sum + liveEntryHours(entry), 0);
+      const perHour = effective > 0 ? Math.round(total / effective) : 0;
+      const dailyRows = (result.daily || []).filter((row) => row.employee_id === item.employee_id);
+      const maxDaily = Math.max(1, ...dailyRows.map((row) => Number(row.keyboard_count || 0) + Number(row.mouse_click_count || 0)));
+      const trend = dailyRows.map((row) => {
+        const count = Number(row.keyboard_count || 0) + Number(row.mouse_click_count || 0);
+        return `<span class="activity-trend-bar" style="--activity-height:${Math.max(8, Math.round(count / maxDaily * 100))}%" title="${escapeHtml(formatStoredDate(row.recorded_date))}: ${count.toLocaleString("en-US")}"></span>`;
+      }).join("");
+      return `<article class="input-activity-card"><div class="input-activity-person"><span class="input-activity-avatar">${escapeHtml((item.employee_name || item.employee_id || "?").slice(0, 1))}</span><div><strong>${escapeHtml(item.employee_name || item.employee_id)}</strong><small>${accountCode(item.employee_id)} · ${lastUpdate}</small></div></div><div class="input-activity-metrics"><div><span>Total activity</span><strong>${total.toLocaleString("en-US")}</strong></div><div><span>Keyboard</span><strong>${keyboard.toLocaleString("en-US")}</strong></div><div><span>Mouse</span><strong>${mouse.toLocaleString("en-US")}</strong></div><div><span>Active days</span><strong>${Number(item.active_days || 0)}</strong></div><div><span>Average / day</span><strong>${Math.round(total / days).toLocaleString("en-US")}</strong></div><div><span>Effective work</span><strong>${formatHours(effective)}</strong></div><div><span>Activity / hour</span><strong>${perHour.toLocaleString("en-US")}</strong></div></div><div class="activity-trend"><div><strong>Daily activity trend</strong><small>${formatMonthName(month)}</small></div><div class="activity-trend-bars">${trend || "<em>No daily data</em>"}</div></div></article>`;
     }).join("") : `<div class="input-activity-empty"><i data-lucide="keyboard-off"></i><strong>No keyboard or mouse activity totals for this selection</strong><span>Totals appear after the updated desktop app records active checked-in work.</span></div>`;
     refreshIcons();
   } catch (error) {
@@ -1911,7 +1927,7 @@ function bindEvents() {
   ["attendanceDate", "memberSearch", "statusFilter"].forEach((id) => el(id).addEventListener("input", renderAttendance));
   ["captureDate", "captureMember"].forEach((id) => el(id).addEventListener("change", renderCaptures));
   el("refreshCaptures").addEventListener("click", renderCaptures);
-  ["activityDate", "activityMember"].forEach((id) => el(id).addEventListener("change", renderInputActivity));
+  ["activityMonth", "activityMember"].forEach((id) => el(id).addEventListener("change", renderInputActivity));
   el("refreshActivity").addEventListener("click", renderInputActivity);
   el("reportMonth").addEventListener("change", renderReports);
   el("lateOverviewMonth").addEventListener("change", renderLateOverview);
@@ -2531,7 +2547,7 @@ async function initializeApp() {
   el("lateOverviewMonth").value = currentMonth();
   el("workReportDate").value = currentMonth();
   el("captureDate").value = localDate();
-  el("activityDate").value = localDate();
+  el("activityMonth").value = currentMonth();
   el("expenseDate").value = localDate();
   el("expenseMonth").value = currentMonth();
   el("expenseBudgetMonth").value = currentMonth();
