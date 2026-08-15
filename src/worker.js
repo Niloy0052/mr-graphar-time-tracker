@@ -96,8 +96,10 @@ async function handleApi(request, env, url) {
   if (url.pathname === "/api/automation/respond" && request.method === "POST") return respondToAutomation(request, env, auth);
   if (url.pathname === "/api/desktop/status" && request.method === "GET") return desktopStatus(env, auth);
   if (url.pathname === "/api/desktop/captures" && request.method === "POST") return uploadDesktopCapture(request, env, auth);
+  if (url.pathname === "/api/desktop/input-activity" && request.method === "POST") return saveInputActivity(request, env, auth);
   if (url.pathname === "/api/desktop/logout" && request.method === "POST") return desktopLogout(request, env, auth);
   if (url.pathname === "/api/admin/captures" && request.method === "GET") return listVerifications(env, auth, url);
+  if (url.pathname === "/api/admin/input-activity" && request.method === "GET") return listInputActivity(env, auth, url);
   const captureImageMatch = url.pathname.match(/^\/api\/admin\/captures\/(\d+)\/image$/);
   if (captureImageMatch && request.method === "GET") return verificationImage(env, auth, Number(captureImageMatch[1]));
   const captureMatch = url.pathname.match(/^\/api\/admin\/captures\/(\d+)$/);
@@ -172,6 +174,19 @@ async function ensureFeatureTables(env) {
       employee_id VARCHAR(10) NOT NULL PRIMARY KEY,
       last_seen_at VARCHAR(40) NOT NULL,
       updated_at VARCHAR(40) NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS desktop_input_activity (
+      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      sample_id VARCHAR(40) NOT NULL,
+      employee_id VARCHAR(10) NOT NULL,
+      device_id VARCHAR(100) NOT NULL,
+      keyboard_count INT UNSIGNED NOT NULL DEFAULT 0,
+      mouse_click_count INT UNSIGNED NOT NULL DEFAULT 0,
+      recorded_at VARCHAR(40) NOT NULL,
+      recorded_date DATE NOT NULL,
+      created_at VARCHAR(40) NOT NULL,
+      UNIQUE KEY uq_desktop_input_sample (sample_id),
+      INDEX idx_desktop_input_date_employee (recorded_date, employee_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS office_expenses (
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -576,6 +591,47 @@ async function uploadDesktopCapture(request, env, auth) {
     await env.WORK_CAPTURES.delete(objectKey).catch(() => {});
     throw error;
   }
+}
+
+async function saveInputActivity(request, env, auth) {
+  if (!auth.employeeId) throw new HttpError(403, "Employee access is required.");
+  const body = await readJson(request);
+  const sampleId = cleanString(body.sampleId, 40);
+  const deviceId = cleanString(body.deviceId, 100);
+  const keyboardCount = Math.floor(Number(body.keyboardCount) || 0);
+  const mouseClickCount = Math.floor(Number(body.mouseClickCount) || 0);
+  const recordedAt = new Date(String(body.recordedAt || ""));
+  if (!sampleId || !deviceId || keyboardCount < 0 || keyboardCount > 20_000 || mouseClickCount < 0 || mouseClickCount > 20_000) {
+    throw new HttpError(400, "Input activity totals are invalid.");
+  }
+  if (!keyboardCount && !mouseClickCount) return json({ ok: true, saved: false });
+  if (Number.isNaN(recordedAt.getTime()) || Math.abs(Date.now() - recordedAt.getTime()) > 10 * 60 * 1000) throw new HttpError(400, "Input activity time is invalid.");
+  const dhaka = dhakaDateTime(recordedAt);
+  const stored = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(dhaka.date, auth.employeeId).first();
+  const entry = stored?.data_json ? JSON.parse(stored.data_json) : null;
+  if (!entryIsActivelyWorking(entry)) return json({ ok: true, saved: false, reason: "Tracking paused" });
+  const duplicate = await env.DB.prepare("SELECT id FROM desktop_input_activity WHERE sample_id = ? LIMIT 1").bind(sampleId).first();
+  if (duplicate) return json({ ok: true, saved: false, reason: "Sample already stored" });
+  const now = new Date().toISOString();
+  await env.DB.prepare(`INSERT INTO desktop_input_activity
+    (sample_id, employee_id, device_id, keyboard_count, mouse_click_count, recorded_at, recorded_date, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(sampleId, auth.employeeId, deviceId, keyboardCount, mouseClickCount, recordedAt.toISOString(), dhaka.date, now).run();
+  return json({ ok: true, saved: true });
+}
+
+async function listInputActivity(env, auth, url) {
+  requireAdmin(auth);
+  const date = validDate(url.searchParams.get("date")) ? url.searchParams.get("date") : dhakaDateTime().date;
+  const employeeId = /^E\d{2}$/.test(url.searchParams.get("employee") || "") ? url.searchParams.get("employee") : "";
+  const employeeClause = employeeId ? "AND a.employee_id = ?" : "";
+  const values = employeeId ? [date, employeeId] : [date];
+  const rows = await env.DB.prepare(`SELECT a.employee_id, u.display_name AS employee_name,
+    SUM(a.keyboard_count) AS keyboard_count, SUM(a.mouse_click_count) AS mouse_click_count,
+    MAX(a.recorded_at) AS last_recorded_at
+    FROM desktop_input_activity a LEFT JOIN users u ON u.employee_id = a.employee_id
+    WHERE a.recorded_date = ? ${employeeClause}
+    GROUP BY a.employee_id, u.display_name ORDER BY (SUM(a.keyboard_count) + SUM(a.mouse_click_count)) DESC`).bind(...values).all();
+  return json({ date, records: rows.results });
 }
 
 function desktopTrackingStatus(entry) {

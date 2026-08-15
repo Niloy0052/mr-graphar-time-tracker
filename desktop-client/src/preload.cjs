@@ -9,5 +9,6 @@ contextBridge.exposeInMainWorld("mrGraphar", {
   openWeb: () => ipcRenderer.invoke("monitor:open-web"),
   reloadWeb: () => ipcRenderer.invoke("monitor:reload-web"),
   openPermission: () => ipcRenderer.invoke("monitor:open-permission"),
+  openInputPermission: () => ipcRenderer.invoke("monitor:open-input-permission"),
   onState: (callback) => ipcRenderer.on("monitor:state", (_event, state) => callback(state)),
 });

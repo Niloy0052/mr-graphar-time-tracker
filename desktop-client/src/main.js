@@ -3,7 +3,9 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { uIOhook } from "uiohook-napi";
 import { captureDelay, shouldCapture, STATUS_INTERVAL_MS } from "./capture-policy.js";
+import { createInputActivityCounter } from "./input-activity.js";
 
 const APP_URL = process.env.MR_GRAPHAR_URL || "https://office.mrgraphar.com";
 const COOKIE_NAME = "mr_graphar_session";
@@ -16,6 +18,10 @@ let quitting = false;
 let screenLocked = false;
 let statusTimer;
 let captureTimer;
+let inputActivityTimer;
+let inputHookRunning = false;
+let inputPermissionPrompted = false;
+const inputActivity = createInputActivityCounter();
 let config = { token: "", deviceId: "", member: null, consentAt: "" };
 let runtime = { status: "Signed Out", active: false, nextCaptureAt: null, lastCaptureAt: null, error: "", permission: "unknown", requiresLunchBeforeShutdown: false, shutdownWarning: "" };
 let lunchWarningOpen = false;
@@ -31,6 +37,7 @@ app.whenReady().then(async () => {
   await primeScreenPermission();
   await syncStatus();
   statusTimer = setInterval(syncStatus, STATUS_INTERVAL_MS);
+  inputActivityTimer = setInterval(flushInputActivity, 60_000);
 });
 
 app.on("window-all-closed", () => {
@@ -43,7 +50,7 @@ app.on("before-quit", (event) => {
     showLunchShutdownWarning("quit");
     return;
   }
-  quitting = true; clearInterval(statusTimer); clearTimeout(captureTimer);
+  quitting = true; clearInterval(statusTimer); clearTimeout(captureTimer); clearInterval(inputActivityTimer); stopInputMonitoring();
 });
 app.on("activate", () => showWindow());
 
@@ -145,6 +152,10 @@ ipcMain.handle("monitor:open-permission", () => {
   if (process.platform === "darwin") return shell.openExternal("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture");
   return false;
 });
+ipcMain.handle("monitor:open-input-permission", () => {
+  if (process.platform === "darwin") return shell.openExternal("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility");
+  return false;
+});
 
 async function syncStatus() {
   if (!config.token) { pauseCapture("Signed Out"); return publicState(); }
@@ -155,6 +166,9 @@ async function syncStatus() {
     runtime.requiresLunchBeforeShutdown = Boolean(value.requiresLunchBeforeShutdown);
     runtime.shutdownWarning = value.shutdownWarning || "";
     runtime.error = "";
+    updateInputPermission();
+    if (runtime.active) startInputMonitoring();
+    else stopInputMonitoring();
     if (shouldCapture({ authenticated: true, screenLocked, serverActive: runtime.active })) scheduleCapture();
     else clearScheduledCapture();
   } catch (error) {
@@ -164,9 +178,62 @@ async function syncStatus() {
     runtime.error = error.message;
     if (error.status === 401) { config.token = ""; config.member = null; await saveConfig(); }
     clearScheduledCapture();
+    stopInputMonitoring();
   }
   broadcast();
   return publicState();
+}
+
+function updateInputPermission(prompt = false) {
+  runtime.inputPermission = process.platform === "darwin"
+    ? (systemPreferences.isTrustedAccessibilityClient(prompt) ? "granted" : "denied")
+    : "granted";
+}
+
+function startInputMonitoring() {
+  if (inputHookRunning || !config.token || !runtime.active || screenLocked) return;
+  updateInputPermission(!inputPermissionPrompted);
+  inputPermissionPrompted = true;
+  if (runtime.inputPermission !== "granted") return;
+  try {
+    uIOhook.start();
+    inputHookRunning = true;
+    runtime.inputMonitoring = true;
+  } catch (error) {
+    runtime.inputMonitoring = false;
+    console.error("Anonymous input activity counter could not start", error);
+  }
+}
+
+function stopInputMonitoring() {
+  if (inputHookRunning) {
+    try { uIOhook.stop(); } catch {}
+  }
+  inputHookRunning = false;
+  runtime.inputMonitoring = false;
+  inputActivity.reset();
+}
+
+uIOhook.on("keydown", () => {
+  if (inputHookRunning && runtime.active && !screenLocked) inputActivity.recordKeyboard();
+});
+uIOhook.on("click", () => {
+  if (inputHookRunning && runtime.active && !screenLocked) inputActivity.recordMouseClick();
+});
+
+async function flushInputActivity() {
+  if (!config.token || !runtime.active || !inputHookRunning) return;
+  const counts = inputActivity.take();
+  if (!counts.keyboardCount && !counts.mouseClickCount) return;
+  try {
+    await api("/api/desktop/input-activity", {
+      method: "POST",
+      json: { ...counts, sampleId: randomUUID(), deviceId: config.deviceId, recordedAt: new Date().toISOString() },
+    });
+  } catch (error) {
+    inputActivity.restore(counts);
+    console.error("Anonymous input activity totals could not be uploaded", error);
+  }
 }
 
 function scheduleCapture() {
@@ -268,6 +335,7 @@ async function api(endpoint, options = {}) {
 
 function updatePermission() {
   runtime.permission = process.platform === "darwin" ? systemPreferences.getMediaAccessStatus("screen") : "granted";
+  updateInputPermission();
 }
 async function primeScreenPermission() {
   if (process.platform !== "darwin") return;

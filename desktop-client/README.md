@@ -20,7 +20,7 @@ npm test
 npm start
 ```
 
-macOS requires `System Settings → Privacy & Security → Screen Recording` permission. Unsigned development builds may also require Control-click → Open.
+macOS requires `System Settings → Privacy & Security → Screen Recording` for screenshots and `Accessibility` for anonymous keyboard/mouse totals. The activity counter stores only totals—not key names, typed text, passwords, or pointer coordinates. Unsigned development builds may also require Control-click → Open.
 
 ## Installers
 

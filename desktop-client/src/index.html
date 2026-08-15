@@ -5,7 +5,7 @@
     <section id="loginView" class="card login-card">
       <p class="eyebrow">MR GRAPHAR DESKTOP</p><h1>Connect your office account</h1><p class="intro">Enter your assigned office code and password to open attendance, reports, requests, and work monitoring in one app.</p>
       <form id="loginForm"><label>Office account<input id="account" list="accountCodes" placeholder="e.g. 003 or Niloy" maxlength="30" autocomplete="username" required></label><datalist id="accountCodes"><option value="003">Niloy</option><option value="Niloy">003</option><option value="004">Tonmoy</option><option value="Tonmoy">004</option><option value="005">Ornob</option><option value="Ornob">005</option><option value="006">Shipto</option><option value="Shipto">006</option><option value="008T">Nondo</option><option value="Nondo">008T</option><option value="011T">Srabonti</option><option value="Srabonti">011T</option><option value="012T">Sanjida</option><option value="Sanjida">012T</option><option value="013T">Roudra</option><option value="Roudra">013T</option></datalist><p class="account-help">Use office code or employee name. Old E01/E02 codes also work automatically.</p><div class="account-code-grid" aria-label="Office account codes"><span><strong>003</strong> Niloy</span><span><strong>004</strong> Tonmoy</span><span><strong>005</strong> Ornob</span><span><strong>006</strong> Shipto</span><span><strong>008T</strong> Nondo</span><span><strong>011T</strong> Srabonti</span><span><strong>012T</strong> Sanjida</span><span><strong>013T</strong> Roudra</span></div><label>Password<input id="password" type="password" autocomplete="current-password" required></label>
-        <label class="consent"><input id="consent" type="checkbox" required><span>I understand that office work screenshots are captured only during active checked-in work and are kept privately for up to 7 days.</span></label>
+        <label class="consent"><input id="consent" type="checkbox" required><span>I understand that office work screenshots and anonymous keyboard/mouse totals are recorded only during active checked-in work. Typed text, passwords, key names, and pointer location are never collected.</span></label>
         <p id="loginError" class="error"></p><button class="primary" type="submit">Connect Office App</button>
       </form>
     </section>
@@ -18,9 +18,10 @@
       <button id="reloadWeb" class="toolbar-button" title="Reload workspace">Reload</button><button id="openWeb" class="toolbar-button" title="Open in browser">Open in browser</button><button id="logout" class="toolbar-button danger">Sign out</button>
     </div>
     <section id="permissionWarning" class="permission" hidden><strong>Screen Recording permission is required.</strong><span>Allow MR Graphar in macOS Privacy & Security, then quit and reopen this app. If there are duplicate MR Graphar entries, keep only the latest one enabled.</span><button id="openPermission">Open Settings</button></section>
+    <section id="inputPermissionWarning" class="permission" hidden><strong>Accessibility permission is required for anonymous activity totals.</strong><span>Allow MR Graphar in macOS Privacy & Security. Only total keyboard presses and mouse clicks are counted; content is never collected.</span><button id="openInputPermission">Open Settings</button></section>
     <div id="webLoading" class="web-loading">Loading your MR Graphar workspace…</div>
     <webview id="trackerWeb" src="https://office.mrgraphar.com"></webview>
-    <div class="monitor-disclosure">Screen monitoring is visible and runs periodically only during active checked-in work. Captures are private and retained for 7 days.</div>
+    <div class="monitor-disclosure">Visible monitoring runs only during active checked-in work. Screenshots are private for 7 days; keyboard and mouse totals never include typed content or pointer location.</div>
   </section>
   <script src="renderer.js"></script>
 </body></html>

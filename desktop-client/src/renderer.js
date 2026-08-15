@@ -45,6 +45,7 @@ $("logout").addEventListener("click", async () => render(await window.mrGraphar.
 $("openWeb").addEventListener("click", () => window.mrGraphar.openWeb());
 $("reloadWeb").addEventListener("click", () => window.mrGraphar.reloadWeb());
 $("openPermission").addEventListener("click", () => window.mrGraphar.openPermission());
+$("openInputPermission").addEventListener("click", () => window.mrGraphar.openInputPermission());
 $("trackerWeb").addEventListener("did-start-loading", () => { $("webLoading").hidden = false; });
 $("trackerWeb").addEventListener("did-stop-loading", () => { $("webLoading").hidden = true; });
 $("trackerWeb").addEventListener("did-fail-load", () => { $("webLoading").textContent = "The workspace could not load. Check the internet connection and press Reload."; $("webLoading").hidden = false; });
@@ -60,6 +61,7 @@ function render(next) {
   $("statusText").textContent = state.status;
   $("statusDot").className = state.active ? "status-dot active" : "status-dot";
   $("permissionWarning").hidden = state.permission === "granted";
+  $("inputPermissionWarning").hidden = state.inputPermission === "granted";
   $("serverError").textContent = state.error || "";
 }
 function setBusy(busy) { document.body.classList.toggle("busy", busy); document.querySelectorAll("button").forEach((button) => button.disabled = busy); }
