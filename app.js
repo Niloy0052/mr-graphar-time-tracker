@@ -1267,9 +1267,9 @@ function expenseBudgetRecord(record) {
 function selectedExpenseBudget(month) {
   const budgets = businessData.budgets.map(expenseBudgetRecord).filter((record) => record.month).sort((a, b) => b.month.localeCompare(a.month));
   const exact = budgets.find((record) => record.month === month);
-  if (exact) return { ...exact, inherited: false };
-  const previous = budgets.find((record) => record.month <= month) || budgets[0];
-  return previous ? { ...previous, month, sourceMonth: previous.month, inherited: true } : { month, dailyBudget: 0, subscriptionBudget: 0, inherited: false };
+  return exact
+    ? { ...exact, inherited: false }
+    : { month, dailyBudget: 0, subscriptionBudget: 0, inherited: false };
 }
 
 function loadExpenseBudgetForm(month) {
@@ -1298,9 +1298,9 @@ function renderExpenses() {
   const yearSubscriptions = yearRecords.filter((record) => record.kind === "subscription").reduce((sum, record) => sum + record.amount, 0);
   el("expenseMonthBudget").textContent = money(monthlyAllocated);
   if (el("expenseBudgetSourceNote")) {
-    el("expenseBudgetSourceNote").textContent = budget.inherited && budget.sourceMonth
-      ? `No fund was saved for ${month}, so the ${budget.sourceMonth} fund is being used automatically.`
-      : `Using the saved fund for ${month}.`;
+    el("expenseBudgetSourceNote").textContent = monthlyAllocated > 0
+      ? `Using the saved fund for ${month}.`
+      : `No monthly fund was saved for ${month}. Expenses are still included in the monthly report.`;
   }
   el("expenseMonthSpent").textContent = money(monthlySpent);
   el("expenseMonthSpentNote").textContent = `${monthDailyRecords.length} daily · ${monthSubscriptionRecords.length} subscription`;
