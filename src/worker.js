@@ -633,7 +633,8 @@ async function listInputActivity(env, auth, url) {
   const rows = await env.DB.prepare(`SELECT a.employee_id, u.display_name AS employee_name,
     SUM(a.keyboard_count) AS keyboard_count, SUM(a.mouse_click_count) AS mouse_click_count,
     COUNT(DISTINCT a.recorded_date) AS active_days, MAX(a.recorded_at) AS last_recorded_at
-    FROM desktop_input_activity a LEFT JOIN users u ON u.employee_id = a.employee_id
+    FROM desktop_input_activity a LEFT JOIN users u
+      ON u.employee_id COLLATE utf8mb4_unicode_ci = a.employee_id COLLATE utf8mb4_unicode_ci
     WHERE a.recorded_date >= ? AND a.recorded_date < ? ${employeeClause}
     GROUP BY a.employee_id, u.display_name ORDER BY (SUM(a.keyboard_count) + SUM(a.mouse_click_count)) DESC`).bind(...values).all();
   const daily = await env.DB.prepare(`SELECT a.employee_id, a.recorded_date,
