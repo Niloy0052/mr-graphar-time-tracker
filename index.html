@@ -83,6 +83,9 @@
           <button class="nav-item requests-nav-item" data-view="requests">
             <span class="nav-symbol"><i data-lucide="inbox"></i></span><span>Requests</span><span class="request-notification-badge" id="requestNotificationBadge" hidden>0</span>
           </button>
+          <button class="nav-item employee-only" data-view="worknotes">
+            <span class="nav-symbol"><i data-lucide="notebook-pen"></i></span><span>My Work Notes</span>
+          </button>
           <button class="nav-item employee-only" data-view="account">
             <span class="nav-symbol"><i data-lucide="user-cog"></i></span><span>My Account</span>
           </button>
@@ -433,6 +436,23 @@
                 <div class="dialog-actions"><button class="danger-text-button" type="button" id="deleteSubscription" hidden>Delete</button><button class="secondary-button" type="button" id="cancelSubscription">Cancel</button><button class="primary-button" type="submit"><i data-lucide="save"></i> Save Subscription</button></div>
               </form>
             </dialog>
+          </section>
+
+          <section class="view" id="worknotesView">
+            <div class="work-notes-heading">
+              <div><p class="eyebrow">PERSONAL WORK ORGANIZER</p><h2>My Work Notes</h2><p>Keep your pending tasks and reminders in one private place.</p></div>
+            </div>
+            <form class="panel work-note-form" id="workNoteForm">
+              <label class="field work-note-text-field"><span>Task / Note</span><textarea id="workNoteText" maxlength="1000" rows="3" placeholder="Write the work you need to remember…" required></textarea></label>
+              <label class="field"><span>Date</span><input type="date" id="workNoteDate" required /></label>
+              <label class="field"><span>Status</span><select id="workNoteStatus"><option>To Do</option><option>In Progress</option><option>Completed</option></select></label>
+              <div class="work-note-form-actions"><button class="secondary-button" id="cancelWorkNoteEdit" type="button" hidden>Cancel</button><button class="primary-button" id="saveWorkNoteButton" type="submit"><i data-lucide="plus"></i> Add Note</button></div>
+            </form>
+            <div class="work-note-summary" id="workNoteSummary"></div>
+            <section class="panel work-note-list-panel">
+              <div class="panel-heading compact"><div><h2>Saved Notes</h2><p>Pending work appears first. Update the status as work progresses.</p></div></div>
+              <div class="work-note-list" id="workNoteList"><div class="screenshot-loading"><i data-lucide="loader-circle"></i><span>Loading your notes…</span></div></div>
+            </section>
           </section>
 
           <section class="view" id="accountView">

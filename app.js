@@ -110,6 +110,8 @@ let attendanceAutomationPrompt = null;
 let attendanceAutomationBusy = false;
 let attendanceAutomationCountdownTimer = null;
 let businessData = { expenses: [], subscriptions: [], budgets: [] };
+let workNotes = [];
+let editingWorkNoteId = null;
 let activeExpenseTab = "daily";
 const checkinDrafts = { work: {}, personalReason: "", lateReason: "", lunchReturnReason: "" };
 const TYPING_FOCUS_IDS = new Set(["personalReason", "lateCheckInReason", "lateLunchReturnReason", "selfWorkReport"]);
@@ -158,7 +160,7 @@ function renderRequestNotification(announce = false) {
   requestNotificationsReady = true;
 }
 
-const pageTitles = { checkin: "Time Clock", reports: "Monthly Timesheet", lateoverview: "Late Overview", workreports: "Daily Work Reports", captures: "Work Screenshots", inputactivity: "Keyboard & Mouse Activity", leave: "Leave Register", schedule: "Office Schedule", account: "My Account", requests: "Requests", overview: "Today's Office", attendance: "Daily Report", expenses: "Expenses", subscriptions: "Subscription Access" };
+const pageTitles = { checkin: "Time Clock", reports: "Monthly Timesheet", lateoverview: "Late Overview", workreports: "Daily Work Reports", worknotes: "My Work Notes", captures: "Work Screenshots", inputactivity: "Keyboard & Mouse Activity", leave: "Leave Register", schedule: "Office Schedule", account: "My Account", requests: "Requests", overview: "Today's Office", attendance: "Daily Report", expenses: "Expenses", subscriptions: "Subscription Access" };
 let selectedSelfMemberId = null;
 const avatarInitials = (name) => name.trim().split(/\s+/).slice(0, 2).map((p) => p[0] || "").join("").toUpperCase();
 const entryKey = (date, memberId) => `${date}_${memberId}`;
@@ -1815,11 +1817,62 @@ async function renderInputActivity() {
   }
 }
 
+function workNoteStatusClass(status) {
+  if (status === "Completed") return "completed";
+  if (status === "In Progress") return "in-progress";
+  return "todo";
+}
+
+function resetWorkNoteForm() {
+  editingWorkNoteId = null;
+  el("workNoteForm")?.reset();
+  if (el("workNoteDate")) el("workNoteDate").value = localDate();
+  if (el("workNoteStatus")) el("workNoteStatus").value = "To Do";
+  if (el("cancelWorkNoteEdit")) el("cancelWorkNoteEdit").hidden = true;
+  if (el("saveWorkNoteButton")) el("saveWorkNoteButton").innerHTML = `<i data-lucide="plus"></i> Add Note`;
+  refreshIcons();
+}
+
+function renderWorkNotes() {
+  if (!el("workNoteList") || isAdmin()) return;
+  const counts = { "To Do": 0, "In Progress": 0, Completed: 0 };
+  workNotes.forEach((item) => { counts[item.status] = (counts[item.status] || 0) + 1; });
+  el("workNoteSummary").innerHTML = [
+    ["To Do", counts["To Do"], "circle-dot"],
+    ["In Progress", counts["In Progress"], "loader-circle"],
+    ["Completed", counts.Completed, "circle-check-big"],
+  ].map(([label, value, icon]) => `<article class="work-note-summary-card"><i data-lucide="${icon}"></i><div><span>${label}</span><strong>${value}</strong></div></article>`).join("");
+  el("workNoteList").innerHTML = workNotes.length ? workNotes.map((item) => {
+    const status = item.status || "To Do";
+    return `<article class="work-note-card status-${workNoteStatusClass(status)}">
+      <div class="work-note-card-main"><div class="work-note-card-meta"><time datetime="${escapeHtml(item.note_date)}"><i data-lucide="calendar-days"></i>${escapeHtml(formatStoredDate(item.note_date))}</time><span class="work-note-status status-${workNoteStatusClass(status)}">${escapeHtml(status)}</span></div><p>${escapeHtml(item.note_text).replace(/\n/g, "<br>")}</p></div>
+      <div class="work-note-card-actions"><select data-work-note-status="${item.id}" aria-label="Change note status"><option${status === "To Do" ? " selected" : ""}>To Do</option><option${status === "In Progress" ? " selected" : ""}>In Progress</option><option${status === "Completed" ? " selected" : ""}>Completed</option></select><button class="icon-button" type="button" data-edit-work-note="${item.id}" title="Edit note"><i data-lucide="pencil"></i></button><button class="icon-button danger-icon-button" type="button" data-delete-work-note="${item.id}" title="Delete note"><i data-lucide="trash-2"></i></button></div>
+    </article>`;
+  }).join("") : `<div class="input-activity-empty"><i data-lucide="notebook-pen"></i><strong>No work notes yet</strong><span>Add your first task or reminder above.</span></div>`;
+  refreshIcons();
+}
+
+async function loadWorkNotes() {
+  if (isAdmin() || !el("workNoteList")) return;
+  if (!API_MODE) { workNotes = JSON.parse(localStorage.getItem("mr-graphar-work-notes") || "[]"); renderWorkNotes(); return; }
+  el("workNoteList").innerHTML = `<div class="screenshot-loading"><i data-lucide="loader-circle"></i><span>Loading your notes…</span></div>`;
+  refreshIcons();
+  try {
+    const result = await apiFetch("/api/work-notes");
+    workNotes = result.records || [];
+    renderWorkNotes();
+  } catch (error) {
+    el("workNoteList").innerHTML = `<div class="input-activity-empty"><i data-lucide="triangle-alert"></i><strong>Could not load work notes</strong><span>${escapeHtml(error.message)}</span></div>`;
+    refreshIcons();
+  }
+}
+
 function populateMemberSelect() { el("entryMember").innerHTML = state.members.map((m) => `<option value="${m.id}">${accountCode(m)} · ${m.name}</option>`).join(""); }
 
 function renderAll() { renderSelfCheckin(); renderStats(); renderOverviewMembers(); renderCoverage(); renderActivities(); renderAttendance(); renderReports(); renderLateOverview(); renderOverall(); renderWorkReports(); renderLeave(); renderSchedule(); renderTeam(); renderAccount(); renderRequests(); renderRequestNotification(); renderExpenses(); renderSubscriptions(); populateMemberSelect(); populateCaptureMembers(); populateActivityMembers(); refreshIcons(); }
 
 function switchView(view) {
+  if (isAdmin() && view === "worknotes") view = "overview";
   if (isAdmin() && view === "checkin") view = "overview";
   if (isAdmin() && view === "account") view = "overview";
   if (!isAdmin() && ["overview", "attendance", "lateoverview", "overall", "captures", "inputactivity", "leave", "schedule", "team", "expenses"].includes(view)) view = "checkin";
@@ -1832,6 +1885,7 @@ function switchView(view) {
   if (view === "lateoverview") renderLateOverview();
   if (view === "overall") renderOverall();
   if (view === "workreports") renderWorkReports();
+  if (view === "worknotes") loadWorkNotes();
   if (view === "leave") renderLeave();
   if (view === "schedule") renderSchedule();
   if (view === "attendance") renderAttendance();
@@ -1895,6 +1949,7 @@ function applySession() {
   renderAll();
   switchView(isAdmin() ? "overview" : "checkin");
   if (!isAdmin()) setTimeout(pollAttendanceAutomation, 0);
+  if (!isAdmin()) { resetWorkNoteForm(); loadWorkNotes(); }
 }
 
 function bindEvents() {
@@ -1943,6 +1998,31 @@ function bindEvents() {
   el("refreshCaptures").addEventListener("click", renderCaptures);
   ["activityMonth", "activityMember"].forEach((id) => el(id).addEventListener("change", renderInputActivity));
   el("refreshActivity").addEventListener("click", renderInputActivity);
+  el("workNoteForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const payload = { note: el("workNoteText").value.trim(), date: el("workNoteDate").value, status: el("workNoteStatus").value };
+    if (!payload.note) { showToast("Please write a work note"); return; }
+    const button = el("saveWorkNoteButton");
+    button.disabled = true;
+    try {
+      if (API_MODE) {
+        await apiFetch(editingWorkNoteId ? `/api/work-notes/${editingWorkNoteId}` : "/api/work-notes", { method: editingWorkNoteId ? "PATCH" : "POST", body: JSON.stringify(payload) });
+      } else if (editingWorkNoteId) {
+        const item = workNotes.find((note) => String(note.id) === String(editingWorkNoteId));
+        if (item) Object.assign(item, { note_text: payload.note, note_date: payload.date, status: payload.status, updated_at: new Date().toISOString() });
+        localStorage.setItem("mr-graphar-work-notes", JSON.stringify(workNotes));
+      } else {
+        workNotes.unshift({ id: Date.now(), note_text: payload.note, note_date: payload.date, status: payload.status, created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+        localStorage.setItem("mr-graphar-work-notes", JSON.stringify(workNotes));
+      }
+      const changed = Boolean(editingWorkNoteId);
+      resetWorkNoteForm();
+      await loadWorkNotes();
+      showToast(changed ? "Work note updated" : "Work note added");
+    } catch (error) { showToast(error.message); }
+    finally { button.disabled = false; }
+  });
+  el("cancelWorkNoteEdit").addEventListener("click", resetWorkNoteForm);
   el("reportMonth").addEventListener("change", renderReports);
   el("lateOverviewMonth").addEventListener("change", renderLateOverview);
   ["workReportDate", "workReportMember", "workReportStatus"].forEach((id) => el(id).addEventListener("change", renderWorkReports));
@@ -2042,6 +2122,30 @@ function bindEvents() {
     if (event.target.closest("[data-personal-start]")) startPersonalOut();
     if (event.target.closest("[data-personal-end]")) endPersonalOut();
     if (event.target.closest("[data-undo-last]")) undoLastAction();
+    const editWorkNote = event.target.closest("[data-edit-work-note]");
+    if (editWorkNote) {
+      const item = workNotes.find((note) => String(note.id) === editWorkNote.dataset.editWorkNote);
+      if (item) {
+        editingWorkNoteId = item.id;
+        el("workNoteText").value = item.note_text || "";
+        el("workNoteDate").value = item.note_date || localDate();
+        el("workNoteStatus").value = item.status || "To Do";
+        el("cancelWorkNoteEdit").hidden = false;
+        el("saveWorkNoteButton").innerHTML = `<i data-lucide="save"></i> Save Changes`;
+        el("workNoteText").focus();
+        el("workNoteForm").scrollIntoView({ behavior: "smooth", block: "center" });
+        refreshIcons();
+      }
+    }
+    const deleteWorkNote = event.target.closest("[data-delete-work-note]");
+    if (deleteWorkNote && window.confirm("Delete this work note?")) {
+      const remove = async () => {
+        if (API_MODE) await apiFetch(`/api/work-notes/${deleteWorkNote.dataset.deleteWorkNote}`, { method: "DELETE" });
+        else { workNotes = workNotes.filter((note) => String(note.id) !== deleteWorkNote.dataset.deleteWorkNote); localStorage.setItem("mr-graphar-work-notes", JSON.stringify(workNotes)); }
+        await loadWorkNotes(); showToast("Work note deleted");
+      };
+      remove().catch((error) => showToast(error.message));
+    }
     const adminPause = event.target.closest("[data-admin-pause]");
     if (adminPause) {
       adminPauseMemberTimer(adminPause.dataset.adminPause, adminPause.dataset.date || localDate()).catch((error) => showToast(error.message));
@@ -2132,6 +2236,16 @@ function bindEvents() {
     }
     const copyCredential = event.target.closest(".copy-credential");
     if (copyCredential) navigator.clipboard.writeText(copyCredential.dataset.copyValue || "").then(() => showToast("Copied securely")).catch(() => showToast("Copy was not available"));
+  });
+  document.addEventListener("change", (event) => {
+    const noteId = event.target?.dataset?.workNoteStatus;
+    if (!noteId) return;
+    const update = async () => {
+      if (API_MODE) await apiFetch(`/api/work-notes/${noteId}`, { method: "PATCH", body: JSON.stringify({ status: event.target.value }) });
+      else { const item = workNotes.find((note) => String(note.id) === String(noteId)); if (item) item.status = event.target.value; localStorage.setItem("mr-graphar-work-notes", JSON.stringify(workNotes)); }
+      await loadWorkNotes(); showToast("Note status updated");
+    };
+    update().catch((error) => showToast(error.message));
   });
   el("saveSelfReport").addEventListener("click", () => {
     if (!selectedSelfMemberId) return;

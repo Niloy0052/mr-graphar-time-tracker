@@ -374,6 +374,44 @@ button { cursor: pointer; }
   .late-request-box { align-items: stretch; flex-direction: column; }.late-request-box .secondary-button { width: 100%; }
 }
 
+/* Private employee work notes */
+.work-notes-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:18px; margin-bottom:18px; }
+.work-notes-heading h2 { margin:4px 0 6px; }
+.work-notes-heading p { margin:0; color:var(--muted); }
+.work-note-form { display:grid; grid-template-columns:minmax(0,2fr) minmax(150px,.7fr) minmax(160px,.8fr); gap:16px; align-items:end; padding:20px; }
+.work-note-form .work-note-text-field { grid-row:span 2; }
+.work-note-form textarea { min-height:126px; resize:vertical; }
+.work-note-form-actions { display:flex; justify-content:flex-end; gap:10px; }
+.work-note-summary { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin:16px 0; }
+.work-note-summary-card { padding:16px 18px; border:1px solid var(--line); border-radius:14px; background:#fff; }
+.work-note-summary-card span { display:block; color:var(--muted); font-size:12px; font-weight:700; }
+.work-note-summary-card strong { display:block; margin-top:6px; color:var(--ink); font-size:25px; }
+.work-note-list { display:grid; gap:12px; }
+.work-note-card { display:flex; align-items:center; justify-content:space-between; gap:18px; padding:18px; border:1px solid var(--line); border-left:4px solid #8ba4c2; border-radius:14px; background:#fff; box-shadow:0 6px 18px rgba(27,63,103,.045); }
+.work-note-card.status-in-progress { border-left-color:#ffad32; }
+.work-note-card.status-completed { border-left-color:#29bd72; }
+.work-note-card-main { min-width:0; flex:1; }
+.work-note-card-meta { display:flex; align-items:center; gap:10px; margin-bottom:9px; }
+.work-note-card-meta time { display:inline-flex; align-items:center; gap:6px; color:var(--muted); font-size:12px; font-weight:700; }
+.work-note-card-meta time svg { width:15px; height:15px; }
+.work-note-card p { margin:0; color:var(--ink); line-height:1.55; overflow-wrap:anywhere; }
+.work-note-status { display:inline-flex; align-items:center; justify-content:center; min-height:24px; padding:3px 10px; border-radius:999px; background:#edf2f7; color:#53667a; font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:.03em; }
+.work-note-status.status-in-progress { background:#fff0d7; color:#a55a00; }
+.work-note-status.status-completed { background:#def7e8; color:#147a43; }
+.work-note-card-actions { display:flex; align-items:center; gap:8px; flex:0 0 auto; }
+.work-note-card-actions select { min-width:130px; height:38px; }
+.danger-icon-button { color:#c73a32; }
+.work-note-empty { padding:42px 20px; border:1px dashed var(--line); border-radius:14px; color:var(--muted); text-align:center; background:rgba(255,255,255,.55); }
+
+@media (max-width:760px) {
+  .work-note-form { grid-template-columns:1fr; }
+  .work-note-form .work-note-text-field { grid-row:auto; }
+  .work-note-summary { grid-template-columns:1fr; }
+  .work-note-card { align-items:flex-start; flex-direction:column; }
+  .work-note-card-actions { width:100%; }
+  .work-note-card-actions select { flex:1; }
+}
+
 /* Clear full-width monthly keyboard and mouse activity report. */
 .input-activity-grid { grid-template-columns: 1fr; gap: 14px; padding: 16px; }
 .input-activity-card { display: block; width: 100%; padding: 0; overflow: hidden; border-radius: 14px; background: #fff; }

@@ -115,6 +115,11 @@ async function handleApi(request, env, url) {
   if (scheduleMatch && request.method === "DELETE") return deleteScheduleItem(env, auth, Number(scheduleMatch[1]));
   if (url.pathname === "/api/account/password" && request.method === "PATCH") return changeOwnPassword(request, env, auth);
   if (url.pathname === "/api/account/photo" && request.method === "PATCH") return changeOwnPhoto(request, env, auth);
+  if (url.pathname === "/api/work-notes" && request.method === "GET") return listWorkNotes(env, auth);
+  if (url.pathname === "/api/work-notes" && request.method === "POST") return createWorkNote(request, env, auth);
+  const workNoteMatch = url.pathname.match(/^\/api\/work-notes\/(\d+)$/);
+  if (workNoteMatch && request.method === "PATCH") return updateWorkNote(request, env, auth, Number(workNoteMatch[1]));
+  if (workNoteMatch && request.method === "DELETE") return deleteWorkNote(env, auth, Number(workNoteMatch[1]));
   if (url.pathname === "/api/office/expenses" && request.method === "GET") return listExpenses(env, auth, url);
   if (url.pathname === "/api/office/expenses" && request.method === "POST") return createExpense(request, env, auth);
   if (url.pathname === "/api/office/budget" && request.method === "PUT") return saveExpenseBudget(request, env, auth);
@@ -187,6 +192,17 @@ async function ensureFeatureTables(env) {
       created_at VARCHAR(40) NOT NULL,
       UNIQUE KEY uq_desktop_input_sample (sample_id),
       INDEX idx_desktop_input_date_employee (recorded_date, employee_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS employee_work_notes (
+      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      employee_id VARCHAR(10) NOT NULL,
+      note_date DATE NOT NULL,
+      note_text VARCHAR(1000) NOT NULL,
+      status VARCHAR(20) NOT NULL DEFAULT 'To Do',
+      created_at VARCHAR(40) NOT NULL,
+      updated_at VARCHAR(40) NOT NULL,
+      INDEX idx_employee_work_notes_owner_date (employee_id, note_date),
+      INDEX idx_employee_work_notes_owner_status (employee_id, status)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS office_expenses (
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -1155,6 +1171,66 @@ function expensePayload(body) {
     warranty: cleanString(body.warranty, 180),
     note: cleanString(body.note, 240),
   };
+}
+
+function requireEmployee(auth) {
+  if (auth.role !== "employee" || !auth.employeeId) throw new HttpError(403, "Employee access is required.");
+}
+
+function workNotePayload(body, partial = false) {
+  const allowedStatuses = ["To Do", "In Progress", "Completed"];
+  const payload = {};
+  if (!partial || Object.prototype.hasOwnProperty.call(body, "note")) {
+    payload.note = cleanString(body.note, 1000);
+    if (!payload.note) throw new HttpError(400, "Please write a work note.");
+  }
+  if (!partial || Object.prototype.hasOwnProperty.call(body, "date")) {
+    payload.date = validDate(body.date) ? body.date : dhakaDateTime().date;
+  }
+  if (!partial || Object.prototype.hasOwnProperty.call(body, "status")) {
+    payload.status = allowedStatuses.includes(body.status) ? body.status : "To Do";
+  }
+  return payload;
+}
+
+async function listWorkNotes(env, auth) {
+  requireEmployee(auth);
+  const rows = await env.DB.prepare(`SELECT id, note_date, note_text, status, created_at, updated_at
+    FROM employee_work_notes WHERE employee_id = ?
+    ORDER BY CASE status WHEN 'In Progress' THEN 1 WHEN 'To Do' THEN 2 ELSE 3 END, note_date DESC, id DESC
+    LIMIT 500`).bind(auth.employeeId).all();
+  return json({ records: rows.results || [] });
+}
+
+async function createWorkNote(request, env, auth) {
+  requireEmployee(auth);
+  const item = workNotePayload(await readJson(request));
+  const now = new Date().toISOString();
+  const result = await env.DB.prepare(`INSERT INTO employee_work_notes
+    (employee_id, note_date, note_text, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`)
+    .bind(auth.employeeId, item.date, item.note, item.status, now, now).run();
+  return json({ ok: true, id: Number(result.meta.last_row_id) });
+}
+
+async function updateWorkNote(request, env, auth, noteId) {
+  requireEmployee(auth);
+  const existing = await env.DB.prepare("SELECT id, note_date, note_text, status FROM employee_work_notes WHERE id = ? AND employee_id = ?")
+    .bind(noteId, auth.employeeId).first();
+  if (!existing) throw new HttpError(404, "Work note was not found.");
+  const changes = workNotePayload(await readJson(request), true);
+  const note = changes.note ?? existing.note_text;
+  const date = changes.date ?? existing.note_date;
+  const status = changes.status ?? existing.status;
+  await env.DB.prepare("UPDATE employee_work_notes SET note_date = ?, note_text = ?, status = ?, updated_at = ? WHERE id = ? AND employee_id = ?")
+    .bind(date, note, status, new Date().toISOString(), noteId, auth.employeeId).run();
+  return json({ ok: true });
+}
+
+async function deleteWorkNote(env, auth, noteId) {
+  requireEmployee(auth);
+  const result = await env.DB.prepare("DELETE FROM employee_work_notes WHERE id = ? AND employee_id = ?").bind(noteId, auth.employeeId).run();
+  if (!Number(result.meta.changes || 0)) throw new HttpError(404, "Work note was not found.");
+  return json({ ok: true });
 }
 
 async function listExpenses(env, auth, url) {
