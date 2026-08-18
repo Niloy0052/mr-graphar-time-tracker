@@ -1828,6 +1828,9 @@ function resetWorkNoteForm() {
   el("workNoteForm")?.reset();
   if (el("workNoteDate")) el("workNoteDate").value = localDate();
   if (el("workNoteStatus")) el("workNoteStatus").value = "To Do";
+  if (el("workNoteDeadline")) el("workNoteDeadline").value = "";
+  if (el("workNoteProgress")) el("workNoteProgress").value = "0";
+  if (el("workNoteProgressValue")) el("workNoteProgressValue").textContent = "0%";
   if (el("cancelWorkNoteEdit")) el("cancelWorkNoteEdit").hidden = true;
   if (el("saveWorkNoteButton")) el("saveWorkNoteButton").innerHTML = `<i data-lucide="plus"></i> Add Note`;
   refreshIcons();
@@ -1844,9 +1847,12 @@ function renderWorkNotes() {
   ].map(([label, value, icon]) => `<article class="work-note-summary-card status-${workNoteStatusClass(label)}"><span class="work-note-summary-icon"><i data-lucide="${icon}"></i></span><div><span>${label}</span><strong>${value}</strong></div><small>${label === "Completed" ? "Finished tasks" : label === "In Progress" ? "Currently working" : "Waiting to start"}</small></article>`).join("");
   el("workNoteList").innerHTML = workNotes.length ? workNotes.map((item) => {
     const status = item.status || "To Do";
+    const progress = status === "Completed" ? 100 : Math.max(0, Math.min(100, Number(item.progress_percent || 0)));
+    const overdue = item.deadline_date && item.deadline_date < localDate() && status !== "Completed";
+    const deadline = item.deadline_date ? `<span class="work-note-deadline${overdue ? " is-overdue" : ""}"><i data-lucide="${overdue ? "triangle-alert" : "calendar-clock"}"></i>${overdue ? "Overdue · " : "Due · "}${escapeHtml(formatStoredDate(item.deadline_date))}</span>` : `<span class="work-note-deadline no-deadline"><i data-lucide="calendar-minus"></i>No deadline</span>`;
     return `<article class="work-note-card status-${workNoteStatusClass(status)}">
       <span class="work-note-state-mark"><i data-lucide="${status === "Completed" ? "check" : status === "In Progress" ? "loader-circle" : "circle"}"></i></span>
-      <div class="work-note-card-main"><div class="work-note-card-meta"><span class="work-note-status status-${workNoteStatusClass(status)}">${escapeHtml(status)}</span><time datetime="${escapeHtml(item.note_date)}"><i data-lucide="calendar-days"></i>${escapeHtml(formatStoredDate(item.note_date))}</time></div><p>${escapeHtml(item.note_text).replace(/\n/g, "<br>")}</p></div>
+      <div class="work-note-card-main"><div class="work-note-card-meta"><span class="work-note-status status-${workNoteStatusClass(status)}">${escapeHtml(status)}</span><time datetime="${escapeHtml(item.note_date)}"><i data-lucide="calendar-days"></i>Added · ${escapeHtml(formatStoredDate(item.note_date))}</time>${deadline}</div><p>${escapeHtml(item.note_text).replace(/\n/g, "<br>")}</p><div class="work-note-progress"><div><span>Progress</span><strong>${progress}%</strong></div><div class="work-note-progress-track"><span style="width:${progress}%"></span></div></div></div>
       <div class="work-note-card-actions"><label><span>Move to</span><select data-work-note-status="${item.id}" aria-label="Change note status"><option${status === "To Do" ? " selected" : ""}>To Do</option><option${status === "In Progress" ? " selected" : ""}>In Progress</option><option${status === "Completed" ? " selected" : ""}>Completed</option></select></label><button class="icon-button" type="button" data-edit-work-note="${item.id}" title="Edit note"><i data-lucide="pencil"></i></button><button class="icon-button danger-icon-button" type="button" data-delete-work-note="${item.id}" title="Delete note"><i data-lucide="trash-2"></i></button></div>
     </article>`;
   }).join("") : `<div class="input-activity-empty"><i data-lucide="notebook-pen"></i><strong>No work notes yet</strong><span>Add your first task or reminder above.</span></div>`;
@@ -1993,6 +1999,7 @@ function bindEvents() {
     if (event.target?.id === "personalReason") checkinDrafts.personalReason = event.target.value;
     if (event.target?.id === "lateCheckInReason") checkinDrafts.lateReason = event.target.value;
     if (event.target?.id === "lateLunchReturnReason") checkinDrafts.lunchReturnReason = event.target.value;
+    if (event.target?.id === "workNoteProgress") el("workNoteProgressValue").textContent = `${event.target.value}%`;
   });
   ["attendanceDate", "memberSearch", "statusFilter"].forEach((id) => el(id).addEventListener("input", renderAttendance));
   ["captureDate", "captureMember"].forEach((id) => el(id).addEventListener("change", renderCaptures));
@@ -2001,7 +2008,7 @@ function bindEvents() {
   el("refreshActivity").addEventListener("click", renderInputActivity);
   el("workNoteForm").addEventListener("submit", async (event) => {
     event.preventDefault();
-    const payload = { note: el("workNoteText").value.trim(), date: el("workNoteDate").value, status: el("workNoteStatus").value };
+    const payload = { note: el("workNoteText").value.trim(), date: el("workNoteDate").value, deadline: el("workNoteDeadline").value, status: el("workNoteStatus").value, progress: Number(el("workNoteProgress").value || 0) };
     if (!payload.note) { showToast("Please write a work note"); return; }
     const button = el("saveWorkNoteButton");
     button.disabled = true;
@@ -2010,10 +2017,10 @@ function bindEvents() {
         await apiFetch(editingWorkNoteId ? `/api/work-notes/${editingWorkNoteId}` : "/api/work-notes", { method: editingWorkNoteId ? "PATCH" : "POST", body: JSON.stringify(payload) });
       } else if (editingWorkNoteId) {
         const item = workNotes.find((note) => String(note.id) === String(editingWorkNoteId));
-        if (item) Object.assign(item, { note_text: payload.note, note_date: payload.date, status: payload.status, updated_at: new Date().toISOString() });
+        if (item) Object.assign(item, { note_text: payload.note, note_date: payload.date, deadline_date: payload.deadline || null, status: payload.status, progress_percent: payload.status === "Completed" ? 100 : payload.progress, updated_at: new Date().toISOString() });
         localStorage.setItem("mr-graphar-work-notes", JSON.stringify(workNotes));
       } else {
-        workNotes.unshift({ id: Date.now(), note_text: payload.note, note_date: payload.date, status: payload.status, created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+        workNotes.unshift({ id: Date.now(), note_text: payload.note, note_date: payload.date, deadline_date: payload.deadline || null, status: payload.status, progress_percent: payload.status === "Completed" ? 100 : payload.progress, created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
         localStorage.setItem("mr-graphar-work-notes", JSON.stringify(workNotes));
       }
       const changed = Boolean(editingWorkNoteId);
@@ -2130,7 +2137,10 @@ function bindEvents() {
         editingWorkNoteId = item.id;
         el("workNoteText").value = item.note_text || "";
         el("workNoteDate").value = item.note_date || localDate();
+        el("workNoteDeadline").value = item.deadline_date || "";
         el("workNoteStatus").value = item.status || "To Do";
+        el("workNoteProgress").value = String(item.status === "Completed" ? 100 : Number(item.progress_percent || 0));
+        el("workNoteProgressValue").textContent = `${el("workNoteProgress").value}%`;
         el("cancelWorkNoteEdit").hidden = false;
         el("saveWorkNoteButton").innerHTML = `<i data-lucide="save"></i> Save Changes`;
         el("workNoteText").focus();
@@ -2239,11 +2249,17 @@ function bindEvents() {
     if (copyCredential) navigator.clipboard.writeText(copyCredential.dataset.copyValue || "").then(() => showToast("Copied securely")).catch(() => showToast("Copy was not available"));
   });
   document.addEventListener("change", (event) => {
+    if (event.target?.id === "workNoteStatus") {
+      if (event.target.value === "Completed") el("workNoteProgress").value = "100";
+      if (event.target.value === "To Do") el("workNoteProgress").value = "0";
+      el("workNoteProgressValue").textContent = `${el("workNoteProgress").value}%`;
+      return;
+    }
     const noteId = event.target?.dataset?.workNoteStatus;
     if (!noteId) return;
     const update = async () => {
       if (API_MODE) await apiFetch(`/api/work-notes/${noteId}`, { method: "PATCH", body: JSON.stringify({ status: event.target.value }) });
-      else { const item = workNotes.find((note) => String(note.id) === String(noteId)); if (item) item.status = event.target.value; localStorage.setItem("mr-graphar-work-notes", JSON.stringify(workNotes)); }
+      else { const item = workNotes.find((note) => String(note.id) === String(noteId)); if (item) { item.status = event.target.value; if (item.status === "Completed") item.progress_percent = 100; if (item.status === "To Do") item.progress_percent = 0; if (item.status === "In Progress") item.progress_percent = Math.min(95, Number(item.progress_percent || 0)); } localStorage.setItem("mr-graphar-work-notes", JSON.stringify(workNotes)); }
       await loadWorkNotes(); showToast("Note status updated");
     };
     update().catch((error) => showToast(error.message));

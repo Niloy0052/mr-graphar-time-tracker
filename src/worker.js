@@ -197,8 +197,10 @@ async function ensureFeatureTables(env) {
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
       employee_id VARCHAR(10) NOT NULL,
       note_date DATE NOT NULL,
+      deadline_date DATE NULL,
       note_text VARCHAR(1000) NOT NULL,
       status VARCHAR(20) NOT NULL DEFAULT 'To Do',
+      progress_percent TINYINT UNSIGNED NOT NULL DEFAULT 0,
       created_at VARCHAR(40) NOT NULL,
       updated_at VARCHAR(40) NOT NULL,
       INDEX idx_employee_work_notes_owner_date (employee_id, note_date),
@@ -255,6 +257,8 @@ async function ensureFeatureTables(env) {
   await runOptionalMigration(env.DB.prepare("ALTER TABLE shared_subscriptions ADD COLUMN attachment_name VARCHAR(180) NOT NULL DEFAULT '' AFTER attachment_data"), true);
   await runOptionalMigration(env.DB.prepare("ALTER TABLE shared_subscriptions ADD COLUMN attachment_type VARCHAR(100) NOT NULL DEFAULT '' AFTER attachment_name"), true);
   await runOptionalMigration(env.DB.prepare("ALTER TABLE users ADD COLUMN avatar_data MEDIUMTEXT NULL AFTER color"), true);
+  await runOptionalMigration(env.DB.prepare("ALTER TABLE employee_work_notes ADD COLUMN deadline_date DATE NULL AFTER note_date"), true);
+  await runOptionalMigration(env.DB.prepare("ALTER TABLE employee_work_notes ADD COLUMN progress_percent TINYINT UNSIGNED NOT NULL DEFAULT 0 AFTER status"), true);
   await runOptionalMigration(env.DB.prepare("UPDATE settings SET office_start = '09:00', updated_at = ? WHERE id = 1 AND office_start = '10:00'").bind(new Date().toISOString()));
   await runOptionalMigration(env.DB.prepare("UPDATE settings SET office_end = '19:00', updated_at = ? WHERE id = 1 AND office_end = '20:00'").bind(new Date().toISOString()));
   featureTablesReady = true;
@@ -1190,12 +1194,20 @@ function workNotePayload(body, partial = false) {
   if (!partial || Object.prototype.hasOwnProperty.call(body, "status")) {
     payload.status = allowedStatuses.includes(body.status) ? body.status : "To Do";
   }
+  if (!partial || Object.prototype.hasOwnProperty.call(body, "deadline")) {
+    payload.deadline = validDate(body.deadline) ? body.deadline : null;
+  }
+  if (!partial || Object.prototype.hasOwnProperty.call(body, "progress")) {
+    payload.progress = Math.max(0, Math.min(100, Math.round(Number(body.progress) || 0)));
+  }
+  if (payload.status === "Completed") payload.progress = 100;
+  if (payload.status === "To Do" && !partial) payload.progress = 0;
   return payload;
 }
 
 async function listWorkNotes(env, auth) {
   requireEmployee(auth);
-  const rows = await env.DB.prepare(`SELECT id, note_date, note_text, status, created_at, updated_at
+  const rows = await env.DB.prepare(`SELECT id, note_date, deadline_date, note_text, status, progress_percent, created_at, updated_at
     FROM employee_work_notes WHERE employee_id = ?
     ORDER BY CASE status WHEN 'In Progress' THEN 1 WHEN 'To Do' THEN 2 ELSE 3 END, note_date DESC, id DESC
     LIMIT 500`).bind(auth.employeeId).all();
@@ -1207,22 +1219,27 @@ async function createWorkNote(request, env, auth) {
   const item = workNotePayload(await readJson(request));
   const now = new Date().toISOString();
   const result = await env.DB.prepare(`INSERT INTO employee_work_notes
-    (employee_id, note_date, note_text, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`)
-    .bind(auth.employeeId, item.date, item.note, item.status, now, now).run();
+    (employee_id, note_date, deadline_date, note_text, status, progress_percent, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+    .bind(auth.employeeId, item.date, item.deadline, item.note, item.status, item.progress, now, now).run();
   return json({ ok: true, id: Number(result.meta.last_row_id) });
 }
 
 async function updateWorkNote(request, env, auth, noteId) {
   requireEmployee(auth);
-  const existing = await env.DB.prepare("SELECT id, note_date, note_text, status FROM employee_work_notes WHERE id = ? AND employee_id = ?")
+  const existing = await env.DB.prepare("SELECT id, note_date, deadline_date, note_text, status, progress_percent FROM employee_work_notes WHERE id = ? AND employee_id = ?")
     .bind(noteId, auth.employeeId).first();
   if (!existing) throw new HttpError(404, "Work note was not found.");
   const changes = workNotePayload(await readJson(request), true);
   const note = changes.note ?? existing.note_text;
   const date = changes.date ?? existing.note_date;
   const status = changes.status ?? existing.status;
-  await env.DB.prepare("UPDATE employee_work_notes SET note_date = ?, note_text = ?, status = ?, updated_at = ? WHERE id = ? AND employee_id = ?")
-    .bind(date, note, status, new Date().toISOString(), noteId, auth.employeeId).run();
+  const deadline = Object.prototype.hasOwnProperty.call(changes, "deadline") ? changes.deadline : existing.deadline_date;
+  let progress = changes.progress ?? Number(existing.progress_percent || 0);
+  if (status === "Completed") progress = 100;
+  if (status === "To Do") progress = 0;
+  if (status === "In Progress") progress = Math.min(95, progress);
+  await env.DB.prepare("UPDATE employee_work_notes SET note_date = ?, deadline_date = ?, note_text = ?, status = ?, progress_percent = ?, updated_at = ? WHERE id = ? AND employee_id = ?")
+    .bind(date, deadline, note, status, progress, new Date().toISOString(), noteId, auth.employeeId).run();
   return json({ ok: true });
 }
 
