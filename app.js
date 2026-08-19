@@ -114,6 +114,8 @@ let workNotes = [];
 let editingWorkNoteId = null;
 let activeWorkNoteFilter = "All";
 let activeWorkReportMode = "daily";
+let activeLeaveMode = "overview";
+let selectedLeaveMemberId = null;
 let activeExpenseTab = "daily";
 const checkinDrafts = { work: {}, personalReason: "", lateReason: "", lunchReturnReason: "" };
 const TYPING_FOCUS_IDS = new Set(["personalReason", "lateCheckInReason", "lateLunchReturnReason", "selfWorkReport"]);
@@ -1522,44 +1524,67 @@ function renderWorkReports() {
   refreshIcons();
 }
 
+function renderLeaveFormState() {
+  const halfDay = el("leaveDuration")?.value === "half";
+  if (el("leaveSessionField")) el("leaveSessionField").hidden = !halfDay;
+  if (el("leaveToField")) el("leaveToField").hidden = halfDay;
+  if (halfDay && el("leaveFrom") && el("leaveTo")) el("leaveTo").value = el("leaveFrom").value;
+}
+
 function renderLeave() {
   const selectedEmployee = el("leaveEmployee").value;
   el("leaveEmployee").innerHTML = state.members.map((member) => `<option value="${member.id}">${accountCode(member)} · ${escapeHtml(member.name)}</option>`).join("");
   if (state.members.some((member) => member.id === selectedEmployee)) el("leaveEmployee").value = selectedEmployee;
-  const leaveRows = Object.values(state.entries)
+  document.querySelectorAll("[data-leave-mode]").forEach((button) => {
+    const active = button.dataset.leaveMode === activeLeaveMode;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-selected", String(active));
+  });
+  el("leaveForm").hidden = activeLeaveMode !== "add";
+  el("leaveOverviewPanel").hidden = activeLeaveMode !== "overview";
+  renderLeaveFormState();
+
+  const yearInput = el("leaveYear");
+  const requestedYear = String(yearInput?.value || localDate().slice(0, 4));
+  const selectedYear = /^\d{4}$/.test(requestedYear) ? requestedYear : localDate().slice(0, 4);
+  if (yearInput) yearInput.value = selectedYear;
+  const allLeaveRows = Object.values(state.entries)
     .filter((entry) => entry.attendance === "Leave")
     .map((entry) => ({ member: memberById(entry.memberId), entry }))
     .filter(({ member }) => Boolean(member))
     .sort((a, b) => `${b.entry.date}_${b.entry.updatedAt || ""}`.localeCompare(`${a.entry.date}_${a.entry.updatedAt || ""}`));
-  const todayCount = leaveRows.filter(({ entry }) => entry.date === localDate()).reduce((sum, { entry }) => sum + leaveDayValue(entry), 0);
+  const leaveRows = allLeaveRows.filter(({ entry }) => String(entry.date || "").startsWith(`${selectedYear}-`));
+  const todayCount = allLeaveRows.filter(({ entry }) => entry.date === localDate()).reduce((sum, { entry }) => sum + leaveDayValue(entry), 0);
   const sickCount = leaveRows.filter(({ entry }) => entry.leaveType === "Sick Leave").reduce((sum, { entry }) => sum + leaveDayValue(entry), 0);
   const totalLeaveDays = leaveRows.reduce((sum, { entry }) => sum + leaveDayValue(entry), 0);
-  const leaveBalances = state.members.map((member) => ({ member, usage: leaveUsage(member.id) })).sort((a, b) => b.usage.used - a.usage.used || a.member.name.localeCompare(b.member.name));
+  const leaveBalances = state.members.map((member) => ({ member, usage: leaveUsage(member.id, selectedYear) })).sort((a, b) => b.usage.used - a.usage.used || a.member.name.localeCompare(b.member.name));
+  if (!state.members.some((member) => member.id === selectedLeaveMemberId)) selectedLeaveMemberId = leaveBalances[0]?.member.id || null;
+  const selectedMember = memberById(selectedLeaveMemberId);
   const overLimitCount = leaveBalances.filter(({ usage }) => usage.over > 0).length;
   el("leaveSummary").innerHTML = `
     <article><span>Today's leave</span><strong>${todayCount}</strong><small>${formatStoredDate(localDate())}</small></article>
-    <article><span>Total leave days</span><strong>${totalLeaveDays}</strong><small>${leaveRows.length} saved records</small></article>
-    <article><span>Sick leave days</span><strong>${sickCount}</strong><small>All saved dates</small></article>
-    <article><span>Yearly limit</span><strong>${YEARLY_LEAVE_LIMIT}</strong><small>${overLimitCount ? `${overLimitCount} over limit` : "All within limit"}</small></article>`;
+    <article><span>${selectedYear} leave days</span><strong>${totalLeaveDays}</strong><small>${leaveRows.length} saved records</small></article>
+    <article><span>${selectedYear} sick leave</span><strong>${sickCount}</strong><small>Selected year</small></article>
+    <article><span>Yearly limit</span><strong>${YEARLY_LEAVE_LIMIT}</strong><small>${overLimitCount ? `${overLimitCount} employee${overLimitCount === 1 ? "" : "s"} over limit` : "All within limit"}</small></article>`;
   el("leaveBalanceList").innerHTML = leaveBalances.map(({ member, usage }) => {
     const percent = Math.min(100, Math.round((usage.used / usage.limit) * 100));
     const note = usage.over > 0 ? `Over limit by ${usage.over} days` : `${usage.remaining} days remaining`;
-    return `<article class="leave-balance-card ${leaveUsageClass(usage)}" data-scroll-leave="${member.id}" tabindex="0" role="button" aria-label="Show ${escapeHtml(member.name)} leave records">
+    const selected = member.id === selectedLeaveMemberId;
+    return `<article class="leave-balance-card ${leaveUsageClass(usage)}${selected ? " active" : ""}" data-scroll-leave="${member.id}" tabindex="0" role="button" aria-pressed="${selected}" aria-label="Show ${escapeHtml(member.name)} leave records">
       <div class="leave-balance-person">${avatar(member)}<div><strong>${escapeHtml(member.name)}</strong><small>${accountCode(member)} · ${usage.year}</small></div></div>
       <div class="leave-progress" aria-label="${escapeHtml(member.name)} leave usage"><span style="width:${percent}%"></span></div>
       <div class="leave-balance-numbers"><strong>${usage.used}/${usage.limit} days</strong><small>${escapeHtml(note)}</small></div>
     </article>`;
   }).join("");
-  const leaveRowsByMember = leaveRows.reduce((groups, row) => {
-    if (!groups[row.member.id]) groups[row.member.id] = [];
-    groups[row.member.id].push(row.entry);
-    return groups;
-  }, {});
-  const membersWithLeaveRows = state.members
-    .map((member) => ({ member, rows: leaveRowsByMember[member.id] || [], usage: leaveUsage(member.id) }))
-    .filter(({ rows }) => rows.length)
-    .sort((a, b) => b.usage.used - a.usage.used || a.member.name.localeCompare(b.member.name));
-  el("leaveRecordGroups").innerHTML = membersWithLeaveRows.length ? membersWithLeaveRows.map(({ member, rows, usage }) => {
+  const selectedRows = leaveRows.filter(({ member }) => member.id === selectedLeaveMemberId).map(({ entry }) => entry);
+  const selectedUsage = selectedMember ? leaveUsage(selectedMember.id, selectedYear) : null;
+  el("leaveRecordsTitle").textContent = selectedMember ? `${selectedMember.name} · Leave History` : "Employee Leave History";
+  el("leaveRecordsDescription").textContent = selectedMember ? `${selectedRows.length} saved record${selectedRows.length === 1 ? "" : "s"} for ${selectedYear}. Select another employee card to switch.` : "Select an employee to review saved leave records.";
+  el("leaveSelectedYear").textContent = selectedYear;
+  el("leaveRecordGroups").innerHTML = selectedMember && selectedRows.length ? (() => {
+    const member = selectedMember;
+    const rows = selectedRows;
+    const usage = selectedUsage;
     const note = usage.over > 0 ? `Over limit by ${usage.over} days` : `${usage.remaining} days remaining`;
     return `<article class="leave-record-group ${leaveUsageClass(usage)}" id="leave-record-${member.id}">
       <div class="leave-record-group-head">
@@ -1576,9 +1601,10 @@ function renderLeave() {
         </div>`).join("")}
       </div>
     </article>`;
-  }).join("") : `<div class="empty-table-state leave-empty-state">No leave records saved yet.</div>`;
+  })() : `<div class="empty-table-state leave-empty-state"><i data-lucide="calendar-search"></i><strong>No ${selectedYear} leave records for ${escapeHtml(selectedMember?.name || "this employee")}</strong><small>Choose another employee above or use Add Leave to record a new entry.</small></div>`;
   const todayRows = todaysEntries(localDate()).filter(({ entry }) => entry.attendance === "Leave");
   el("todayLeaveList").innerHTML = todayRows.length ? todayRows.map(({ member, entry }) => `<div class="today-leave-row">${avatar(member)}<div><strong>${escapeHtml(member.name)}</strong><small>${escapeHtml(entry.leaveType || "Leave")} · ${escapeHtml(leaveDurationLabel(entry))}${entry.leaveReason ? ` · ${escapeHtml(entry.leaveReason)}` : ""}</small></div></div>`).join("") : `<div class="no-leave-today"><strong>Full team available</strong><small>No leave recorded for today.</small></div>`;
+  refreshIcons();
 }
 
 function renderSchedule() {
@@ -2099,6 +2125,9 @@ function bindEvents() {
       el("leaveRequestForm").reset(); el("leaveRequestFrom").value = localDate(); el("leaveRequestTo").value = localDate(); showToast("Leave request sent");
     } catch (error) { showToast(error.message); }
   });
+  el("leaveDuration").addEventListener("change", renderLeaveFormState);
+  el("leaveFrom").addEventListener("change", renderLeaveFormState);
+  el("leaveYear").addEventListener("change", renderLeave);
   el("leaveForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     const dates = dateRange(el("leaveFrom").value, el("leaveTo").value, 120);
@@ -2130,6 +2159,10 @@ function bindEvents() {
         saveState(); renderAll();
       }
       el("leaveReason").value = "";
+      selectedLeaveMemberId = memberId;
+      activeLeaveMode = "overview";
+      el("leaveYear").value = payload.dateFrom.slice(0, 4);
+      renderLeave();
       showToast(`${dates.length * (duration === "half" ? 0.5 : 1)} day leave saved`);
     } catch (error) { showToast(error.message); }
   });
@@ -2172,6 +2205,12 @@ function bindEvents() {
   });
   el("selfMemberSelect").addEventListener("change", () => { selectedSelfMemberId = el("selfMemberSelect").value || null; renderSelfCheckin(); });
   document.addEventListener("click", (event) => {
+    const leaveMode = event.target.closest("[data-leave-mode]");
+    if (leaveMode) {
+      activeLeaveMode = leaveMode.dataset.leaveMode === "add" ? "add" : "overview";
+      renderLeave();
+      return;
+    }
     const workReportMode = event.target.closest("[data-work-report-mode]");
     if (workReportMode) {
       activeWorkReportMode = workReportMode.dataset.workReportMode === "monthly" ? "monthly" : "daily";
@@ -2284,14 +2323,15 @@ function bindEvents() {
     }
     const scrollLeave = event.target.closest("[data-scroll-leave]");
     if (scrollLeave) {
-      const target = document.getElementById(`leave-record-${scrollLeave.dataset.scrollLeave}`);
-      if (target) {
-        target.scrollIntoView({ behavior: "smooth", block: "start" });
-        target.classList.add("is-highlighted");
-        setTimeout(() => target.classList.remove("is-highlighted"), 1200);
-      } else {
-        showToast("No saved leave records for this employee yet");
-      }
+      selectedLeaveMemberId = scrollLeave.dataset.scrollLeave;
+      activeLeaveMode = "overview";
+      renderLeave();
+      const target = el("leaveRecordsPanel");
+      target?.scrollIntoView({ behavior: "smooth", block: "start" });
+      const group = document.getElementById(`leave-record-${selectedLeaveMemberId}`);
+      group?.classList.add("is-highlighted");
+      if (group) setTimeout(() => group.classList.remove("is-highlighted"), 1200);
+      return;
     }
     const deleteSchedule = event.target.closest("[data-delete-schedule]");
     if (deleteSchedule) {
@@ -2774,6 +2814,7 @@ async function initializeApp() {
   el("expenseBudgetMonth").value = currentMonth();
   el("leaveFrom").value = localDate();
   el("leaveTo").value = localDate();
+  el("leaveYear").value = localDate().slice(0, 4);
   el("officeHolidayFrom").value = localDate();
   el("officeHolidayTo").value = localDate();
   el("specialHoursDate").value = localDate();
