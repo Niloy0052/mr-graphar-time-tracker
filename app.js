@@ -113,6 +113,7 @@ let businessData = { expenses: [], subscriptions: [], budgets: [] };
 let workNotes = [];
 let editingWorkNoteId = null;
 let activeWorkNoteFilter = "All";
+let activeWorkReportMode = "daily";
 let activeExpenseTab = "daily";
 const checkinDrafts = { work: {}, personalReason: "", lateReason: "", lunchReturnReason: "" };
 const TYPING_FOCUS_IDS = new Set(["personalReason", "lateCheckInReason", "lateLunchReturnReason", "selfWorkReport"]);
@@ -1457,31 +1458,55 @@ function escapeHtml(value = "") {
 
 function renderWorkReports() {
   const previousMember = el("workReportMember").value || "all";
-  el("workReportMember").innerHTML = `<option value="all">${isAdmin() ? "All employees" : "My reports"}</option>${visibleMembers().map((member) => `<option value="${member.id}">${escapeHtml(member.name)}</option>`).join("")}`;
+  const members = visibleMembers();
+  el("workReportMember").innerHTML = `<option value="all">${isAdmin() ? "All employees" : "My reports"}</option>${members.map((member) => `<option value="${member.id}">${accountCode(member)} · ${escapeHtml(member.name)}</option>`).join("")}`;
   el("workReportMember").value = state.members.some((member) => member.id === previousMember) ? previousMember : "all";
+  const day = el("workReportDay")?.value || localDate();
   const month = el("workReportDate").value || currentMonth();
   const memberFilter = el("workReportMember").value;
   const statusFilter = el("workReportStatus").value;
-  const visibleMemberIds = new Set(visibleMembers().map((member) => member.id));
-  const entries = Object.values(state.entries)
-    .filter((entry) => String(entry.date || "").startsWith(`${month}-`) && visibleMemberIds.has(entry.memberId))
-    .filter((entry) => memberFilter === "all" || entry.memberId === memberFilter)
-    .filter((entry) => entry.morningIn || reportSubmitted(entry))
-    .map((entry) => ({ member: memberById(entry.memberId), entry }))
-    .filter(({ member }) => member)
-    .filter(({ entry }) => statusFilter === "all" || (reportSubmitted(entry) ? "Submitted" : "Pending") === statusFilter);
+  const visibleMemberIds = new Set(members.map((member) => member.id));
+  document.querySelectorAll("[data-work-report-mode]").forEach((button) => {
+    const active = button.dataset.workReportMode === activeWorkReportMode;
+    button.classList.toggle("active", active); button.setAttribute("aria-selected", String(active));
+  });
+  if (el("workReportDayField")) el("workReportDayField").hidden = activeWorkReportMode !== "daily";
+  if (el("workReportMonthField")) el("workReportMonthField").hidden = activeWorkReportMode !== "monthly";
+  if (el("workReportMemberStrip")) {
+    el("workReportMemberStrip").hidden = !isAdmin() || activeWorkReportMode !== "monthly";
+    el("workReportMemberStrip").innerHTML = isAdmin() && activeWorkReportMode === "monthly" ? `<button type="button" class="work-report-member-chip${memberFilter === "all" ? " active" : ""}" data-work-report-member="all"><i data-lucide="users-round"></i><span><strong>All employees</strong><small>Combined reports</small></span></button>${members.map((member) => `<button type="button" class="work-report-member-chip${memberFilter === member.id ? " active" : ""}" data-work-report-member="${member.id}">${avatar(member)}<span><strong>${escapeHtml(member.name)}</strong><small>${accountCode(member)}</small></span></button>`).join("")}` : "";
+  }
+  let entries;
+  if (activeWorkReportMode === "daily") {
+    entries = members
+      .filter((member) => memberFilter === "all" || member.id === memberFilter)
+      .map((member) => ({ member, entry: getEntry(day, member.id) }));
+  } else {
+    entries = Object.values(state.entries)
+      .filter((entry) => String(entry.date || "").startsWith(`${month}-`) && visibleMemberIds.has(entry.memberId))
+      .filter((entry) => memberFilter === "all" || entry.memberId === memberFilter)
+      .filter((entry) => entry.morningIn || reportSubmitted(entry))
+      .map((entry) => ({ member: memberById(entry.memberId), entry }))
+      .filter(({ member }) => member);
+  }
+  entries = entries.filter(({ entry }) => statusFilter === "all" || (reportSubmitted(entry) ? "Submitted" : "Pending") === statusFilter);
   entries.sort((a, b) => b.entry.date.localeCompare(a.entry.date) || a.member.name.localeCompare(b.member.name));
   const totalHours = entries.reduce((sum, item) => sum + reportableHours(item.entry), 0);
   const submitted = entries.filter(({ entry }) => reportSubmitted(entry)).length;
   const totalAway = entries.reduce((sum, item) => sum + reportableBreakHours(item.entry), 0);
-  el("workReportSummary").innerHTML = `<strong>${submitted}/${entries.length}</strong> reports submitted for ${formatMonthName(month)} · <strong>${formatHours(totalHours)}</strong> worked · <strong>${formatHours(totalAway)}</strong> away`;
+  const selectedMember = memberFilter === "all" ? null : memberById(memberFilter);
+  const periodLabel = activeWorkReportMode === "daily" ? formatStoredDate(day) : formatMonthName(month);
+  const scopeLabel = selectedMember ? escapeHtml(selectedMember.name) : activeWorkReportMode === "daily" ? "team" : "all employees";
+  el("workReportSummary").innerHTML = `<div><span>${activeWorkReportMode === "daily" ? "Daily report status" : "Monthly report status"}</span><strong>${submitted}/${entries.length}</strong><small>submitted</small></div><div><span>Period</span><strong>${periodLabel}</strong><small>${scopeLabel}</small></div><div><span>Effective work</span><strong>${formatHours(totalHours)}</strong><small>selected reports</small></div><div><span>Away time</span><strong>${formatHours(totalAway)}</strong><small>lunch + personal</small></div>`;
   el("workReportList").innerHTML = entries.length ? entries.map(({ member, entry }) => {
     const awayDetails = entryBreaks(entry).map((item) => {
       const label = item.type === "lunch" || item.reason === "Lunch Break" ? "Lunch Break" : `Personal Out (${item.reason || "Personal work"})`;
       return `${label}: ${formatPunchTime(item.start)}–${item.end ? formatPunchTime(item.end) : "Active"}`;
     }).join(" · ");
-    return `<article class="work-report-card"><div class="work-report-card-header"><div class="report-person">${avatar(member)}<div><strong>${escapeHtml(member.name)}</strong><small>${accountCode(member)}</small></div></div><div class="report-date-status"><time>${formatStoredDate(entry.date)}</time>${statusBadge(reportSubmitted(entry) ? "Submitted" : "Pending")}</div></div><div class="work-report-card-body"><div class="report-copy"><h3>Daily Work Report</h3><p>${escapeHtml(entry.work || "No work report was submitted.")}</p>${awayDetails ? `<p class="report-notes"><strong>Away:</strong> ${escapeHtml(awayDetails)}</p>` : ""}</div><div class="report-time-grid"><div class="report-time-stat"><span>Check in</span><strong>${formatPunchTime(entry.morningIn)}</strong></div><div class="report-time-stat"><span>Check out</span><strong>${formatPunchTime(entry.finalOut)}</strong></div><div class="report-time-stat"><span>Effective work</span><strong>${formatHours(reportableHours(entry))}</strong></div><div class="report-time-stat"><span>Lunch / Personal</span><strong>${formatHours(lunchHours(entry))} / ${formatHours(personalHours(entry))}</strong></div></div></div></article>`;
+    const hasAttendance = Boolean(entry.morningIn || entry.attendance === "Leave");
+    return `<article class="work-report-card${reportSubmitted(entry) ? " report-submitted" : " report-pending"}"><div class="work-report-card-header"><div class="report-person">${avatar(member)}<div><strong>${escapeHtml(member.name)}</strong><small>${accountCode(member)}${entry.attendance === "Leave" ? " · On leave" : !hasAttendance ? " · No check-in" : ""}</small></div></div><div class="report-date-status"><time>${formatStoredDate(entry.date)}</time>${statusBadge(reportSubmitted(entry) ? "Submitted" : "Pending")}</div></div><div class="work-report-card-body"><div class="report-copy"><h3>Daily Work Report</h3><p>${escapeHtml(entry.work || (hasAttendance ? "No work report was submitted." : "No attendance or work report was recorded for this date."))}</p>${awayDetails ? `<p class="report-notes"><strong>Away:</strong> ${escapeHtml(awayDetails)}</p>` : ""}</div><div class="report-time-grid"><div class="report-time-stat"><span>Check in</span><strong>${formatPunchTime(entry.morningIn)}</strong></div><div class="report-time-stat"><span>Check out</span><strong>${formatPunchTime(entry.finalOut)}</strong></div><div class="report-time-stat"><span>Effective work</span><strong>${formatHours(reportableHours(entry))}</strong></div><div class="report-time-stat"><span>Lunch / Personal</span><strong>${formatHours(lunchHours(entry))} / ${formatHours(personalHours(entry))}</strong></div></div></div></article>`;
   }).join("") : `<div class="no-report-state">No work reports match these filters.</div>`;
+  refreshIcons();
 }
 
 function renderLeave() {
@@ -2046,7 +2071,7 @@ function bindEvents() {
   el("cancelWorkNoteEdit").addEventListener("click", resetWorkNoteForm);
   el("reportMonth").addEventListener("change", renderReports);
   el("lateOverviewMonth").addEventListener("change", renderLateOverview);
-  ["workReportDate", "workReportMember", "workReportStatus"].forEach((id) => el(id).addEventListener("change", renderWorkReports));
+  ["workReportDay", "workReportDate", "workReportMember", "workReportStatus"].forEach((id) => el(id).addEventListener("change", renderWorkReports));
   el("correctionRequestForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     try {
@@ -2134,6 +2159,21 @@ function bindEvents() {
   });
   el("selfMemberSelect").addEventListener("change", () => { selectedSelfMemberId = el("selfMemberSelect").value || null; renderSelfCheckin(); });
   document.addEventListener("click", (event) => {
+    const workReportMode = event.target.closest("[data-work-report-mode]");
+    if (workReportMode) {
+      activeWorkReportMode = workReportMode.dataset.workReportMode === "monthly" ? "monthly" : "daily";
+      if (isAdmin()) {
+        el("workReportMember").value = activeWorkReportMode === "monthly" ? (visibleMembers()[0]?.id || "all") : "all";
+      }
+      renderWorkReports();
+      return;
+    }
+    const workReportMember = event.target.closest("[data-work-report-member]");
+    if (workReportMember) {
+      el("workReportMember").value = workReportMember.dataset.workReportMember;
+      renderWorkReports();
+      return;
+    }
     const workNoteFilter = event.target.closest("[data-work-note-filter]");
     if (workNoteFilter) {
       const requestedFilter = workNoteFilter.dataset.workNoteFilter;
@@ -2712,6 +2752,7 @@ async function initializeApp() {
   el("attendanceDate").value = localDate();
   el("reportMonth").value = currentMonth();
   el("lateOverviewMonth").value = currentMonth();
+  el("workReportDay").value = localDate();
   el("workReportDate").value = currentMonth();
   el("captureDate").value = localDate();
   el("activityMonth").value = currentMonth();

@@ -247,13 +247,19 @@
 
           <section class="view" id="workreportsView">
             <div class="report-reader-heading">
-              <div><p class="eyebrow">DAILY ACTIVITY LOG</p><h2>Work Reports</h2><p>Read what each team member worked on and how their time was used.</p></div>
+              <div><p class="eyebrow">TEAM ACTIVITY LOG</p><h2>Daily Work Reports</h2><p>Review one day across the whole team or open an employee's complete monthly report.</p></div>
+            </div>
+            <div class="work-report-view-switch" role="tablist" aria-label="Work report view">
+              <button type="button" class="work-report-view-button active" data-work-report-mode="daily" aria-selected="true"><i data-lucide="calendar-days"></i><span><strong>Daily View</strong><small>All employees on one date</small></span></button>
+              <button type="button" class="work-report-view-button" data-work-report-mode="monthly" aria-selected="false"><i data-lucide="user-round-search"></i><span><strong>Employee Monthly</strong><small>One employee across a month</small></span></button>
             </div>
             <div class="toolbar panel-flat work-report-toolbar">
-              <label class="field compact-field"><span>Month</span><input type="month" id="workReportDate" /></label>
+              <label class="field compact-field" id="workReportDayField"><span>Date</span><input type="date" id="workReportDay" /></label>
+              <label class="field compact-field" id="workReportMonthField" hidden><span>Month</span><input type="month" id="workReportDate" /></label>
               <label class="field compact-field"><span>Member</span><select id="workReportMember"><option value="all">All members</option></select></label>
               <label class="field compact-field"><span>Report status</span><select id="workReportStatus"><option value="all">All reports</option><option>Submitted</option><option>Pending</option></select></label>
             </div>
+            <div class="work-report-member-strip" id="workReportMemberStrip"></div>
             <div class="work-report-summary" id="workReportSummary"></div>
             <div class="work-report-list" id="workReportList"></div>
           </section>
