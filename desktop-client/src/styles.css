@@ -4,3 +4,8 @@
 [data-platform="win32"] .workspace{position:relative;display:flex;flex-direction:column}
 [data-platform="win32"] .workspace-toolbar,[data-platform="win32"] .permission,[data-platform="win32"] .monitor-disclosure{flex:0 0 auto}
 [data-platform="win32"] webview{flex:1 1 auto;height:auto;min-height:0}
+
+/* Keep the embedded workspace stretched to the full app window on macOS and Windows. */
+.workspace{position:relative;display:flex;flex-direction:column;height:calc(100% - 64px);min-height:0}
+.workspace-toolbar,.permission,.monitor-disclosure{flex:0 0 auto}
+.workspace webview{flex:1 1 auto;width:100%;height:auto;min-height:0;display:flex;background:#fff}

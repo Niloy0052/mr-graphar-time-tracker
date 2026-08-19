@@ -1459,6 +1459,16 @@ function escapeHtml(value = "") {
 }
 
 function renderWorkReports() {
+  const employeeMonthlyView = !isAdmin();
+  if (employeeMonthlyView) activeWorkReportMode = "monthly";
+  const reportHeading = document.querySelector("#workreportsView .report-reader-heading h2");
+  const reportCopy = document.querySelector("#workreportsView .report-reader-heading h2 + p");
+  const reportModeSwitch = document.querySelector("#workreportsView .work-report-view-switch");
+  if (reportHeading) reportHeading.textContent = employeeMonthlyView ? "My Monthly Work Reports" : "Daily Work Reports";
+  if (reportCopy) reportCopy.textContent = employeeMonthlyView
+    ? "Review all of your submitted and pending work reports for the selected month."
+    : "Review one day across the whole team or open an employee's complete monthly report.";
+  if (reportModeSwitch) reportModeSwitch.hidden = employeeMonthlyView;
   const previousMember = el("workReportMember").value || "all";
   const members = visibleMembers();
   el("workReportMember").innerHTML = `<option value="all">${isAdmin() ? "All employees" : "My reports"}</option>${members.map((member) => `<option value="${member.id}">${accountCode(member)} · ${escapeHtml(member.name)}</option>`).join("")}`;
@@ -1953,7 +1963,7 @@ function switchView(view) {
   if (!isAdmin() && ["overview", "attendance", "lateoverview", "overall", "captures", "inputactivity", "leave", "schedule", "team", "expenses"].includes(view)) view = "checkin";
   document.querySelectorAll(".view").forEach((node) => node.classList.toggle("active", node.id === `${view}View`));
   document.querySelectorAll(".nav-item").forEach((node) => node.classList.toggle("active", node.dataset.view === view));
-  el("pageTitle").textContent = pageTitles[view];
+  el("pageTitle").textContent = view === "workreports" && !isAdmin() ? "Monthly Work Reports" : pageTitles[view];
   el("addEntryButton").hidden = !isAdmin() || view === "checkin";
   closeDrawer();
   if (view === "reports") renderReports();
@@ -2013,6 +2023,7 @@ function applySession() {
   if (!loggedIn) { closeAttendanceAutomation(); return; }
   const member = memberById(session.memberId);
   selectedSelfMemberId = member?.id || null;
+  if (!isAdmin()) activeWorkReportMode = "monthly";
   el("sessionName").textContent = isAdmin() ? "Office Admin" : member?.name || "Employee";
   el("sessionRole").textContent = isAdmin() ? "Administrator" : member?.id || "Employee";
   el("sessionAvatar").className = `avatar avatar-admin${!isAdmin() && member?.photo ? " has-photo" : ""}`;
