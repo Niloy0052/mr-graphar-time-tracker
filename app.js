@@ -1474,7 +1474,20 @@ function renderWorkReports() {
   if (el("workReportMonthField")) el("workReportMonthField").hidden = activeWorkReportMode !== "monthly";
   if (el("workReportMemberStrip")) {
     el("workReportMemberStrip").hidden = !isAdmin() || activeWorkReportMode !== "monthly";
-    el("workReportMemberStrip").innerHTML = isAdmin() && activeWorkReportMode === "monthly" ? `<button type="button" class="work-report-member-chip${memberFilter === "all" ? " active" : ""}" data-work-report-member="all"><i data-lucide="users-round"></i><span><strong>All employees</strong><small>Combined reports</small></span></button>${members.map((member) => `<button type="button" class="work-report-member-chip${memberFilter === member.id ? " active" : ""}" data-work-report-member="${member.id}">${avatar(member)}<span><strong>${escapeHtml(member.name)}</strong><small>${accountCode(member)}</small></span></button>`).join("")}` : "";
+    el("workReportMemberStrip").innerHTML = isAdmin() && activeWorkReportMode === "monthly" ? members.map((member) => {
+      const reportDays = Object.values(state.entries).filter((entry) => entry.memberId === member.id && String(entry.date || "").startsWith(`${month}-`) && !["Absent", "Leave"].includes(entry.attendance) && (entry.morningIn || reportSubmitted(entry)));
+      const submittedCount = reportDays.filter(reportSubmitted).length;
+      const requiredCount = reportDays.length;
+      const pendingCount = Math.max(0, requiredCount - submittedCount);
+      const progress = requiredCount ? Math.min(100, Math.round((submittedCount / requiredCount) * 100)) : 0;
+      const note = requiredCount === 0 ? "No attendance yet" : pendingCount ? `${pendingCount} ${pendingCount === 1 ? "report" : "reports"} pending` : "All reports submitted";
+      const tone = pendingCount ? " has-pending" : requiredCount ? " is-complete" : "";
+      return `<button type="button" class="work-report-member-chip${memberFilter === member.id ? " active" : ""}${tone}" data-work-report-member="${member.id}" aria-label="View ${escapeHtml(member.name)} reports for ${formatMonthName(month)}">
+        <span class="work-report-member-head">${avatar(member)}<span><strong>${escapeHtml(member.name)}</strong><small>${accountCode(member)} · ${formatMonthName(month)}</small></span></span>
+        <span class="work-report-member-progress"><span style="width:${progress}%"></span></span>
+        <span class="work-report-member-numbers"><strong>${submittedCount}/${requiredCount} reports</strong><small>${escapeHtml(note)}</small></span>
+      </button>`;
+    }).join("") : "";
   }
   let entries;
   if (activeWorkReportMode === "daily") {
