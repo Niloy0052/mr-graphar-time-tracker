@@ -166,6 +166,7 @@ function renderRequestNotification(announce = false) {
 
 const pageTitles = { checkin: "Time Clock", reports: "Monthly Timesheet", lateoverview: "Late Overview", workreports: "Daily Work Reports", worknotes: "My Work Notes", captures: "Work Screenshots", inputactivity: "Keyboard & Mouse Activity", leave: "Leave Register", schedule: "Office Schedule", account: "My Account", requests: "Requests", overview: "Today's Office", attendance: "Daily Report", expenses: "Expenses", subscriptions: "Subscription Access" };
 let selectedSelfMemberId = null;
+let punchActionBusy = false;
 const avatarInitials = (name) => name.trim().split(/\s+/).slice(0, 2).map((p) => p[0] || "").join("").toUpperCase();
 const entryKey = (date, memberId) => `${date}_${memberId}`;
 const getEntry = (date, memberId) => state.entries[entryKey(date, memberId)] || { date, memberId, morningIn: "", lunchOut: "", afternoonIn: "", finalOut: "", attendance: "Pending", work: "", completedWork: "", ongoingWork: "", workStatus: "In Progress", notes: "", reportSubmittedAt: "", leaveType: "", leaveReason: "", lateLunchAttemptAt: "", lateLunchAttemptedAt: "", offlineBreaks: [] };
@@ -920,10 +921,12 @@ function renderSelfCheckin() {
   finishRenderSelfCheckin();
 }
 
-function markPunch(key) {
-  if (!selectedSelfMemberId) return;
+async function markPunch(key) {
+  if (!selectedSelfMemberId || punchActionBusy) return;
   const date = localDate();
-  const entry = clone(getEntry(date, selectedSelfMemberId));
+  const stateKey = entryKey(date, selectedSelfMemberId);
+  const previousEntry = clone(getEntry(date, selectedSelfMemberId));
+  const entry = clone(previousEntry);
   const lunch = lunchSession(entry);
   const activePersonal = personalSessions(entry).some((item) => !item.end);
   const schedule = officeDay(date);
@@ -950,9 +953,45 @@ function markPunch(key) {
   entry[key] = currentTimeValue();
   entry.attendance = "Present";
   entry.updatedAt = new Date().toISOString();
-  state.entries[entryKey(date, selectedSelfMemberId)] = entry;
+  state.entries[stateKey] = entry;
   const lateMessage = key === "morningIn" && isLateCheckIn(entry) ? " · Late Check In" : key === "afternoonIn" && isLateLunchReturn(entry) ? " · Late Return" : "";
-  saveState(); renderAll(); showToast(`${punchSteps.find((step) => step.key === key)?.label || "Time"} marked at ${formatPunchTime(entry[key])}${lateMessage}`);
+  const actionLabel = punchSteps.find((step) => step.key === key)?.label || "Time";
+  let confirmedEntry = entry;
+  punchActionBusy = true;
+  renderAll();
+  showToast(`Saving ${actionLabel}...`);
+  try {
+    if (API_MODE) {
+      confirmedEntry = await saveOwnEntry(entry, actionLabel);
+      if (!confirmedEntry?.[key]) throw new Error(`${actionLabel} could not be confirmed. Please try again.`);
+      state.entries[stateKey] = confirmedEntry;
+      await reloadSecureData().catch(() => {});
+    } else {
+      saveState();
+    }
+    showToast(`${actionLabel} marked at ${formatPunchTime(confirmedEntry[key])}${lateMessage}`);
+  } catch (error) {
+    let recovered = false;
+    if (API_MODE) {
+      await reloadSecureData().then(() => {
+        const serverEntry = getEntry(date, selectedSelfMemberId);
+        if (serverEntry?.[key]) {
+          confirmedEntry = serverEntry;
+          recovered = true;
+        }
+      }).catch(() => {});
+    }
+    if (recovered) {
+      showToast(`${actionLabel} saved at ${formatPunchTime(confirmedEntry[key])}${lateMessage}`);
+    } else {
+      state.entries[stateKey] = previousEntry;
+      showToast(error.name === "AbortError" ? `${actionLabel} timed out. Please try again.` : error.message);
+      return;
+    }
+  } finally {
+    punchActionBusy = false;
+    renderAll();
+  }
   const member = memberById(selectedSelfMemberId);
   const moments = {
     morningIn: { title: `Good morning, ${member?.name || "there"}!`, message: isLateCheckIn(entry) ? "You are checked in. Settle in and make the rest of today count." : "You're right on time — let's make today productive!", icon: "rocket", tone: "blue" },
@@ -2249,7 +2288,7 @@ function bindEvents() {
     const memberPick = event.target.closest("[data-self-member]");
     if (memberPick) { selectedSelfMemberId = memberPick.dataset.selfMember; renderSelfCheckin(); }
     const punch = event.target.closest("[data-punch]");
-    if (punch && !punch.disabled) markPunch(punch.dataset.punch);
+    if (punch && !punch.disabled) void markPunch(punch.dataset.punch);
     if (event.target.closest("[data-personal-start]")) startPersonalOut();
     if (event.target.closest("[data-personal-end]")) endPersonalOut();
     if (event.target.closest("[data-undo-last]")) undoLastAction();

@@ -572,8 +572,8 @@ async function desktopStatus(env, auth) {
     status: desktopTrackingStatus(entry),
     member: { id: auth.employeeId, name: auth.name },
     intervalMinutes: captureInterval(env),
-    requiresLunchBeforeShutdown: requiresLunchBeforeShutdown(entry, now),
-    shutdownWarning: "Start Lunch Break first. Your work timer is still running.",
+    requiresLunchBeforeShutdown: false,
+    shutdownWarning: "",
     serverTime: new Date().toISOString(),
   });
 }
@@ -673,12 +673,6 @@ function desktopTrackingStatus(entry) {
   const breaks = [...(entry.breaks || []), ...(entry.personalBreaks || [])];
   if (breaks.some((item) => item?.start && !item?.end)) return "Personal Out";
   return entryIsActivelyWorking(entry) ? "Monitoring Active" : "Tracking Paused";
-}
-
-function requiresLunchBeforeShutdown(entry, now) {
-  if (!entryIsActivelyWorking(entry) || entry.lunchOut || !validTime(entry.morningIn)) return false;
-  const current = timeToMinutes(now.time);
-  return timeToMinutes(entry.morningIn) < timeToMinutes("14:00") && current >= timeToMinutes("13:55") && current <= timeToMinutes("15:30");
 }
 
 function captureInterval(env) { return Math.min(60, Math.max(5, Number(env.CAPTURE_INTERVAL_MINUTES || 20))); }

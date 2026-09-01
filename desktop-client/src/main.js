@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, Notification, Tray, desktopCapturer, dialog, ipcMain, nativeImage, powerMonitor, safeStorage, screen, session, shell, systemPreferences } from "electron";
+import { app, BrowserWindow, Menu, Notification, Tray, desktopCapturer, ipcMain, nativeImage, powerMonitor, safeStorage, screen, session, shell, systemPreferences } from "electron";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -23,8 +23,7 @@ let inputHookRunning = false;
 let inputPermissionPrompted = false;
 const inputActivity = createInputActivityCounter();
 let config = { token: "", deviceId: "", member: null, consentAt: "" };
-let runtime = { status: "Signed Out", active: false, nextCaptureAt: null, lastCaptureAt: null, error: "", permission: "unknown", requiresLunchBeforeShutdown: false, shutdownWarning: "" };
-let lunchWarningOpen = false;
+let runtime = { status: "Signed Out", active: false, nextCaptureAt: null, lastCaptureAt: null, error: "", permission: "unknown" };
 
 app.whenReady().then(async () => {
   await loadConfig();
@@ -43,13 +42,7 @@ app.whenReady().then(async () => {
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin" && !config.token) app.quit();
 });
-app.on("before-quit", (event) => {
-  if (shouldBlockQuitForLunch()) {
-    event.preventDefault();
-    quitting = false;
-    showLunchShutdownWarning("quit");
-    return;
-  }
+app.on("before-quit", () => {
   quitting = true; clearInterval(statusTimer); clearTimeout(captureTimer); clearInterval(inputActivityTimer); stopInputMonitoring();
 });
 app.on("activate", () => showWindow());
@@ -80,17 +73,10 @@ function createWindow() {
   mainWindow.removeMenu();
   mainWindow.loadFile(path.join(here, "index.html"));
   mainWindow.once("ready-to-show", () => mainWindow.show());
-  mainWindow.on("query-session-end", (event) => {
-    if (shouldBlockQuitForLunch()) {
-      event.preventDefault();
-      showLunchShutdownWarning("shutdown");
-    }
-  });
   mainWindow.on("close", (event) => {
     if (!quitting && config.token) {
       event.preventDefault();
-      if (shouldBlockQuitForLunch()) showLunchShutdownWarning("close");
-      else mainWindow.hide();
+      mainWindow.hide();
     }
   });
 }
@@ -163,8 +149,6 @@ async function syncStatus() {
     const value = await api("/api/desktop/status");
     runtime.active = Boolean(value.active);
     runtime.status = value.status;
-    runtime.requiresLunchBeforeShutdown = Boolean(value.requiresLunchBeforeShutdown);
-    runtime.shutdownWarning = value.shutdownWarning || "";
     runtime.error = "";
     updateInputPermission();
     if (runtime.active) startInputMonitoring();
@@ -173,7 +157,6 @@ async function syncStatus() {
     else clearScheduledCapture();
   } catch (error) {
     runtime.active = false;
-    runtime.requiresLunchBeforeShutdown = false;
     runtime.status = error.status === 401 ? "Session Expired" : "Connection Offline";
     runtime.error = error.message;
     if (error.status === 401) { config.token = ""; config.member = null; await saveConfig(); }
@@ -258,36 +241,6 @@ function scheduleCapture() {
 
 function clearScheduledCapture() { clearTimeout(captureTimer); captureTimer = null; runtime.nextCaptureAt = null; }
 function pauseCapture(status) { runtime.active = false; runtime.status = status; clearScheduledCapture(); broadcast(); }
-function shouldBlockQuitForLunch() { return Boolean(config.token && runtime.requiresLunchBeforeShutdown); }
-async function showLunchShutdownWarning(reason = "close") {
-  if (lunchWarningOpen) return;
-  lunchWarningOpen = true;
-  showWindow();
-  if (Notification.isSupported()) {
-    new Notification({
-      title: "Start Lunch Break first",
-      body: "Your work timer is still running. Open MR Graphar and start Lunch Break before leaving or shutting down.",
-      silent: false,
-    }).show();
-  }
-  try {
-    await dialog.showMessageBox(mainWindow, {
-      type: "warning",
-      buttons: ["Open MR Graphar"],
-      defaultId: 0,
-      noLink: true,
-      title: "Lunch Break required",
-      message: runtime.shutdownWarning || "Start Lunch Break first. Your work timer is still running.",
-      detail: reason === "shutdown"
-        ? "Please start Lunch Break in MR Graphar before shutting down this computer."
-        : "Please start Lunch Break in MR Graphar before closing the office app.",
-    });
-  } finally {
-    lunchWarningOpen = false;
-    showWindow();
-  }
-}
-
 async function captureNow(manual) {
   await syncStatus();
   if (!shouldCapture({ authenticated: Boolean(config.token), screenLocked, serverActive: runtime.active })) throw new Error(`Screenshot paused: ${runtime.status}`);

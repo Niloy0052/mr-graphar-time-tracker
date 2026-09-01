@@ -1,6 +1,8 @@
 export const STATUS_INTERVAL_MS = 30_000;
-export const MIN_CAPTURE_MINUTES = 3;
-export const MAX_CAPTURE_MINUTES = 5;
+// Keep capture timing unpredictable while averaging five minutes over time.
+// The desktop UI intentionally does not expose the next capture timestamp.
+export const MIN_CAPTURE_MINUTES = 1;
+export const MAX_CAPTURE_MINUTES = 9;
 
 export function captureDelay(randomValue = Math.random()) {
   const safeRandom = Math.min(0.999999, Math.max(0, Number(randomValue) || 0));
