@@ -1316,7 +1316,7 @@ textarea:focus {
 .report-screenshot-link span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); font-size:7px; }
 .report-screenshot-delete { position:absolute; top:5px; right:5px; width:26px; height:26px; color:#c43030; border-color:#ffd2cf; background:rgba(255,255,255,.94); box-shadow:0 3px 10px rgba(27,45,72,.12); }
 .joining-duration { display:block; margin-top:4px; color:#16744a; font-size:8px; font-weight:800; }
-.account-joining-card { margin-bottom:18px; display:grid; grid-template-columns:auto 1fr; align-items:center; gap:14px; }
+.account-joining-card { width:min(620px,100%); margin:0 auto 18px; display:grid; grid-template-columns:auto 1fr; align-items:center; gap:14px; box-shadow:none; }
 .account-joining-card h3,.account-joining-card p { margin:0; }
 .account-joining-card h3 { margin-top:3px; font-size:15px; }
 .account-joining-card p:last-child { margin-top:4px; color:var(--muted); font-size:9px; }

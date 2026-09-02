@@ -1370,16 +1370,15 @@ function selectedExpenseBudget(month) {
 
 function expenseCarryBefore(month, allRecords = businessData.expenses.map(expenseClientRecord)) {
   const budgets = businessData.budgets.map(expenseBudgetRecord);
-  const months = [...new Set([
-    ...budgets.map((item) => item.month),
-    ...allRecords.map((item) => item.date.slice(0, 7)),
-  ].filter((item) => item && item < month))].sort();
-  return months.reduce((balance, monthKey) => {
-    const budget = budgets.find((item) => item.month === monthKey);
-    const allocated = Number(budget?.dailyBudget || 0) + Number(budget?.subscriptionBudget || 0);
-    const spent = allRecords.filter((item) => item.date.startsWith(monthKey)).reduce((sum, item) => sum + item.amount, 0);
-    return balance + allocated - spent;
-  }, 0);
+  const [year, monthNumber] = month.split("-").map(Number);
+  if (!year || !monthNumber) return 0;
+  const previousDate = new Date(Date.UTC(year, monthNumber - 2, 1));
+  const previousMonth = `${previousDate.getUTCFullYear()}-${String(previousDate.getUTCMonth() + 1).padStart(2, "0")}`;
+  const previousBudget = budgets.find((item) => item.month === previousMonth);
+  if (!previousBudget) return 0;
+  const allocated = Number(previousBudget.dailyBudget || 0) + Number(previousBudget.subscriptionBudget || 0);
+  const spent = allRecords.filter((item) => item.date.startsWith(previousMonth)).reduce((sum, item) => sum + item.amount, 0);
+  return allocated - spent;
 }
 
 function loadExpenseBudgetForm(month) {
