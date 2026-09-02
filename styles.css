@@ -1011,6 +1011,8 @@ textarea:focus {
 .selected-member-profile small { font-size: 11px; }
 .employee-late-line { display: flex !important; align-items: center; gap: 5px; color: #ef3535 !important; font-weight: 800; }
 .employee-late-line svg { width: 14px; height: 14px; }
+.time-clock-joining { margin-top:4px; display:flex !important; align-items:center; gap:5px; color:#176ec7 !important; font-size:9px !important; font-weight:800; }
+.time-clock-joining svg { width:13px; height:13px; }
 .employee-header-metrics { margin-left: auto; display: grid; grid-template-columns: minmax(170px, 1.4fr) minmax(125px, 1fr) minmax(145px, 1fr); align-items: stretch; }
 .employee-header-metrics > div { min-width: 0; padding: 7px 18px; display: flex; flex-direction: column; justify-content: center; border-left: 1px solid #e2ebf7; }
 .employee-header-metrics > div:first-child { flex-direction: row; align-items: center; gap: 8px; color: #274470; }
