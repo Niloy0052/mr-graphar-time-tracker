@@ -1275,3 +1275,38 @@ textarea:focus {
   .subscription-grid { grid-template-columns: 1fr; }.access-member-grid { grid-template-columns: repeat(2, 1fr); }
   .business-dialog .dialog-actions { padding: 12px 14px; }.business-dialog .dialog-actions .danger-text-button { margin-right: 0; }.business-dialog .dialog-actions button { flex: 1; }
 }
+.report-attachment-field { margin-top:12px; padding:13px; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px 14px; align-items:center; border:1px dashed #b9d2e7; border-radius:10px; background:#f8fbff; }
+.report-attachment-field strong,.report-attachment-field small { display:block; }
+.report-attachment-field strong { font-size:10px; }
+.report-attachment-field small { margin-top:3px; color:var(--muted); font-size:8px; line-height:1.45; }
+.report-attachment-button { cursor:pointer; white-space:nowrap; }
+.report-attachment-preview { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:8px; }
+.report-attachment-preview > small { color:var(--muted); }
+.report-attachment-thumb { width:92px; min-width:0; display:grid; gap:5px; }
+.report-attachment-thumb img { width:92px; height:62px; object-fit:cover; border:1px solid var(--line); border-radius:7px; background:white; }
+.report-attachment-thumb span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); font-size:7px; }
+.birthday-overview { margin:14px 0; overflow:hidden; }
+.birthday-overview .panel-heading { border-bottom:1px solid var(--line); }
+.birthday-overview .eyebrow { margin-bottom:3px; }
+.birthday-list { padding:14px; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
+.birthday-card { min-width:0; padding:12px; display:flex; align-items:center; gap:10px; border:1px solid #dce5ee; border-radius:10px; background:linear-gradient(145deg,#fff,#fbf8ff); }
+.birthday-card.is-soon { border-color:#e9bd72; background:linear-gradient(145deg,#fffaf0,#fff4df); }
+.birthday-card.is-today { border-color:#ee8f9d; background:linear-gradient(145deg,#fff5f7,#ffe9ed); box-shadow:0 0 0 2px rgba(238,143,157,.12); }
+.birthday-icon { width:38px; height:38px; flex:0 0 auto; display:grid; place-items:center; border-radius:50%; color:#8b5ed7; background:#f0e9ff; }
+.birthday-card.is-soon .birthday-icon { color:#bd6e00; background:#fff0d2; }
+.birthday-card.is-today .birthday-icon { color:#d53a55; background:#ffe0e6; }
+.birthday-card strong,.birthday-card small,.birthday-card span { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.birthday-card strong { font-size:10px; }
+.birthday-card small { margin-top:3px; color:var(--muted); font-size:8px; }
+.birthday-card span { margin-top:4px; color:#8751be; font-size:8px; font-weight:800; }
+.birthday-card.is-soon span { color:#b26500; }
+.birthday-card.is-today span { color:#c52f49; }
+.birthday-empty { grid-column:1/-1; padding:18px; border:1px dashed var(--line); border-radius:9px; color:var(--muted); text-align:center; font-size:10px; }
+.report-screenshot-section { margin-top:13px; padding-top:11px; border-top:1px solid var(--line); }
+.report-screenshot-section > strong { display:block; margin-bottom:8px; color:var(--muted); font-size:8px; text-transform:uppercase; }
+.report-screenshot-grid { display:grid; grid-template-columns:repeat(4,minmax(90px,1fr)); gap:8px; }
+.report-screenshot-link { min-width:0; display:grid; gap:5px; color:inherit; text-decoration:none; }
+.report-screenshot-link img { width:100%; height:88px; object-fit:cover; border:1px solid var(--line); border-radius:8px; background:#f4f7f9; }
+.report-screenshot-link span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); font-size:7px; }
+@media (max-width:760px) { .birthday-list { grid-template-columns:repeat(2,minmax(0,1fr)); }.report-screenshot-grid { grid-template-columns:repeat(2,minmax(90px,1fr)); } }
+@media (max-width:520px) { .birthday-list { grid-template-columns:1fr; }.report-attachment-field { grid-template-columns:1fr; }.report-attachment-button { justify-content:center; }.report-attachment-preview { grid-column:1; } }

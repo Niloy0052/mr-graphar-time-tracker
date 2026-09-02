@@ -138,6 +138,12 @@
                   <div class="report-reminder" id="reportReminder" hidden><i data-lucide="sparkles"></i><span>One tiny mission left — submit today's Daily Report.</span></div>
                   <div class="report-label"><strong>Daily work report</strong><small>Add a short summary of today's work</small></div>
                   <label class="field"><span>What did you work on today?</span><textarea id="selfWorkReport" rows="5" placeholder="Write today's completed work, ongoing items, and any important notes"></textarea></label>
+                  <div class="report-attachment-field">
+                    <div><strong>Optional screenshots</strong><small>Add up to 4 screenshots (PNG, JPG or WebP · 2 MB each). Only the employee and admin can access them.</small></div>
+                    <label class="secondary-button report-attachment-button" for="selfReportScreenshots"><i data-lucide="image-plus"></i> Choose Screenshots</label>
+                    <input type="file" id="selfReportScreenshots" accept="image/png,image/jpeg,image/webp" multiple hidden />
+                    <div class="report-attachment-preview" id="selfReportScreenshotPreview"><small>No screenshots selected</small></div>
+                  </div>
                   <div class="personal-report-footer"><span class="report-submit-state" id="selfReportState">Not submitted</span><button class="primary-button" id="saveSelfReport"><i data-lucide="send"></i> Submit Daily Report</button></div>
                 </div>
               </section>
@@ -147,6 +153,10 @@
 
           <section class="view" id="overviewView">
             <div class="stats-grid" id="statsGrid"></div>
+            <section class="panel birthday-overview" id="birthdayOverview">
+              <div class="panel-heading compact"><div><p class="eyebrow">TEAM CELEBRATIONS</p><h2>Upcoming Birthdays</h2><p>Birthdays within the next 30 days are highlighted automatically.</p></div><button class="text-button" data-go="team">Manage dates <i data-lucide="arrow-right"></i></button></div>
+              <div class="birthday-list" id="birthdayList"></div>
+            </section>
 
             <div class="overview-grid">
               <section class="panel attendance-panel">
@@ -352,7 +362,7 @@
 
           <section class="view" id="teamView">
             <div class="team-intro">
-              <div><h2>Office Team & Accounts</h2><p>Set each employee's real name and individual password.</p></div>
+              <div><h2>Office Team & Accounts</h2><p>Manage employee names, birth dates, profile photos and individual passwords.</p></div>
               <div class="settings-row"><div class="normal-hours"><span>Normal daily hours</span><input type="number" id="normalHours" min="1" max="24" step="0.5" /><b>hours</b></div><div class="normal-hours"><span>Office start</span><input type="time" id="officeStart" /></div><div class="normal-hours"><span>Office end</span><input type="time" id="officeEnd" /></div></div>
             </div>
             <section class="panel attendance-policy"><i data-lucide="clock-alert"></i><div><strong>Attendance timing rules</strong><p>Office hours are 9:00 AM to 7:00 PM. Check In after 9:00 AM is Late; employee Check In closes at 9:20 AM. Work time starts from the employee's actual Check In time. Lunch break is 1 hour 20 minutes; additional time counts as Late Return, but no approval is required.</p></div></section>

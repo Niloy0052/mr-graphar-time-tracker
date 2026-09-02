@@ -167,6 +167,8 @@ function renderRequestNotification(announce = false) {
 const pageTitles = { checkin: "Time Clock", reports: "Monthly Timesheet", lateoverview: "Late Overview", workreports: "Daily Work Reports", worknotes: "My Work Notes", captures: "Work Screenshots", inputactivity: "Keyboard & Mouse Activity", leave: "Leave Register", schedule: "Office Schedule", account: "My Account", requests: "Requests", overview: "Today's Office", attendance: "Daily Report", expenses: "Expenses", subscriptions: "Subscription Access" };
 let selectedSelfMemberId = null;
 let punchActionBusy = false;
+let pendingReportScreenshots = [];
+let birthdayReminderShownFor = "";
 const avatarInitials = (name) => name.trim().split(/\s+/).slice(0, 2).map((p) => p[0] || "").join("").toUpperCase();
 const entryKey = (date, memberId) => `${date}_${memberId}`;
 const getEntry = (date, memberId) => state.entries[entryKey(date, memberId)] || { date, memberId, morningIn: "", lunchOut: "", afternoonIn: "", finalOut: "", attendance: "Pending", work: "", completedWork: "", ongoingWork: "", workStatus: "In Progress", notes: "", reportSubmittedAt: "", leaveType: "", leaveReason: "", lateLunchAttemptAt: "", lateLunchAttemptedAt: "", offlineBreaks: [] };
@@ -186,6 +188,21 @@ async function apiFetch(path, options = {}) {
     return payload;
   } catch (error) {
     if (error?.name === "AbortError") throw new Error("Server took too long to respond. Please refresh and try again.");
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+async function apiUpload(path, formData) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 45_000);
+  try {
+    const response = await fetch(path, { method: "POST", body: formData, credentials: "same-origin", signal: controller.signal });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || "The server could not upload these files.");
+    return payload;
+  } catch (error) {
+    if (error?.name === "AbortError") throw new Error("Screenshot upload took too long. Please try again.");
     throw error;
   } finally {
     clearTimeout(timeout);
@@ -1065,6 +1082,40 @@ function renderStats() {
   el("statsGrid").innerHTML = cards.map(([label, value, note, symbol, visual]) => `<article class="stat-card"><div><p>${label}</p><strong>${value}</strong><small>${note}</small></div><div class="stat-visual ${visual}"><i data-lucide="${symbol}"></i></div></article>`).join("");
 }
 
+function nextBirthday(member) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(member.birthDate || "")) return null;
+  const [birthYear, month, day] = member.birthDate.split("-").map(Number);
+  const today = new Date(`${localDate()}T00:00:00Z`);
+  const birthdayInYear = (year) => {
+    const candidate = new Date(Date.UTC(year, month - 1, day));
+    if (candidate.getUTCMonth() !== month - 1) return new Date(Date.UTC(year, 1, 28));
+    return candidate;
+  };
+  let next = birthdayInYear(today.getUTCFullYear());
+  if (next < today) next = birthdayInYear(today.getUTCFullYear() + 1);
+  const days = Math.round((next.getTime() - today.getTime()) / 86_400_000);
+  return { member, next, days, age: next.getUTCFullYear() - birthYear };
+}
+
+function renderBirthdays() {
+  if (!el("birthdayOverview") || !el("birthdayList")) return;
+  el("birthdayOverview").hidden = !isAdmin();
+  if (!isAdmin()) return;
+  const birthdays = state.members.map(nextBirthday).filter(Boolean).sort((a, b) => a.days - b.days || a.member.name.localeCompare(b.member.name));
+  el("birthdayList").innerHTML = birthdays.length ? birthdays.map((item) => {
+    const tone = item.days === 0 ? " is-today" : item.days <= 30 ? " is-soon" : "";
+    const reminder = item.days === 0 ? `Today · Turning ${item.age}` : item.days === 1 ? `Tomorrow · Turning ${item.age}` : item.days <= 30 ? `In ${item.days} days · Turning ${item.age}` : `In ${item.days} days`;
+    const dateLabel = item.next.toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
+    return `<article class="birthday-card${tone}"><div class="birthday-icon"><i data-lucide="cake-slice"></i></div><div><strong>${escapeHtml(item.member.name)}</strong><small>${escapeHtml(dateLabel)} · ${accountCode(item.member)}</small><span>${escapeHtml(reminder)}</span></div></article>`;
+  }).join("") : `<div class="birthday-empty">No birth dates added yet. Open Office Team & Accounts to add them.</div>`;
+  const nearest = birthdays[0];
+  const reminderKey = nearest && nearest.days <= 7 ? `${localDate()}:${nearest.member.id}:${nearest.days}` : "";
+  if (reminderKey && birthdayReminderShownFor !== reminderKey) {
+    birthdayReminderShownFor = reminderKey;
+    setTimeout(() => showToast(nearest.days === 0 ? `Today is ${nearest.member.name}'s birthday 🎂` : nearest.days === 1 ? `${nearest.member.name}'s birthday is tomorrow` : `${nearest.member.name}'s birthday is in ${nearest.days} days`), 50);
+  }
+}
+
 function renderOverviewMembers() {
   const rows = todaysEntries();
   el("attendanceSubtext").textContent = `${rows.length} team members`;
@@ -1497,6 +1548,11 @@ function escapeHtml(value = "") {
   return String(value).replace(/[&<>'"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" }[char]));
 }
 
+function reportScreenshotMarkup(entry) {
+  if (!isAdmin() || !Array.isArray(entry.reportScreenshots) || !entry.reportScreenshots.length) return "";
+  return `<div class="report-screenshot-section"><strong>Attached screenshots (${entry.reportScreenshots.length})</strong><div class="report-screenshot-grid">${entry.reportScreenshots.map((item, index) => `<a class="report-screenshot-link" href="/api/report-screenshots/${Number(item.id)}" target="_blank" rel="noopener" title="Open ${escapeHtml(item.name || `Screenshot ${index + 1}`)}"><img src="/api/report-screenshots/${Number(item.id)}" alt="${escapeHtml(item.name || `Report screenshot ${index + 1}`)}" loading="lazy"/><span>${escapeHtml(item.name || `Screenshot ${index + 1}`)}</span></a>`).join("")}</div></div>`;
+}
+
 function renderWorkReports() {
   const employeeMonthlyView = !isAdmin();
   if (employeeMonthlyView) activeWorkReportMode = "monthly";
@@ -1568,7 +1624,7 @@ function renderWorkReports() {
       return `${label}: ${formatPunchTime(item.start)}–${item.end ? formatPunchTime(item.end) : "Active"}`;
     }).join(" · ");
     const hasAttendance = Boolean(entry.morningIn || entry.attendance === "Leave");
-    return `<article class="work-report-card${reportSubmitted(entry) ? " report-submitted" : " report-pending"}"><div class="work-report-card-header"><div class="report-person">${avatar(member)}<div><strong>${escapeHtml(member.name)}</strong><small>${accountCode(member)}${entry.attendance === "Leave" ? " · On leave" : !hasAttendance ? " · No check-in" : ""}</small></div></div><div class="report-date-status"><time>${formatStoredDate(entry.date)}</time>${statusBadge(reportSubmitted(entry) ? "Submitted" : "Pending")}</div></div><div class="work-report-card-body"><div class="report-copy"><h3>Daily Work Report</h3><p>${escapeHtml(entry.work || (hasAttendance ? "No work report was submitted." : "No attendance or work report was recorded for this date."))}</p>${awayDetails ? `<p class="report-notes"><strong>Away:</strong> ${escapeHtml(awayDetails)}</p>` : ""}</div><div class="report-time-grid"><div class="report-time-stat"><span>Check in</span><strong>${formatPunchTime(entry.morningIn)}</strong></div><div class="report-time-stat"><span>Check out</span><strong>${formatPunchTime(entry.finalOut)}</strong></div><div class="report-time-stat"><span>Effective work</span><strong>${formatHours(reportableHours(entry))}</strong></div><div class="report-time-stat"><span>Lunch / Personal</span><strong>${formatHours(lunchHours(entry))} / ${formatHours(personalHours(entry))}</strong></div></div></div></article>`;
+    return `<article class="work-report-card${reportSubmitted(entry) ? " report-submitted" : " report-pending"}"><div class="work-report-card-header"><div class="report-person">${avatar(member)}<div><strong>${escapeHtml(member.name)}</strong><small>${accountCode(member)}${entry.attendance === "Leave" ? " · On leave" : !hasAttendance ? " · No check-in" : ""}</small></div></div><div class="report-date-status"><time>${formatStoredDate(entry.date)}</time>${statusBadge(reportSubmitted(entry) ? "Submitted" : "Pending")}</div></div><div class="work-report-card-body"><div class="report-copy"><h3>Daily Work Report</h3><p>${escapeHtml(entry.work || (hasAttendance ? "No work report was submitted." : "No attendance or work report was recorded for this date."))}</p>${awayDetails ? `<p class="report-notes"><strong>Away:</strong> ${escapeHtml(awayDetails)}</p>` : ""}${reportScreenshotMarkup(entry)}</div><div class="report-time-grid"><div class="report-time-stat"><span>Check in</span><strong>${formatPunchTime(entry.morningIn)}</strong></div><div class="report-time-stat"><span>Check out</span><strong>${formatPunchTime(entry.finalOut)}</strong></div><div class="report-time-stat"><span>Effective work</span><strong>${formatHours(reportableHours(entry))}</strong></div><div class="report-time-stat"><span>Lunch / Personal</span><strong>${formatHours(lunchHours(entry))} / ${formatHours(personalHours(entry))}</strong></div></div></div></article>`;
   }).join("") : `<div class="no-report-state">No work reports match these filters.</div>`;
   refreshIcons();
 }
@@ -1692,7 +1748,7 @@ function renderTeam() {
   el("officeStart").value = state.officeStart;
   el("officeEnd").value = state.officeEnd;
   el("adminPasswordInput").value = "";
-  el("teamGrid").innerHTML = state.members.map((member) => `<article class="team-card">${memberPhotoControls(member)}<div class="team-account-fields"><label><span>Employee name</span><input data-member-name="${member.id}" value="${escapeHtml(member.name)}" aria-label="${member.id} name"/></label><label><span>New login password</span><input type="password" minlength="8" data-member-password="${member.id}" value="" placeholder="Enter a new password" autocomplete="new-password" aria-label="${member.id} new password"/></label><div class="member-id">Account ID: ${accountCode(member)}</div></div><span class="active-indicator" title="Active"></span></article>`).join("");
+  el("teamGrid").innerHTML = state.members.map((member) => `<article class="team-card">${memberPhotoControls(member)}<div class="team-account-fields"><label><span>Employee name</span><input data-member-name="${member.id}" value="${escapeHtml(member.name)}" aria-label="${member.id} name"/></label><label><span>Birth date</span><input type="date" data-member-birthdate="${member.id}" value="${escapeHtml(member.birthDate || "")}" max="${localDate()}" aria-label="${member.id} birth date"/></label><label><span>New login password</span><input type="password" minlength="8" data-member-password="${member.id}" value="" placeholder="Enter a new password" autocomplete="new-password" aria-label="${member.id} new password"/></label><div class="member-id">Account ID: ${accountCode(member)}</div></div><span class="active-indicator" title="Active"></span></article>`).join("");
 }
 
 function readProfilePhoto(file) {
@@ -1725,6 +1781,11 @@ async function updateOwnPhoto(photo) {
   el("sessionAvatar").innerHTML = member.photo ? `<img src="${escapeHtml(member.photo)}" alt="${escapeHtml(member.name)} photo" />` : avatarInitials(member.name);
   renderAll();
   showToast(photo ? "Profile photo updated" : "Profile photo removed");
+}
+
+function renderPendingReportScreenshots() {
+  if (!el("selfReportScreenshotPreview")) return;
+  el("selfReportScreenshotPreview").innerHTML = pendingReportScreenshots.length ? pendingReportScreenshots.map((file) => `<div class="report-attachment-thumb"><img src="${URL.createObjectURL(file)}" alt="Selected report screenshot"/><span>${escapeHtml(file.name)}</span></div>`).join("") : `<small>No screenshots selected</small>`;
 }
 
 async function saveAdminEntry(entry, originalKey = "") {
@@ -1993,7 +2054,7 @@ async function loadWorkNotes() {
 
 function populateMemberSelect() { el("entryMember").innerHTML = state.members.map((m) => `<option value="${m.id}">${accountCode(m)} · ${m.name}</option>`).join(""); }
 
-function renderAll() { renderSelfCheckin(); renderStats(); renderOverviewMembers(); renderCoverage(); renderActivities(); renderAttendance(); renderReports(); renderLateOverview(); renderOverall(); renderWorkReports(); renderLeave(); renderSchedule(); renderTeam(); renderAccount(); renderRequests(); renderRequestNotification(); renderExpenses(); renderSubscriptions(); populateMemberSelect(); populateCaptureMembers(); populateActivityMembers(); refreshIcons(); }
+function renderAll() { renderSelfCheckin(); renderStats(); renderBirthdays(); renderOverviewMembers(); renderCoverage(); renderActivities(); renderAttendance(); renderReports(); renderLateOverview(); renderOverall(); renderWorkReports(); renderLeave(); renderSchedule(); renderTeam(); renderAccount(); renderRequests(); renderRequestNotification(); renderExpenses(); renderSubscriptions(); populateMemberSelect(); populateCaptureMembers(); populateActivityMembers(); refreshIcons(); }
 
 function switchView(view) {
   if (isAdmin() && view === "worknotes") view = "overview";
@@ -2429,8 +2490,19 @@ function bindEvents() {
     };
     update().catch((error) => showToast(error.message));
   });
-  el("saveSelfReport").addEventListener("click", () => {
+  el("selfReportScreenshots").addEventListener("change", (event) => {
+    const files = [...(event.target.files || [])];
+    const allowed = new Set(["image/png", "image/jpeg", "image/webp"]);
+    if (files.length > 4) { event.target.value = ""; pendingReportScreenshots = []; renderPendingReportScreenshots(); showToast("Choose up to 4 screenshots"); return; }
+    const invalid = files.find((file) => !allowed.has(file.type) || file.size > 2_000_000);
+    if (invalid) { event.target.value = ""; pendingReportScreenshots = []; renderPendingReportScreenshots(); showToast("Each screenshot must be PNG, JPG or WebP and no larger than 2 MB"); return; }
+    pendingReportScreenshots = files;
+    renderPendingReportScreenshots();
+  });
+  el("saveSelfReport").addEventListener("click", async () => {
     if (!selectedSelfMemberId) return;
+    const saveButton = el("saveSelfReport");
+    if (saveButton.disabled) return;
     const date = localDate();
     const entry = clone(getEntry(date, selectedSelfMemberId));
     rememberUndo(entry, "Daily Report Submission");
@@ -2440,8 +2512,28 @@ function bindEvents() {
     entry.updatedAt = new Date().toISOString();
     state.entries[entryKey(date, selectedSelfMemberId)] = entry;
     delete checkinDrafts.work[`${date}_${selectedSelfMemberId}`];
-    saveState(); renderAll(); showToast("Work report saved");
-    showWorkMoment({ title: "Daily Report submitted!", message: "Mission accomplished — today's work is documented.", icon: "file-check-2", tone: "green" });
+    saveButton.disabled = true;
+    try {
+      await saveOwnEntry(entry, "Daily Report Submission", "Employee submitted the daily work report");
+      if (pendingReportScreenshots.length) {
+        if (!API_MODE) throw new Error("Screenshot upload requires the connected office app.");
+        const form = new FormData();
+        form.append("date", date);
+        pendingReportScreenshots.forEach((file) => form.append("screenshots", file, file.name));
+        await apiUpload("/api/employee/report-screenshots", form);
+      }
+      pendingReportScreenshots = [];
+      el("selfReportScreenshots").value = "";
+      renderPendingReportScreenshots();
+      await reloadSecureData();
+      showToast("Work report saved");
+      showWorkMoment({ title: "Daily Report submitted!", message: "Mission accomplished — today's work is documented.", icon: "file-check-2", tone: "green" });
+    } catch (error) {
+      await reloadSecureData().catch(() => {});
+      showToast(error.message);
+    } finally {
+      saveButton.disabled = false;
+    }
   });
   el("entryForm").addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -2481,8 +2573,9 @@ function bindEvents() {
     const photoId = event.target.dataset.memberPhoto;
     const nameId = event.target.dataset.memberName;
     const passwordId = event.target.dataset.memberPassword;
-    if (!photoId && !nameId && !passwordId) return;
-    const member = memberById(photoId || nameId || passwordId);
+    const birthDateId = event.target.dataset.memberBirthdate;
+    if (!photoId && !nameId && !passwordId && !birthDateId) return;
+    const member = memberById(photoId || nameId || passwordId || birthDateId);
     if (photoId) {
       try {
         await updateMemberPhoto(member, await readProfilePhoto(event.target.files?.[0]));
@@ -2494,7 +2587,15 @@ function bindEvents() {
       return;
     }
     const value = event.target.value.trim();
-    if (nameId) {
+    if (birthDateId) {
+      const previous = member.birthDate || "";
+      member.birthDate = value;
+      if (API_MODE) {
+        try { await apiFetch(`/api/admin/members/${member.id}`, { method: "PATCH", body: JSON.stringify({ birthDate: value }) }); }
+        catch (error) { member.birthDate = previous; event.target.value = previous; showToast(error.message); return; }
+      } else saveState();
+      renderBirthdays(); refreshIcons(); showToast(value ? "Employee birthday saved" : "Employee birthday removed");
+    } else if (nameId) {
       if (value) member.name = value; else event.target.value = member.name;
       if (API_MODE) {
         try { await apiFetch(`/api/admin/members/${member.id}`, { method: "PATCH", body: JSON.stringify({ name: member.name }) }); }

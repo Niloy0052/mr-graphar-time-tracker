@@ -92,6 +92,9 @@ async function handleApi(request, env, url) {
 
   if (url.pathname === "/api/state" && request.method === "PUT") return saveState(request, env, auth);
   if (url.pathname === "/api/employee/entry" && request.method === "PUT") return saveEmployeeEntry(request, env, auth);
+  if (url.pathname === "/api/employee/report-screenshots" && request.method === "POST") return uploadReportScreenshots(request, env, auth);
+  const reportScreenshotMatch = url.pathname.match(/^\/api\/report-screenshots\/(\d+)$/);
+  if (reportScreenshotMatch && request.method === "GET") return reportScreenshotImage(env, auth, Number(reportScreenshotMatch[1]));
   if (url.pathname === "/api/automation" && request.method === "GET") return getAutomationStatus(env, auth);
   if (url.pathname === "/api/automation/respond" && request.method === "POST") return respondToAutomation(request, env, auth);
   if (url.pathname === "/api/desktop/status" && request.method === "GET") return desktopStatus(env, auth);
@@ -206,6 +209,17 @@ async function ensureFeatureTables(env) {
       INDEX idx_employee_work_notes_owner_date (employee_id, note_date),
       INDEX idx_employee_work_notes_owner_status (employee_id, status)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS report_screenshots (
+      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      employee_id VARCHAR(10) NOT NULL,
+      report_date DATE NOT NULL,
+      object_key VARCHAR(500) NOT NULL,
+      file_name VARCHAR(180) NOT NULL,
+      content_type VARCHAR(100) NOT NULL,
+      size_bytes INT UNSIGNED NOT NULL DEFAULT 0,
+      created_at VARCHAR(40) NOT NULL,
+      INDEX idx_report_screenshots_owner_date (employee_id, report_date)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS office_expenses (
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
       expense_kind VARCHAR(30) NOT NULL DEFAULT 'daily',
@@ -257,6 +271,7 @@ async function ensureFeatureTables(env) {
   await runOptionalMigration(env.DB.prepare("ALTER TABLE shared_subscriptions ADD COLUMN attachment_name VARCHAR(180) NOT NULL DEFAULT '' AFTER attachment_data"), true);
   await runOptionalMigration(env.DB.prepare("ALTER TABLE shared_subscriptions ADD COLUMN attachment_type VARCHAR(100) NOT NULL DEFAULT '' AFTER attachment_name"), true);
   await runOptionalMigration(env.DB.prepare("ALTER TABLE users ADD COLUMN avatar_data MEDIUMTEXT NULL AFTER color"), true);
+  await runOptionalMigration(env.DB.prepare("ALTER TABLE users ADD COLUMN birth_date DATE NULL AFTER avatar_data"), true);
   await runOptionalMigration(env.DB.prepare("ALTER TABLE employee_work_notes ADD COLUMN deadline_date DATE NULL AFTER note_date"), true);
   await runOptionalMigration(env.DB.prepare("ALTER TABLE employee_work_notes ADD COLUMN progress_percent TINYINT UNSIGNED NOT NULL DEFAULT 0 AFTER status"), true);
   await runOptionalMigration(env.DB.prepare("UPDATE settings SET office_start = '09:00', updated_at = ? WHERE id = 1 AND office_start = '10:00'").bind(new Date().toISOString()));
@@ -316,11 +331,13 @@ async function runOptionalMigration(statement, ignoreDuplicateColumn = false) {
 }
 
 async function loadState(env, auth, publicOnly = false) {
-  const users = await env.DB.prepare("SELECT employee_id, display_name, color, avatar_data FROM users WHERE role = 'employee' AND active = 1 ORDER BY employee_id").all();
+  const users = await env.DB.prepare(publicOnly
+    ? "SELECT employee_id, display_name, color, avatar_data FROM users WHERE role = 'employee' AND active = 1 ORDER BY employee_id"
+    : "SELECT employee_id, display_name, color, avatar_data, birth_date FROM users WHERE role = 'employee' AND active = 1 ORDER BY employee_id").all();
   const settings = await env.DB.prepare("SELECT normal_hours, office_start, office_end, weekly_off_days FROM settings WHERE id = 1").first();
   const members = users.results
     .filter((user) => !auth || auth.role === "admin" || user.employee_id === auth.employeeId || publicOnly)
-    .map((user) => ({ id: user.employee_id, accountCode: accountCodeFor(user.employee_id), name: displayNameFor(user.employee_id, user.display_name), color: user.color, photo: publicOnly ? "" : user.avatar_data || "" }));
+    .map((user) => ({ id: user.employee_id, accountCode: accountCodeFor(user.employee_id), name: displayNameFor(user.employee_id, user.display_name), color: user.color, photo: publicOnly ? "" : user.avatar_data || "", birthDate: publicOnly ? "" : user.birth_date || "" }));
   let entries = {};
   let appPresence = {};
   if (!publicOnly && auth) {
@@ -330,6 +347,15 @@ async function loadState(env, auth, publicOnly = false) {
     for (const row of result.results) {
       const entry = JSON.parse(row.data_json);
       entries[`${entry.date}_${entry.memberId}`] = entry;
+    }
+    if (auth.role === "admin") {
+      const screenshotRows = await env.DB.prepare("SELECT id, employee_id, report_date, file_name, content_type, size_bytes, created_at FROM report_screenshots ORDER BY report_date DESC, id DESC LIMIT 2000").all();
+      for (const item of screenshotRows.results) {
+        const key = `${item.report_date}_${item.employee_id}`;
+        if (!entries[key]) continue;
+        if (!Array.isArray(entries[key].reportScreenshots)) entries[key].reportScreenshots = [];
+        entries[key].reportScreenshots.push({ id: Number(item.id), name: item.file_name, type: item.content_type, size: Number(item.size_bytes || 0), createdAt: item.created_at });
+      }
     }
     if (auth.role === "admin") {
       const presenceRows = await env.DB.prepare("SELECT employee_id, last_seen_at FROM desktop_presence").all();
@@ -611,6 +637,61 @@ async function uploadDesktopCapture(request, env, auth) {
     await env.WORK_CAPTURES.delete(objectKey).catch(() => {});
     throw error;
   }
+}
+
+async function uploadReportScreenshots(request, env, auth) {
+  if (!auth.employeeId) throw new HttpError(403, "Employee access is required.");
+  if (!env.WORK_CAPTURES) throw new HttpError(503, "Private screenshot storage is not connected.");
+  const contentLength = Number(request.headers.get("content-length") || 0);
+  if (contentLength > 9_000_000) throw new HttpError(413, "Report screenshots are too large.");
+  let form;
+  try { form = await request.formData(); } catch { throw new HttpError(400, "Invalid report screenshot upload."); }
+  const reportDate = String(form.get("date") || "");
+  if (!validDate(reportDate) || reportDate !== dhakaDateTime().date) throw new HttpError(400, "Screenshots can only be added to today's report.");
+  const reportRow = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(reportDate, auth.employeeId).first();
+  const reportEntry = reportRow?.data_json ? JSON.parse(reportRow.data_json) : null;
+  if (!reportEntry?.reportSubmittedAt && !reportEntry?.work) throw new HttpError(409, "Submit today's work report before adding screenshots.");
+  const files = form.getAll("screenshots");
+  if (!files.length || files.length > 4) throw new HttpError(400, "Choose between 1 and 4 screenshots.");
+  const allowedTypes = new Set(["image/png", "image/jpeg", "image/webp"]);
+  for (const file of files) {
+    if (!(file instanceof File) || !allowedTypes.has(file.type) || file.size < 1 || file.size > 2_000_000) throw new HttpError(400, "Each screenshot must be a PNG, JPG or WebP file no larger than 2 MB.");
+  }
+  const created = [];
+  const now = new Date().toISOString();
+  try {
+    for (const file of files) {
+      const extension = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
+      const objectKey = `reports/${reportDate}/${auth.employeeId}/${Date.now()}-${randomToken(12)}.${extension}`;
+      await env.WORK_CAPTURES.put(objectKey, await file.arrayBuffer(), { httpMetadata: { contentType: file.type }, customMetadata: { employeeId: auth.employeeId, reportDate } });
+      const createdItem = { id: 0, objectKey };
+      created.push(createdItem);
+      const result = await env.DB.prepare(`INSERT INTO report_screenshots
+        (employee_id, report_date, object_key, file_name, content_type, size_bytes, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`).bind(auth.employeeId, reportDate, objectKey, cleanString(file.name, 180) || `report-${reportDate}.${extension}`, file.type, file.size, now).run();
+      createdItem.id = Number(result.meta.last_row_id);
+    }
+  } catch (error) {
+    await Promise.all(created.map((item) => env.WORK_CAPTURES.delete(item.objectKey).catch(() => {})));
+    const createdIds = created.map((item) => item.id).filter(Boolean);
+    if (createdIds.length) await env.DB.prepare(`DELETE FROM report_screenshots WHERE id IN (${createdIds.map(() => "?").join(",")})`).bind(...createdIds).run().catch(() => {});
+    throw error;
+  }
+  await env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'report_screenshots', ?, ?)").bind(auth.userId, `${auth.employeeId}:${reportDate}:${created.length}`, now).run();
+  return json({ ok: true, count: created.length });
+}
+
+async function reportScreenshotImage(env, auth, screenshotId) {
+  requireAdmin(auth);
+  if (!env.WORK_CAPTURES) throw new HttpError(503, "Private screenshot storage is not connected.");
+  if (!Number.isInteger(screenshotId) || screenshotId <= 0) throw new HttpError(400, "Invalid report screenshot.");
+  const row = await env.DB.prepare("SELECT object_key, file_name, content_type FROM report_screenshots WHERE id = ?").bind(screenshotId).first();
+  if (!row?.object_key) return json({ error: "Report screenshot was not found." }, 404);
+  const object = await env.WORK_CAPTURES.get(row.object_key);
+  if (!object) return json({ error: "Report screenshot file is unavailable." }, 404);
+  await env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'view_report_screenshot', ?, ?)").bind(auth.userId, String(screenshotId), new Date().toISOString()).run();
+  const safeName = String(row.file_name || `report-screenshot-${screenshotId}`).replace(/[\r\n"\\]/g, "-");
+  return new Response(object.body, { headers: securityHeaders({ "Content-Type": row.content_type || object.httpMetadata?.contentType || "image/jpeg", "Cache-Control": "private, no-store", "Content-Disposition": `inline; filename="${safeName}"` }) });
 }
 
 async function saveInputActivity(request, env, auth) {
@@ -1410,6 +1491,12 @@ async function updateMember(request, env, auth, memberId) {
     const photo = cleanProfilePhoto(body.photo);
     statements.push(env.DB.prepare("UPDATE users SET avatar_data = ?, updated_at = ? WHERE id = ?").bind(photo || null, now, user.id));
   }
+  if (body.birthDate !== undefined) {
+    const birthDate = String(body.birthDate || "");
+    if (birthDate && !validDate(birthDate)) return json({ error: "Enter a valid birth date." }, 400);
+    if (birthDate && birthDate > dhakaDateTime().date) return json({ error: "Birth date cannot be in the future." }, 400);
+    statements.push(env.DB.prepare("UPDATE users SET birth_date = ?, updated_at = ? WHERE id = ?").bind(birthDate || null, now, user.id));
+  }
   if (!statements.length) return json({ error: "No changes supplied." }, 400);
   statements.push(env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'update_member', ?, ?)").bind(auth.userId, memberId, now));
   await env.DB.batch(statements);
@@ -1538,6 +1625,7 @@ function sanitizeEntry(entry, includeUndo = true) {
   delete safe.pin;
   delete safe.adminPassword;
   delete safe.changeReason;
+  delete safe.reportScreenshots;
   delete safe.lastUndo;
   if (includeUndo && undo?.before && validEntry(undo.before) && undo.before.date === safe.date && undo.before.memberId === safe.memberId) {
     safe.lastUndo = {
