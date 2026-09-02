@@ -1369,11 +1369,14 @@ function selectedExpenseBudget(month) {
 }
 
 function expenseCarryBefore(month, allRecords = businessData.expenses.map(expenseClientRecord)) {
+  const carryStartMonth = "2026-08";
+  if (!month || month <= carryStartMonth) return 0;
   const budgets = businessData.budgets.map(expenseBudgetRecord);
   const [year, monthNumber] = month.split("-").map(Number);
   if (!year || !monthNumber) return 0;
   const previousDate = new Date(Date.UTC(year, monthNumber - 2, 1));
   const previousMonth = `${previousDate.getUTCFullYear()}-${String(previousDate.getUTCMonth() + 1).padStart(2, "0")}`;
+  if (previousMonth < carryStartMonth) return 0;
   const previousBudget = budgets.find((item) => item.month === previousMonth);
   if (!previousBudget) return 0;
   const allocated = Number(previousBudget.dailyBudget || 0) + Number(previousBudget.subscriptionBudget || 0);
