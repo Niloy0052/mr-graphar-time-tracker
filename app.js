@@ -109,7 +109,7 @@ let requestNotificationsReady = false;
 let attendanceAutomationPrompt = null;
 let attendanceAutomationBusy = false;
 let attendanceAutomationCountdownTimer = null;
-let businessData = { expenses: [], subscriptions: [], budgets: [] };
+let businessData = { expenses: [], subscriptions: [], budgets: [], expenseHistory: [] };
 let workNotes = [];
 let editingWorkNoteId = null;
 let activeWorkNoteFilter = "All";
@@ -1303,6 +1303,7 @@ async function refreshBusinessData() {
     businessData.expenses = state.officeExpenses || [];
     businessData.subscriptions = state.sharedSubscriptions || [];
     businessData.budgets = state.officeExpenseBudgets || [];
+    businessData.expenseHistory = state.officeExpenseHistory || [];
     if (el("expenseBudgetMonth")) loadExpenseBudgetForm(el("expenseBudgetMonth").value || currentMonth());
     return;
   }
@@ -1312,7 +1313,8 @@ async function refreshBusinessData() {
     const expenseResult = await apiFetch("/api/office/expenses");
     businessData.expenses = expenseResult.records || [];
     businessData.budgets = expenseResult.budgets || [];
-  } else { businessData.expenses = []; businessData.budgets = []; }
+    businessData.expenseHistory = expenseResult.history || [];
+  } else { businessData.expenses = []; businessData.budgets = []; businessData.expenseHistory = []; }
   if (el("expenseBudgetMonth")) loadExpenseBudgetForm(el("expenseBudgetMonth").value || currentMonth());
 }
 
@@ -1438,6 +1440,24 @@ function renderExpenses() {
   </tr>` : `<tr>
     <td><div class="purchase-date-cell"><span>Purchased</span><strong>${formatStoredDate(record.date)}</strong></div></td><td><strong>${escapeHtml(record.name)}</strong></td><td><strong>${money(record.amount)}</strong></td><td>${escapeHtml(record.validity || "—")}</td><td>${escapeHtml(record.seller || "—")}</td><td><div class="purchase-expiry-cell"><strong>${record.expiry ? formatStoredDate(record.expiry) : "No expiry"}</strong><small class="${subscriptionExpiryInfo(record.expiry).tone}">${subscriptionExpiryInfo(record.expiry).label}</small></div></td><td>${escapeHtml(record.warranty || "—")}</td><td><button class="icon-button" data-edit-expense="${record.id}"><i data-lucide="pencil"></i></button></td>
   </tr>`).join("") : `<tr><td colspan="${activeExpenseTab === "daily" ? 7 : 8}"><div class="empty-table-state">No records found for this month.</div></td></tr>`;
+  renderExpenseHistory(month);
+}
+
+function renderExpenseHistory(month = currentMonth()) {
+  if (!el("expenseHistoryList")) return;
+  const rows = (businessData.expenseHistory || []).filter((item) => !month || String(item.record_date || "").startsWith(month));
+  el("expenseHistoryCount").textContent = `${rows.length} activit${rows.length === 1 ? "y" : "ies"}`;
+  el("expenseHistoryList").innerHTML = rows.length ? rows.map((item) => {
+    const action = item.action_type || "Updated";
+    const typeLabel = item.record_type === "budget" ? "Monthly Fund" : item.expense_kind === "subscription" ? "Subscription Purchase" : "Daily Expense";
+    const before = Number(item.before_amount || 0);
+    const after = Number(item.after_amount || 0);
+    const amountText = action === "Updated" ? `${money(before)} → ${money(after)}` : action === "Deleted" ? money(before) : money(after);
+    const recordDateText = item.record_type === "budget" ? formatMonthName(item.record_date || currentMonth()) : formatStoredDate(item.record_date || localDate());
+    const happened = new Date(item.created_at || "");
+    const timeText = Number.isNaN(happened.getTime()) ? "Time unavailable" : happened.toLocaleString("en-BD", { timeZone: TIME_ZONE, day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+    return `<article class="expense-history-item action-${String(action).toLowerCase()}"><span class="expense-history-icon"><i data-lucide="${action === "Added" ? "plus" : action === "Deleted" ? "trash-2" : "pencil"}"></i></span><div class="expense-history-copy"><div><strong>${escapeHtml(item.record_name || typeLabel)}</strong><span class="expense-history-action">${escapeHtml(action)}</span></div><small>${escapeHtml(typeLabel)} · Record date ${escapeHtml(recordDateText)}</small><p><b>${escapeHtml(item.actor_name || "Administrator")}</b> · ${escapeHtml(timeText)}</p></div><strong class="expense-history-amount">${amountText}</strong></article>`;
+  }).join("") : `<div class="empty-business-state compact"><i data-lucide="history"></i><strong>No expense history for ${escapeHtml(month)}</strong><span>New fund and expense changes will appear here automatically.</span></div>`;
 }
 
 function editExpense(id) {
@@ -2200,7 +2220,7 @@ function bindEvents() {
   el("logoutButton").addEventListener("click", async () => {
     if (API_MODE) await apiFetch("/api/logout", { method: "POST", body: "{}" }).catch(() => {});
     else sessionStorage.removeItem(SESSION_KEY);
-    session = null; selectedSelfMemberId = null; workflow = { requests: [], holidays: [], weeklyOffDays: ["5"] }; businessData = { expenses: [], subscriptions: [], budgets: [] }; knownPendingRequestIds = new Set(); requestNotificationsReady = false; applySession(); el("loginForm").reset();
+    session = null; selectedSelfMemberId = null; workflow = { requests: [], holidays: [], weeklyOffDays: ["5"] }; businessData = { expenses: [], subscriptions: [], budgets: [], expenseHistory: [] }; knownPendingRequestIds = new Set(); requestNotificationsReady = false; applySession(); el("loginForm").reset();
   });
   el("loginForm").addEventListener("submit", async (event) => {
     event.preventDefault();

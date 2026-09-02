@@ -248,6 +248,23 @@ async function ensureFeatureTables(env) {
       updated_by BIGINT UNSIGNED NOT NULL,
       updated_at VARCHAR(40) NOT NULL
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS office_expense_history (
+      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      action_type VARCHAR(20) NOT NULL,
+      record_type VARCHAR(20) NOT NULL,
+      record_id BIGINT UNSIGNED NULL,
+      expense_kind VARCHAR(30) NOT NULL DEFAULT '',
+      record_date VARCHAR(10) NOT NULL DEFAULT '',
+      record_name VARCHAR(120) NOT NULL DEFAULT '',
+      before_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+      after_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+      details_json MEDIUMTEXT NULL,
+      actor_user_id BIGINT UNSIGNED NOT NULL,
+      actor_name VARCHAR(80) NOT NULL DEFAULT '',
+      created_at VARCHAR(40) NOT NULL,
+      INDEX idx_office_expense_history_created (created_at),
+      INDEX idx_office_expense_history_record (record_type, record_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS shared_subscriptions (
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
       service_name VARCHAR(80) NOT NULL,
@@ -267,6 +284,18 @@ async function ensureFeatureTables(env) {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`),
   ];
   for (const migration of migrations) await runOptionalMigration(migration);
+  await runOptionalMigration(env.DB.prepare(`INSERT INTO office_expense_history
+    (action_type, record_type, record_id, expense_kind, record_date, record_name, before_amount, after_amount, details_json, actor_user_id, actor_name, created_at)
+    SELECT 'Added', 'expense', e.id, e.expense_kind, e.expense_date, e.product_name, 0, e.amount, '{"source":"existing-record"}',
+      e.created_by, COALESCE(u.display_name, 'Administrator'), e.created_at
+    FROM office_expenses e LEFT JOIN users u ON u.id = e.created_by
+    WHERE NOT EXISTS (SELECT 1 FROM office_expense_history h WHERE h.record_type = 'expense' AND h.record_id = e.id AND h.action_type = 'Added')`));
+  await runOptionalMigration(env.DB.prepare(`INSERT INTO office_expense_history
+    (action_type, record_type, record_id, expense_kind, record_date, record_name, before_amount, after_amount, details_json, actor_user_id, actor_name, created_at)
+    SELECT 'Added', 'budget', NULL, 'fund', b.month_key, 'Monthly Office Fund', 0, (b.daily_budget + b.subscription_budget), '{"source":"existing-record"}',
+      b.updated_by, COALESCE(u.display_name, 'Administrator'), b.updated_at
+    FROM office_expense_budgets b LEFT JOIN users u ON u.id = b.updated_by
+    WHERE NOT EXISTS (SELECT 1 FROM office_expense_history h WHERE h.record_type = 'budget' AND h.record_date = b.month_key)`));
   await runOptionalMigration(env.DB.prepare("ALTER TABLE shared_subscriptions ADD COLUMN logo_data MEDIUMTEXT NULL AFTER brand"), true);
   await runOptionalMigration(env.DB.prepare("ALTER TABLE shared_subscriptions ADD COLUMN purchase_date DATE NULL AFTER logo_data"), true);
   await runOptionalMigration(env.DB.prepare("ALTER TABLE shared_subscriptions ADD COLUMN attachment_data MEDIUMTEXT NULL AFTER logo_data"), true);
@@ -1354,7 +1383,16 @@ async function listExpenses(env, auth, url) {
     validity, expiry_date, warranty_note, note, created_at, updated_at FROM office_expenses
     ${conditions.length ? `WHERE ${conditions.join(" AND ")}` : ""} ORDER BY expense_date DESC, id DESC LIMIT 2000`).bind(...values).all();
   const budgets = await env.DB.prepare("SELECT month_key, daily_budget, subscription_budget, updated_at FROM office_expense_budgets ORDER BY month_key DESC LIMIT 120").all();
-  return json({ records: rows.results, budgets: budgets.results });
+  const history = await env.DB.prepare(`SELECT id, action_type, record_type, record_id, expense_kind, record_date, record_name,
+    before_amount, after_amount, details_json, actor_name, created_at
+    FROM office_expense_history ORDER BY id DESC LIMIT 500`).all();
+  return json({ records: rows.results, budgets: budgets.results, history: history.results || [] });
+}
+
+function expenseHistoryStatement(env, auth, action, recordType, recordId, kind, date, name, beforeAmount, afterAmount, details, now) {
+  return env.DB.prepare(`INSERT INTO office_expense_history
+    (action_type, record_type, record_id, expense_kind, record_date, record_name, before_amount, after_amount, details_json, actor_user_id, actor_name, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(action, recordType, recordId || null, kind || "", date || "", name || "", Number(beforeAmount || 0), Number(afterAmount || 0), JSON.stringify(details || {}), auth.userId, cleanString(auth.name || "Administrator", 80), now);
 }
 
 async function saveExpenseBudget(request, env, auth) {
@@ -1365,9 +1403,12 @@ async function saveExpenseBudget(request, env, auth) {
   const subscriptionBudget = Math.max(0, Math.min(100_000_000, Number(body.subscriptionBudget) || 0));
   if (!month) throw new HttpError(400, "A valid budget month is required.");
   const now = new Date().toISOString();
-  await env.DB.prepare(`INSERT INTO office_expense_budgets (month_key, daily_budget, subscription_budget, updated_by, updated_at)
+  const previous = await env.DB.prepare("SELECT daily_budget, subscription_budget FROM office_expense_budgets WHERE month_key = ?").bind(month).first();
+  const beforeAmount = Number(previous?.daily_budget || 0) + Number(previous?.subscription_budget || 0);
+  await env.DB.batch([env.DB.prepare(`INSERT INTO office_expense_budgets (month_key, daily_budget, subscription_budget, updated_by, updated_at)
     VALUES (?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE daily_budget = VALUES(daily_budget), subscription_budget = VALUES(subscription_budget), updated_by = VALUES(updated_by), updated_at = VALUES(updated_at)`)
-    .bind(month, dailyBudget, subscriptionBudget, auth.userId, now).run();
+    .bind(month, dailyBudget, subscriptionBudget, auth.userId, now),
+    expenseHistoryStatement(env, auth, previous ? "Updated" : "Added", "budget", null, "fund", month, "Monthly Office Fund", beforeAmount, dailyBudget + subscriptionBudget, { month }, now)]);
   return json({ ok: true });
 }
 
@@ -1378,20 +1419,31 @@ async function createExpense(request, env, auth) {
   const result = await env.DB.prepare(`INSERT INTO office_expenses
     (expense_kind, expense_date, product_name, quantity, amount, payment_method, seller_name, validity, expiry_date, warranty_note, note, created_by, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(item.kind, item.date, item.name, item.quantity, item.amount, item.payment, item.seller, item.validity, item.expiry, item.warranty, item.note, auth.userId, now, now).run();
+  await expenseHistoryStatement(env, auth, "Added", "expense", Number(result.meta.last_row_id), item.kind, item.date, item.name, 0, item.amount, item, now).run();
   return json({ ok: true, id: Number(result.meta.last_row_id) });
 }
 
 async function updateExpense(request, env, auth, expenseId) {
   requireAdmin(auth);
   const item = expensePayload(await readJson(request));
-  const result = await env.DB.prepare(`UPDATE office_expenses SET expense_kind = ?, expense_date = ?, product_name = ?, quantity = ?, amount = ?, payment_method = ?, seller_name = ?, validity = ?, expiry_date = ?, warranty_note = ?, note = ?, updated_at = ? WHERE id = ?`).bind(item.kind, item.date, item.name, item.quantity, item.amount, item.payment, item.seller, item.validity, item.expiry, item.warranty, item.note, new Date().toISOString(), expenseId).run();
+  const previous = await env.DB.prepare("SELECT * FROM office_expenses WHERE id = ?").bind(expenseId).first();
+  if (!previous) throw new HttpError(404, "Expense record was not found.");
+  const now = new Date().toISOString();
+  const result = await env.DB.prepare(`UPDATE office_expenses SET expense_kind = ?, expense_date = ?, product_name = ?, quantity = ?, amount = ?, payment_method = ?, seller_name = ?, validity = ?, expiry_date = ?, warranty_note = ?, note = ?, updated_at = ? WHERE id = ?`).bind(item.kind, item.date, item.name, item.quantity, item.amount, item.payment, item.seller, item.validity, item.expiry, item.warranty, item.note, now, expenseId).run();
   if (!result.meta.changes) throw new HttpError(404, "Expense record was not found.");
+  await expenseHistoryStatement(env, auth, "Updated", "expense", expenseId, item.kind, item.date, item.name, Number(previous.amount || 0), item.amount, { before: previous, after: item }, now).run();
   return json({ ok: true });
 }
 
 async function deleteExpense(env, auth, expenseId) {
   requireAdmin(auth);
-  await env.DB.prepare("DELETE FROM office_expenses WHERE id = ?").bind(expenseId).run();
+  const previous = await env.DB.prepare("SELECT * FROM office_expenses WHERE id = ?").bind(expenseId).first();
+  if (!previous) throw new HttpError(404, "Expense record was not found.");
+  const now = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM office_expenses WHERE id = ?").bind(expenseId),
+    expenseHistoryStatement(env, auth, "Deleted", "expense", expenseId, previous.expense_kind, previous.expense_date, previous.product_name, Number(previous.amount || 0), 0, { before: previous }, now),
+  ]);
   return json({ ok: true });
 }
 
