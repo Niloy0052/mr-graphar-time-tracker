@@ -684,9 +684,11 @@ async function uploadReportScreenshots(request, env, auth) {
   if (!validDate(reportDate) || reportDate !== dhakaDateTime().date) throw new HttpError(400, "Screenshots can only be added to today's report.");
   const reportRow = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(reportDate, auth.employeeId).first();
   const reportEntry = reportRow?.data_json ? JSON.parse(reportRow.data_json) : null;
-  if (!reportEntry?.reportSubmittedAt && !reportEntry?.work) throw new HttpError(409, "Submit today's work report before adding screenshots.");
+  if (!reportEntry?.morningIn) throw new HttpError(409, "Check in before adding report screenshots.");
   const files = form.getAll("screenshots");
   if (!files.length || files.length > 4) throw new HttpError(400, "Choose between 1 and 4 screenshots.");
+  const existing = await env.DB.prepare("SELECT COUNT(*) AS count FROM report_screenshots WHERE employee_id = ? AND report_date = ?").bind(auth.employeeId, reportDate).first();
+  if (Number(existing?.count || 0) + files.length > 4) throw new HttpError(400, "A daily report can contain up to 4 screenshots. Delete an existing screenshot first.");
   const allowedTypes = new Set(["image/png", "image/jpeg", "image/webp"]);
   for (const file of files) {
     if (!(file instanceof File) || !allowedTypes.has(file.type) || file.size < 1 || file.size > 2_000_000) throw new HttpError(400, "Each screenshot must be a PNG, JPG or WebP file no larger than 2 MB.");

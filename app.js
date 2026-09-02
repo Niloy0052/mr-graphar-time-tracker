@@ -935,6 +935,7 @@ function renderSelfCheckin() {
   el("selfWorkReport").value = checkinDrafts.work[draftKey] ?? entry.work ?? "";
   el("selfReportState").textContent = reportSubmitted(entry) ? `Submitted${entry.reportSubmittedAt ? ` · ${formatDhakaTime(new Date(entry.reportSubmittedAt))}` : ""}` : "Not submitted";
   el("reportReminder").hidden = !entry.morningIn || reportSubmitted(entry);
+  renderPendingReportScreenshots();
   finishRenderSelfCheckin();
 }
 
@@ -1867,7 +1868,10 @@ async function updateOwnPhoto(photo) {
 
 function renderPendingReportScreenshots() {
   if (!el("selfReportScreenshotPreview")) return;
-  el("selfReportScreenshotPreview").innerHTML = pendingReportScreenshots.length ? pendingReportScreenshots.map((file) => `<div class="report-attachment-thumb"><img src="${URL.createObjectURL(file)}" alt="Selected report screenshot"/><span>${escapeHtml(file.name)}</span></div>`).join("") : `<small>No screenshots selected</small>`;
+  const saved = selectedSelfMemberId ? (getEntry(localDate(), selectedSelfMemberId).reportScreenshots || []) : [];
+  const savedMarkup = saved.map((item, index) => `<div class="report-attachment-thumb saved"><a href="/api/report-screenshots/${Number(item.id)}" target="_blank" rel="noopener"><img src="/api/report-screenshots/${Number(item.id)}" alt="${escapeHtml(item.name || `Report screenshot ${index + 1}`)}"/></a><span>${escapeHtml(item.name || `Screenshot ${index + 1}`)}</span><button class="icon-button" type="button" data-delete-report-screenshot="${Number(item.id)}" aria-label="Delete screenshot"><i data-lucide="trash-2"></i></button></div>`).join("");
+  const pendingMarkup = pendingReportScreenshots.map((file) => `<div class="report-attachment-thumb uploading"><img src="${URL.createObjectURL(file)}" alt="Uploading report screenshot"/><span>Uploading · ${escapeHtml(file.name)}</span></div>`).join("");
+  el("selfReportScreenshotPreview").innerHTML = savedMarkup || pendingMarkup ? `${savedMarkup}${pendingMarkup}` : `<small>No screenshots added</small>`;
 }
 
 async function saveAdminEntry(entry, originalKey = "") {
@@ -2579,7 +2583,7 @@ function bindEvents() {
     };
     update().catch((error) => showToast(error.message));
   });
-  el("selfReportScreenshots").addEventListener("change", (event) => {
+  el("selfReportScreenshots").addEventListener("change", async (event) => {
     const files = [...(event.target.files || [])];
     const allowed = new Set(["image/png", "image/jpeg", "image/webp"]);
     if (files.length > 4) { event.target.value = ""; pendingReportScreenshots = []; renderPendingReportScreenshots(); showToast("Choose up to 4 screenshots"); return; }
@@ -2587,6 +2591,24 @@ function bindEvents() {
     if (invalid) { event.target.value = ""; pendingReportScreenshots = []; renderPendingReportScreenshots(); showToast("Each screenshot must be PNG, JPG or WebP and no larger than 2 MB"); return; }
     pendingReportScreenshots = files;
     renderPendingReportScreenshots();
+    if (!files.length) return;
+    if (!API_MODE || !selectedSelfMemberId) { pendingReportScreenshots = []; event.target.value = ""; renderPendingReportScreenshots(); showToast("Select your profile before adding screenshots"); return; }
+    const form = new FormData();
+    form.append("date", localDate());
+    files.forEach((file) => form.append("screenshots", file, file.name));
+    event.target.disabled = true;
+    try {
+      await apiUpload("/api/employee/report-screenshots", form);
+      pendingReportScreenshots = [];
+      event.target.value = "";
+      await reloadSecureData();
+      showToast(`${files.length} screenshot${files.length === 1 ? "" : "s"} saved`);
+    } catch (error) {
+      pendingReportScreenshots = [];
+      event.target.value = "";
+      renderPendingReportScreenshots();
+      showToast(error.message);
+    } finally { event.target.disabled = false; }
   });
   el("saveSelfReport").addEventListener("click", async () => {
     if (!selectedSelfMemberId) return;
@@ -2604,13 +2626,6 @@ function bindEvents() {
     saveButton.disabled = true;
     try {
       await saveOwnEntry(entry, "Daily Report Submission", "Employee submitted the daily work report");
-      if (pendingReportScreenshots.length) {
-        if (!API_MODE) throw new Error("Screenshot upload requires the connected office app.");
-        const form = new FormData();
-        form.append("date", date);
-        pendingReportScreenshots.forEach((file) => form.append("screenshots", file, file.name));
-        await apiUpload("/api/employee/report-screenshots", form);
-      }
       pendingReportScreenshots = [];
       el("selfReportScreenshots").value = "";
       renderPendingReportScreenshots();

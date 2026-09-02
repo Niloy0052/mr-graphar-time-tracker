@@ -1310,6 +1310,10 @@ textarea:focus {
 .report-attachment-preview { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:8px; }
 .report-attachment-preview > small { color:var(--muted); }
 .report-attachment-thumb { width:92px; min-width:0; display:grid; gap:5px; }
+.report-attachment-thumb.saved { position:relative; }
+.report-attachment-thumb.saved a { display:block; }
+.report-attachment-thumb.saved .icon-button { position:absolute; top:4px; right:4px; width:25px; height:25px; color:#bd3029; border-color:#ffd2cf; background:rgba(255,255,255,.95); }
+.report-attachment-thumb.uploading { opacity:.68; }
 .report-attachment-thumb img { width:92px; height:62px; object-fit:cover; border:1px solid var(--line); border-radius:7px; background:white; }
 .report-attachment-thumb span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); font-size:7px; }
 .birthday-overview { margin:14px 0; overflow:hidden; }
