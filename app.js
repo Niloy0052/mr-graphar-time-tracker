@@ -1870,6 +1870,8 @@ function renderAccount() {
   preview.innerHTML = avatar(member);
   el("employeePhotoName").textContent = member.name;
   el("removeEmployeePhoto").disabled = !member.photo;
+  el("employeeBirthDate").value = member.birthDate || "";
+  el("employeeBirthDate").max = localDate();
 }
 
 let captureLoadToken = 0;
@@ -2640,6 +2642,25 @@ function bindEvents() {
   el("removeEmployeePhoto").addEventListener("click", async () => {
     try { await updateOwnPhoto(""); }
     catch (error) { showToast(error.message); }
+  });
+  el("employeeBirthdayForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const member = memberById(session?.memberId);
+    const birthDate = el("employeeBirthDate").value;
+    if (!member || !birthDate) { showToast("Choose your birth date"); return; }
+    if (birthDate > localDate()) { showToast("Birth date cannot be in the future"); return; }
+    const previous = member.birthDate || "";
+    member.birthDate = birthDate;
+    try {
+      if (API_MODE) await apiFetch("/api/account/birthday", { method: "PATCH", body: JSON.stringify({ birthDate }) });
+      else saveState();
+      renderAccount();
+      showToast("Your birthday has been saved");
+    } catch (error) {
+      member.birthDate = previous;
+      renderAccount();
+      showToast(error.message);
+    }
   });
   el("employeePasswordForm").addEventListener("submit", async (event) => {
     event.preventDefault();

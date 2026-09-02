@@ -268,6 +268,11 @@ button { cursor: pointer; }
 .account-heading h2 { margin: 4px 0 6px; font-size: 22px; }
 .account-heading p:last-child { margin: 0; color: var(--muted); font-size: 11px; }
 .account-password-heading { margin-top: 18px; }
+.account-birthday-heading { margin-top:18px; }
+.account-birthday-card { width:min(620px,100%); margin:0 auto; padding:22px; display:grid; grid-template-columns:auto minmax(180px,1fr) auto; gap:14px; align-items:end; box-shadow:none; }
+.account-birthday-icon { width:44px; height:44px; display:grid; place-items:center; align-self:end; border-radius:12px; color:#8b5ed7; background:#f0e9ff; }
+.account-birthday-icon svg { width:21px; }
+.birthday-guidance { grid-column:2/-1; margin:0; color:var(--muted); font-size:9px; }
 .account-photo-card { width: min(620px, 100%); margin: 0 auto; padding: 22px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 16px; align-items: center; box-shadow: none; }
 .account-photo-preview .avatar { width: 72px; height: 72px; font-size: 18px; box-shadow: 0 10px 24px rgba(8,124,255,.14); }
 .account-photo-copy h3 { margin: 3px 0 5px; font-size: 18px; }
@@ -1310,3 +1315,4 @@ textarea:focus {
 .report-screenshot-link span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); font-size:7px; }
 @media (max-width:760px) { .birthday-list { grid-template-columns:repeat(2,minmax(0,1fr)); }.report-screenshot-grid { grid-template-columns:repeat(2,minmax(90px,1fr)); } }
 @media (max-width:520px) { .birthday-list { grid-template-columns:1fr; }.report-attachment-field { grid-template-columns:1fr; }.report-attachment-button { justify-content:center; }.report-attachment-preview { grid-column:1; } }
+@media (max-width:620px) { .account-birthday-card { grid-template-columns:1fr; }.account-birthday-icon { display:none; }.birthday-guidance { grid-column:1; }.account-birthday-card .primary-button { width:100%; justify-content:center; } }

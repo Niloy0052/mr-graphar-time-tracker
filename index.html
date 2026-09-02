@@ -489,7 +489,7 @@
           </section>
 
           <section class="view" id="accountView">
-            <div class="account-heading"><p class="eyebrow">MY PROFILE</p><h2>Account Settings</h2><p>Manage your profile photo and private login password.</p></div>
+            <div class="account-heading"><p class="eyebrow">MY PROFILE</p><h2>Account Settings</h2><p>Manage your profile photo, birth date and private login password.</p></div>
             <div class="panel account-photo-card">
               <div class="account-photo-preview" id="employeePhotoPreview"></div>
               <div class="account-photo-copy">
@@ -502,6 +502,13 @@
                 <button class="secondary-button danger-soft-button" type="button" id="removeEmployeePhoto"><i data-lucide="trash-2"></i> Remove</button>
               </div>
             </div>
+            <div class="account-heading account-birthday-heading"><p class="eyebrow">PERSONAL DETAILS</p><h2>My Birthday</h2><p>Save your birth date so the office can remind the team before your birthday.</p></div>
+            <form class="panel account-birthday-card" id="employeeBirthdayForm">
+              <div class="account-birthday-icon"><i data-lucide="cake-slice"></i></div>
+              <label class="field"><span>Birth date</span><input type="date" id="employeeBirthDate" required /></label>
+              <button class="primary-button" type="submit"><i data-lucide="calendar-check-2"></i> Save My Birthday</button>
+              <p class="birthday-guidance">Only you and the office administrator can manage this date.</p>
+            </form>
             <div class="account-heading account-password-heading"><p class="eyebrow">ACCOUNT SECURITY</p><h2>Change Your Password</h2><p>Use your current password to create a new private login password.</p></div>
             <form class="panel account-password-card" id="employeePasswordForm">
               <div class="account-security-icon"><i data-lucide="shield-check"></i></div>

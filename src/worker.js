@@ -118,6 +118,7 @@ async function handleApi(request, env, url) {
   if (scheduleMatch && request.method === "DELETE") return deleteScheduleItem(env, auth, Number(scheduleMatch[1]));
   if (url.pathname === "/api/account/password" && request.method === "PATCH") return changeOwnPassword(request, env, auth);
   if (url.pathname === "/api/account/photo" && request.method === "PATCH") return changeOwnPhoto(request, env, auth);
+  if (url.pathname === "/api/account/birthday" && request.method === "PATCH") return changeOwnBirthday(request, env, auth);
   if (url.pathname === "/api/work-notes" && request.method === "GET") return listWorkNotes(env, auth);
   if (url.pathname === "/api/work-notes" && request.method === "POST") return createWorkNote(request, env, auth);
   const workNoteMatch = url.pathname.match(/^\/api\/work-notes\/(\d+)$/);
@@ -1549,6 +1550,20 @@ async function changeOwnPhoto(request, env, auth) {
     env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'change_own_photo', ?, ?)").bind(auth.userId, auth.employeeId, now),
   ]);
   return json({ ok: true });
+}
+
+async function changeOwnBirthday(request, env, auth) {
+  if (!auth.employeeId) return json({ error: "Only employee accounts can update a birth date." }, 403);
+  const body = await readJson(request);
+  const birthDate = String(body.birthDate || "");
+  if (!validDate(birthDate)) return json({ error: "Enter a valid birth date." }, 400);
+  if (birthDate > dhakaDateTime().date) return json({ error: "Birth date cannot be in the future." }, 400);
+  const now = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare("UPDATE users SET birth_date = ?, updated_at = ? WHERE id = ? AND employee_id = ?").bind(birthDate, now, auth.userId, auth.employeeId),
+    env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'change_own_birthday', ?, ?)").bind(auth.userId, auth.employeeId, now),
+  ]);
+  return json({ ok: true, birthDate });
 }
 
 async function authenticate(request, env) {
