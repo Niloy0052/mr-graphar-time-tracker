@@ -356,6 +356,9 @@ button { cursor: pointer; }
 .purchase-date-cell span, .purchase-date-cell strong, .purchase-expiry-cell strong, .purchase-expiry-cell small { display: block; }.purchase-date-cell span { color: var(--muted); font-size: 7px; font-weight: 750; text-transform: uppercase; letter-spacing: .04em; }.purchase-date-cell strong { margin-top: 3px; white-space: nowrap; }.purchase-expiry-cell small { width: fit-content; margin-top: 5px; padding: 3px 6px; border-radius: 999px; color: #536a78; background: #edf2f5; font-size: 7px; font-weight: 800; white-space: nowrap; }.purchase-expiry-cell small.active { color: #117b3e; background: #e7f8ec; }.purchase-expiry-cell small.warning { color: #9a6100; background: #fff1d2; }.purchase-expiry-cell small.expired { color: #b9342c; background: #ffe7e4; }
 .expense-history-panel { margin-top:16px; overflow:hidden; }
 .expense-history-count { padding:7px 10px; border-radius:999px; color:#176ec7; background:#edf6ff; font-size:8px; font-weight:900; }
+.expense-history-toolbar { display:flex; align-items:end; gap:10px; }
+.expense-history-toolbar label span { display:block; margin-bottom:4px; color:var(--muted); font-size:7px; font-weight:800; text-transform:uppercase; }
+.expense-history-toolbar input { min-height:34px; padding:6px 9px; border:1px solid var(--line); border-radius:8px; color:var(--ink); background:#fff; font:inherit; font-size:9px; }
 .expense-history-list { padding:6px 16px 16px; display:grid; gap:8px; }
 .expense-history-item { padding:12px; display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:11px; border:1px solid var(--line); border-radius:10px; background:#fff; }
 .expense-history-icon { width:34px; height:34px; display:grid; place-items:center; border-radius:9px; color:#0873de; background:#eaf4ff; }
@@ -1335,10 +1338,6 @@ textarea:focus {
 .report-screenshot-link span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); font-size:7px; }
 .report-screenshot-delete { position:absolute; top:5px; right:5px; width:26px; height:26px; color:#c43030; border-color:#ffd2cf; background:rgba(255,255,255,.94); box-shadow:0 3px 10px rgba(27,45,72,.12); }
 .joining-duration { display:block; margin-top:4px; color:#16744a; font-size:8px; font-weight:800; }
-.account-joining-card { width:min(620px,100%); margin:0 auto 18px; display:grid; grid-template-columns:auto 1fr; align-items:center; gap:14px; box-shadow:none; }
-.account-joining-card h3,.account-joining-card p { margin:0; }
-.account-joining-card h3 { margin-top:3px; font-size:15px; }
-.account-joining-card p:last-child { margin-top:4px; color:var(--muted); font-size:9px; }
 @media (max-width:760px) { .birthday-list { grid-template-columns:repeat(2,minmax(0,1fr)); }.report-screenshot-grid { grid-template-columns:repeat(2,minmax(90px,1fr)); } }
 @media (max-width:520px) { .birthday-list { grid-template-columns:1fr; }.report-attachment-field { grid-template-columns:1fr; }.report-attachment-button { justify-content:center; }.report-attachment-preview { grid-column:1; } }
 @media (max-width:620px) { .account-birthday-card { grid-template-columns:1fr; }.account-birthday-icon { display:none; }.birthday-guidance { grid-column:1; }.account-birthday-card .primary-button { width:100%; justify-content:center; } }

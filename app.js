@@ -902,7 +902,7 @@ function renderSelfCheckin() {
   const lateMinutes = lateArrivalMinutes(entry);
   const headerMetrics = workHeroMetrics(entry);
   el("selectedMemberCard").classList.add("policy-first");
-  el("selectedMemberCard").innerHTML = `<div class="selected-member-summary-row"><div class="selected-member-profile">${avatar(member)}<div><div class="employee-name-line"><strong>${member.name}</strong>${statusBadge(entry.attendance || "Pending")}</div><small>${accountCode(member)} · ${entry.morningIn ? `Checked in at ${formatPunchTime(entry.morningIn)}` : entry.attendance || "Not marked"}</small>${lateMinutes ? `<small class="employee-late-line"><i data-lucide="clock-alert"></i>${lateMinutes} minutes late</small>` : ""}<small class="leave-balance-mini ${leaveUsageClass(ownLeaveUsage)}">Leave: ${leaveUsageLabel(ownLeaveUsage)}</small>${member.joinDate ? `<small class="time-clock-joining"><i data-lucide="briefcase-business"></i>Joined ${escapeHtml(formatMonthName(member.joinDate.slice(0, 7)))}</small>` : ""}</div></div>${renderWorkPolicyGrid(schedule, headerMetrics.required)}</div>`;
+  el("selectedMemberCard").innerHTML = `<div class="selected-member-summary-row"><div class="selected-member-profile">${avatar(member)}<div><div class="employee-name-line"><strong>${member.name}</strong>${statusBadge(entry.attendance || "Pending")}</div><small>${accountCode(member)} · ${entry.morningIn ? `Checked in at ${formatPunchTime(entry.morningIn)}` : entry.attendance || "Not marked"}</small>${lateMinutes ? `<small class="employee-late-line"><i data-lucide="clock-alert"></i>${lateMinutes} minutes late</small>` : ""}<small class="leave-balance-mini ${leaveUsageClass(ownLeaveUsage)}">Leave: ${leaveUsageLabel(ownLeaveUsage)}</small>${member.joinDate ? `<small class="time-clock-joining"><i data-lucide="briefcase-business"></i>Joined ${escapeHtml(formatMonthName(member.joinDate.slice(0, 7)))} · ${escapeHtml(joiningMonthDuration(member.joinDate))}</small>` : ""}</div></div>${renderWorkPolicyGrid(schedule, headerMetrics.required)}</div>`;
   const lunch = lunchSession(entry);
   const lunchActive = Boolean(lunch?.start && !lunch.end);
   const lunchReturnLocked = isLunchReturnLockedNow(entry);
@@ -1440,12 +1440,17 @@ function renderExpenses() {
   </tr>` : `<tr>
     <td><div class="purchase-date-cell"><span>Purchased</span><strong>${formatStoredDate(record.date)}</strong></div></td><td><strong>${escapeHtml(record.name)}</strong></td><td><strong>${money(record.amount)}</strong></td><td>${escapeHtml(record.validity || "—")}</td><td>${escapeHtml(record.seller || "—")}</td><td><div class="purchase-expiry-cell"><strong>${record.expiry ? formatStoredDate(record.expiry) : "No expiry"}</strong><small class="${subscriptionExpiryInfo(record.expiry).tone}">${subscriptionExpiryInfo(record.expiry).label}</small></div></td><td>${escapeHtml(record.warranty || "—")}</td><td><button class="icon-button" data-edit-expense="${record.id}"><i data-lucide="pencil"></i></button></td>
   </tr>`).join("") : `<tr><td colspan="${activeExpenseTab === "daily" ? 7 : 8}"><div class="empty-table-state">No records found for this month.</div></td></tr>`;
-  renderExpenseHistory(month);
+  renderExpenseHistory();
 }
 
-function renderExpenseHistory(month = currentMonth()) {
+function renderExpenseHistory() {
   if (!el("expenseHistoryList")) return;
-  const rows = (businessData.expenseHistory || []).filter((item) => !month || String(item.record_date || "").startsWith(month));
+  const selectedDate = el("expenseHistoryDate").value || localDate();
+  if (!el("expenseHistoryDate").value) el("expenseHistoryDate").value = selectedDate;
+  const rows = (businessData.expenseHistory || []).filter((item) => {
+    const happened = new Date(item.created_at || "");
+    return !Number.isNaN(happened.getTime()) && localDate(happened) === selectedDate;
+  });
   el("expenseHistoryCount").textContent = `${rows.length} activit${rows.length === 1 ? "y" : "ies"}`;
   el("expenseHistoryList").innerHTML = rows.length ? rows.map((item) => {
     const action = item.action_type || "Updated";
@@ -1457,7 +1462,7 @@ function renderExpenseHistory(month = currentMonth()) {
     const happened = new Date(item.created_at || "");
     const timeText = Number.isNaN(happened.getTime()) ? "Time unavailable" : happened.toLocaleString("en-BD", { timeZone: TIME_ZONE, day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
     return `<article class="expense-history-item action-${String(action).toLowerCase()}"><span class="expense-history-icon"><i data-lucide="${action === "Added" ? "plus" : action === "Deleted" ? "trash-2" : "pencil"}"></i></span><div class="expense-history-copy"><div><strong>${escapeHtml(item.record_name || typeLabel)}</strong><span class="expense-history-action">${escapeHtml(action)}</span></div><small>${escapeHtml(typeLabel)} · Record date ${escapeHtml(recordDateText)}</small><p><b>${escapeHtml(item.actor_name || "Administrator")}</b> · ${escapeHtml(timeText)}</p></div><strong class="expense-history-amount">${amountText}</strong></article>`;
-  }).join("") : `<div class="empty-business-state compact"><i data-lucide="history"></i><strong>No expense history for ${escapeHtml(month)}</strong><span>New fund and expense changes will appear here automatically.</span></div>`;
+  }).join("") : `<div class="empty-business-state compact"><i data-lucide="history"></i><strong>No expense history for ${escapeHtml(formatStoredDate(selectedDate))}</strong><span>Choose another date or add a new expense.</span></div>`;
 }
 
 function editExpense(id) {
@@ -1601,6 +1606,19 @@ function joiningDuration(joinDate = "") {
   if (years) parts.push(`${years} year${years === 1 ? "" : "s"}`);
   if (months) parts.push(`${months} month${months === 1 ? "" : "s"}`);
   return `${parts.join(" ")} · ${days} days total`;
+}
+
+function joiningMonthDuration(joinDate = "") {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(joinDate)) return "";
+  const [startYear, startMonth] = joinDate.split("-").map(Number);
+  const [currentYear, currentMonthNumber] = localDate().split("-").map(Number);
+  const months = Math.max(0, (currentYear - startYear) * 12 + currentMonthNumber - startMonth);
+  const years = Math.floor(months / 12);
+  const remainingMonths = months % 12;
+  const parts = [];
+  if (years) parts.push(`${years} year${years === 1 ? "" : "s"}`);
+  if (remainingMonths || !years) parts.push(`${remainingMonths} month${remainingMonths === 1 ? "" : "s"}`);
+  return parts.join(" ");
 }
 
 function reportScreenshotMarkup(entry) {
@@ -1936,8 +1954,6 @@ function renderAccount() {
   el("removeEmployeePhoto").disabled = !member.photo;
   el("employeeBirthDate").value = member.birthDate || "";
   el("employeeBirthDate").max = localDate();
-  el("employeeJoiningDate").textContent = member.joinDate ? `Joined ${formatStoredDate(member.joinDate)}` : "Joining date not added";
-  el("employeeJoiningDuration").textContent = member.joinDate ? joiningDuration(member.joinDate) : "Ask the administrator to add your joining date.";
 }
 
 let captureLoadToken = 0;
@@ -2782,6 +2798,7 @@ function bindEvents() {
     renderExpenses();
   });
   el("expenseSearch").addEventListener("input", renderExpenses);
+  el("expenseHistoryDate").addEventListener("change", () => { renderExpenseHistory(); refreshIcons(); });
   el("expenseBudgetForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     const month = el("expenseBudgetMonth").value;
