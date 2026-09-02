@@ -95,6 +95,7 @@ async function handleApi(request, env, url) {
   if (url.pathname === "/api/employee/report-screenshots" && request.method === "POST") return uploadReportScreenshots(request, env, auth);
   const reportScreenshotMatch = url.pathname.match(/^\/api\/report-screenshots\/(\d+)$/);
   if (reportScreenshotMatch && request.method === "GET") return reportScreenshotImage(env, auth, Number(reportScreenshotMatch[1]));
+  if (reportScreenshotMatch && request.method === "DELETE") return deleteReportScreenshot(env, auth, Number(reportScreenshotMatch[1]));
   if (url.pathname === "/api/automation" && request.method === "GET") return getAutomationStatus(env, auth);
   if (url.pathname === "/api/automation/respond" && request.method === "POST") return respondToAutomation(request, env, auth);
   if (url.pathname === "/api/desktop/status" && request.method === "GET") return desktopStatus(env, auth);
@@ -273,6 +274,7 @@ async function ensureFeatureTables(env) {
   await runOptionalMigration(env.DB.prepare("ALTER TABLE shared_subscriptions ADD COLUMN attachment_type VARCHAR(100) NOT NULL DEFAULT '' AFTER attachment_name"), true);
   await runOptionalMigration(env.DB.prepare("ALTER TABLE users ADD COLUMN avatar_data MEDIUMTEXT NULL AFTER color"), true);
   await runOptionalMigration(env.DB.prepare("ALTER TABLE users ADD COLUMN birth_date DATE NULL AFTER avatar_data"), true);
+  await runOptionalMigration(env.DB.prepare("ALTER TABLE users ADD COLUMN join_date DATE NULL AFTER birth_date"), true);
   await runOptionalMigration(env.DB.prepare("ALTER TABLE employee_work_notes ADD COLUMN deadline_date DATE NULL AFTER note_date"), true);
   await runOptionalMigration(env.DB.prepare("ALTER TABLE employee_work_notes ADD COLUMN progress_percent TINYINT UNSIGNED NOT NULL DEFAULT 0 AFTER status"), true);
   await runOptionalMigration(env.DB.prepare("UPDATE settings SET office_start = '09:00', updated_at = ? WHERE id = 1 AND office_start = '10:00'").bind(new Date().toISOString()));
@@ -334,11 +336,11 @@ async function runOptionalMigration(statement, ignoreDuplicateColumn = false) {
 async function loadState(env, auth, publicOnly = false) {
   const users = await env.DB.prepare(publicOnly
     ? "SELECT employee_id, display_name, color, avatar_data FROM users WHERE role = 'employee' AND active = 1 ORDER BY employee_id"
-    : "SELECT employee_id, display_name, color, avatar_data, birth_date FROM users WHERE role = 'employee' AND active = 1 ORDER BY employee_id").all();
+    : "SELECT employee_id, display_name, color, avatar_data, birth_date, join_date FROM users WHERE role = 'employee' AND active = 1 ORDER BY employee_id").all();
   const settings = await env.DB.prepare("SELECT normal_hours, office_start, office_end, weekly_off_days FROM settings WHERE id = 1").first();
   const members = users.results
     .filter((user) => !auth || auth.role === "admin" || user.employee_id === auth.employeeId || publicOnly)
-    .map((user) => ({ id: user.employee_id, accountCode: accountCodeFor(user.employee_id), name: displayNameFor(user.employee_id, user.display_name), color: user.color, photo: publicOnly ? "" : user.avatar_data || "", birthDate: publicOnly ? "" : user.birth_date || "" }));
+    .map((user) => ({ id: user.employee_id, accountCode: accountCodeFor(user.employee_id), name: displayNameFor(user.employee_id, user.display_name), color: user.color, photo: publicOnly ? "" : user.avatar_data || "", birthDate: publicOnly ? "" : user.birth_date || "", joinDate: publicOnly ? "" : user.join_date || "" }));
   let entries = {};
   let appPresence = {};
   if (!publicOnly && auth) {
@@ -349,8 +351,10 @@ async function loadState(env, auth, publicOnly = false) {
       const entry = JSON.parse(row.data_json);
       entries[`${entry.date}_${entry.memberId}`] = entry;
     }
-    if (auth.role === "admin") {
-      const screenshotRows = await env.DB.prepare("SELECT id, employee_id, report_date, file_name, content_type, size_bytes, created_at FROM report_screenshots ORDER BY report_date DESC, id DESC LIMIT 2000").all();
+    {
+      const screenshotRows = auth.role === "admin"
+        ? await env.DB.prepare("SELECT id, employee_id, report_date, file_name, content_type, size_bytes, created_at FROM report_screenshots ORDER BY report_date DESC, id DESC LIMIT 2000").all()
+        : await env.DB.prepare("SELECT id, employee_id, report_date, file_name, content_type, size_bytes, created_at FROM report_screenshots WHERE employee_id = ? ORDER BY report_date DESC, id DESC LIMIT 500").bind(auth.employeeId).all();
       for (const item of screenshotRows.results) {
         const key = `${item.report_date}_${item.employee_id}`;
         if (!entries[key]) continue;
@@ -683,16 +687,28 @@ async function uploadReportScreenshots(request, env, auth) {
 }
 
 async function reportScreenshotImage(env, auth, screenshotId) {
-  requireAdmin(auth);
   if (!env.WORK_CAPTURES) throw new HttpError(503, "Private screenshot storage is not connected.");
   if (!Number.isInteger(screenshotId) || screenshotId <= 0) throw new HttpError(400, "Invalid report screenshot.");
-  const row = await env.DB.prepare("SELECT object_key, file_name, content_type FROM report_screenshots WHERE id = ?").bind(screenshotId).first();
+  const row = await env.DB.prepare("SELECT employee_id, object_key, file_name, content_type FROM report_screenshots WHERE id = ?").bind(screenshotId).first();
   if (!row?.object_key) return json({ error: "Report screenshot was not found." }, 404);
+  if (auth.role !== "admin" && row.employee_id !== auth.employeeId) throw new HttpError(403, "You cannot open this report screenshot.");
   const object = await env.WORK_CAPTURES.get(row.object_key);
   if (!object) return json({ error: "Report screenshot file is unavailable." }, 404);
   await env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'view_report_screenshot', ?, ?)").bind(auth.userId, String(screenshotId), new Date().toISOString()).run();
   const safeName = String(row.file_name || `report-screenshot-${screenshotId}`).replace(/[\r\n"\\]/g, "-");
   return new Response(object.body, { headers: securityHeaders({ "Content-Type": row.content_type || object.httpMetadata?.contentType || "image/jpeg", "Cache-Control": "private, no-store", "Content-Disposition": `inline; filename="${safeName}"` }) });
+}
+
+async function deleteReportScreenshot(env, auth, screenshotId) {
+  if (!env.WORK_CAPTURES) throw new HttpError(503, "Private screenshot storage is not connected.");
+  if (!Number.isInteger(screenshotId) || screenshotId <= 0) throw new HttpError(400, "Invalid report screenshot.");
+  const row = await env.DB.prepare("SELECT employee_id, object_key FROM report_screenshots WHERE id = ?").bind(screenshotId).first();
+  if (!row) throw new HttpError(404, "Report screenshot was not found.");
+  if (auth.role !== "admin" && row.employee_id !== auth.employeeId) throw new HttpError(403, "You cannot delete this report screenshot.");
+  await env.DB.prepare("DELETE FROM report_screenshots WHERE id = ?").bind(screenshotId).run();
+  if (row.object_key) await env.WORK_CAPTURES.delete(row.object_key).catch(() => {});
+  await env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'delete_report_screenshot', ?, ?)").bind(auth.userId, String(screenshotId), new Date().toISOString()).run();
+  return json({ ok: true });
 }
 
 async function saveInputActivity(request, env, auth) {
@@ -1497,6 +1513,12 @@ async function updateMember(request, env, auth, memberId) {
     if (birthDate && !validDate(birthDate)) return json({ error: "Enter a valid birth date." }, 400);
     if (birthDate && birthDate > dhakaDateTime().date) return json({ error: "Birth date cannot be in the future." }, 400);
     statements.push(env.DB.prepare("UPDATE users SET birth_date = ?, updated_at = ? WHERE id = ?").bind(birthDate || null, now, user.id));
+  }
+  if (body.joinDate !== undefined) {
+    const joinDate = String(body.joinDate || "");
+    if (joinDate && !validDate(joinDate)) return json({ error: "Enter a valid joining date." }, 400);
+    if (joinDate && joinDate > dhakaDateTime().date) return json({ error: "Joining date cannot be in the future." }, 400);
+    statements.push(env.DB.prepare("UPDATE users SET join_date = ?, updated_at = ? WHERE id = ?").bind(joinDate || null, now, user.id));
   }
   if (!statements.length) return json({ error: "No changes supplied." }, 400);
   statements.push(env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'update_member', ?, ?)").bind(auth.userId, memberId, now));

@@ -1368,6 +1368,20 @@ function selectedExpenseBudget(month) {
     : { month, dailyBudget: 0, subscriptionBudget: 0, inherited: false };
 }
 
+function expenseCarryBefore(month, allRecords = businessData.expenses.map(expenseClientRecord)) {
+  const budgets = businessData.budgets.map(expenseBudgetRecord);
+  const months = [...new Set([
+    ...budgets.map((item) => item.month),
+    ...allRecords.map((item) => item.date.slice(0, 7)),
+  ].filter((item) => item && item < month))].sort();
+  return months.reduce((balance, monthKey) => {
+    const budget = budgets.find((item) => item.month === monthKey);
+    const allocated = Number(budget?.dailyBudget || 0) + Number(budget?.subscriptionBudget || 0);
+    const spent = allRecords.filter((item) => item.date.startsWith(monthKey)).reduce((sum, item) => sum + item.amount, 0);
+    return balance + allocated - spent;
+  }, 0);
+}
+
 function loadExpenseBudgetForm(month) {
   const budget = selectedExpenseBudget(month);
   el("expenseMonthlyBudget").value = (budget.dailyBudget + budget.subscriptionBudget) || "";
@@ -1386,13 +1400,18 @@ function renderExpenses() {
   const budget = selectedExpenseBudget(month);
   const monthlyAllocated = budget.dailyBudget + budget.subscriptionBudget;
   const monthlySpent = monthRecords.reduce((sum, record) => sum + record.amount, 0);
-  const monthlyRemaining = Math.max(0, monthlyAllocated - monthlySpent);
-  const monthlyExtra = Math.max(0, monthlySpent - monthlyAllocated);
+  const carriedBalance = expenseCarryBefore(month, allRecords);
+  const availableWithCarry = monthlyAllocated + carriedBalance;
+  const monthlyRemaining = Math.max(0, availableWithCarry - monthlySpent);
+  const monthlyExtra = Math.max(0, monthlySpent - availableWithCarry);
   const selectedYear = month.slice(0, 4) || localDate().slice(0, 4);
   const yearRecords = allRecords.filter((record) => record.date.startsWith(`${selectedYear}-`));
   const yearDaily = yearRecords.filter((record) => record.kind === "daily").reduce((sum, record) => sum + record.amount, 0);
   const yearSubscriptions = yearRecords.filter((record) => record.kind === "subscription").reduce((sum, record) => sum + record.amount, 0);
   el("expenseMonthBudget").textContent = money(monthlyAllocated);
+  el("expenseMonthCarry").textContent = `${carriedBalance < 0 ? "−" : "+"}${money(Math.abs(carriedBalance))}`;
+  el("expenseMonthCarry").closest(".finance-summary-card").classList.toggle("has-extra", carriedBalance < 0);
+  el("expenseMonthCarryNote").textContent = carriedBalance < 0 ? "Previous loss carried forward" : "Previous remaining balance";
   if (el("expenseBudgetSourceNote")) {
     el("expenseBudgetSourceNote").textContent = monthlyAllocated > 0
       ? `Using the saved fund for ${month}.`
@@ -1548,9 +1567,32 @@ function escapeHtml(value = "") {
   return String(value).replace(/[&<>'"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" }[char]));
 }
 
+function joiningDuration(joinDate = "") {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(joinDate)) return "Joining date not added";
+  const start = new Date(`${joinDate}T00:00:00+06:00`);
+  const end = new Date(`${localDate()}T00:00:00+06:00`);
+  const days = Math.max(0, Math.floor((end - start) / 86400000));
+  if (days < 30) return `${days} day${days === 1 ? "" : "s"} with the office`;
+  const years = Math.floor(days / 365);
+  const months = Math.floor((days % 365) / 30);
+  const parts = [];
+  if (years) parts.push(`${years} year${years === 1 ? "" : "s"}`);
+  if (months) parts.push(`${months} month${months === 1 ? "" : "s"}`);
+  return `${parts.join(" ")} · ${days} days total`;
+}
+
 function reportScreenshotMarkup(entry) {
-  if (!isAdmin() || !Array.isArray(entry.reportScreenshots) || !entry.reportScreenshots.length) return "";
-  return `<div class="report-screenshot-section"><strong>Attached screenshots (${entry.reportScreenshots.length})</strong><div class="report-screenshot-grid">${entry.reportScreenshots.map((item, index) => `<a class="report-screenshot-link" href="/api/report-screenshots/${Number(item.id)}" target="_blank" rel="noopener" title="Open ${escapeHtml(item.name || `Screenshot ${index + 1}`)}"><img src="/api/report-screenshots/${Number(item.id)}" alt="${escapeHtml(item.name || `Report screenshot ${index + 1}`)}" loading="lazy"/><span>${escapeHtml(item.name || `Screenshot ${index + 1}`)}</span></a>`).join("")}</div></div>`;
+  if (!Array.isArray(entry.reportScreenshots) || !entry.reportScreenshots.length) return "";
+  return `<div class="report-screenshot-section"><strong>Attached screenshots (${entry.reportScreenshots.length})</strong><div class="report-screenshot-grid">${entry.reportScreenshots.map((item, index) => `<div class="report-screenshot-item"><a class="report-screenshot-link" href="/api/report-screenshots/${Number(item.id)}" target="_blank" rel="noopener" title="Open ${escapeHtml(item.name || `Screenshot ${index + 1}`)}"><img src="/api/report-screenshots/${Number(item.id)}" alt="${escapeHtml(item.name || `Report screenshot ${index + 1}`)}" loading="lazy"/><span>${escapeHtml(item.name || `Screenshot ${index + 1}`)}</span></a><button class="icon-button report-screenshot-delete" type="button" data-delete-report-screenshot="${Number(item.id)}" aria-label="Delete report screenshot"><i data-lucide="trash-2"></i></button></div>`).join("")}</div></div>`;
+}
+
+async function removeReportScreenshot(screenshotId) {
+  if (!screenshotId || !window.confirm("Delete this report screenshot?")) return;
+  try {
+    await apiFetch(`/api/report-screenshots/${screenshotId}`, { method: "DELETE" });
+    await reloadSecureData();
+    showToast("Report screenshot deleted");
+  } catch (error) { showToast(error.message); }
 }
 
 function renderWorkReports() {
@@ -1748,7 +1790,7 @@ function renderTeam() {
   el("officeStart").value = state.officeStart;
   el("officeEnd").value = state.officeEnd;
   el("adminPasswordInput").value = "";
-  el("teamGrid").innerHTML = state.members.map((member) => `<article class="team-card">${memberPhotoControls(member)}<div class="team-account-fields"><label><span>Employee name</span><input data-member-name="${member.id}" value="${escapeHtml(member.name)}" aria-label="${member.id} name"/></label><label><span>Birth date</span><input type="date" data-member-birthdate="${member.id}" value="${escapeHtml(member.birthDate || "")}" max="${localDate()}" aria-label="${member.id} birth date"/></label><label><span>New login password</span><input type="password" minlength="8" data-member-password="${member.id}" value="" placeholder="Enter a new password" autocomplete="new-password" aria-label="${member.id} new password"/></label><div class="member-id">Account ID: ${accountCode(member)}</div></div><span class="active-indicator" title="Active"></span></article>`).join("");
+  el("teamGrid").innerHTML = state.members.map((member) => `<article class="team-card">${memberPhotoControls(member)}<div class="team-account-fields"><label><span>Employee name</span><input data-member-name="${member.id}" value="${escapeHtml(member.name)}" aria-label="${member.id} name"/></label><label><span>Joining date</span><input type="date" data-member-joindate="${member.id}" value="${escapeHtml(member.joinDate || "")}" max="${localDate()}" aria-label="${member.id} joining date"/><small class="joining-duration">${escapeHtml(joiningDuration(member.joinDate))}</small></label><label><span>Birth date</span><input type="date" data-member-birthdate="${member.id}" value="${escapeHtml(member.birthDate || "")}" max="${localDate()}" aria-label="${member.id} birth date"/></label><label><span>New login password</span><input type="password" minlength="8" data-member-password="${member.id}" value="" placeholder="Enter a new password" autocomplete="new-password" aria-label="${member.id} new password"/></label><div class="member-id">Account ID: ${accountCode(member)}</div></div><span class="active-indicator" title="Active"></span></article>`).join("");
 }
 
 function readProfilePhoto(file) {
@@ -1872,6 +1914,8 @@ function renderAccount() {
   el("removeEmployeePhoto").disabled = !member.photo;
   el("employeeBirthDate").value = member.birthDate || "";
   el("employeeBirthDate").max = localDate();
+  el("employeeJoiningDate").textContent = member.joinDate ? `Joined ${formatStoredDate(member.joinDate)}` : "Joining date not added";
+  el("employeeJoiningDuration").textContent = member.joinDate ? joiningDuration(member.joinDate) : "Ask the administrator to add your joining date.";
 }
 
 let captureLoadToken = 0;
@@ -2318,6 +2362,11 @@ function bindEvents() {
   });
   el("selfMemberSelect").addEventListener("change", () => { selectedSelfMemberId = el("selfMemberSelect").value || null; renderSelfCheckin(); });
   document.addEventListener("click", (event) => {
+    const reportScreenshotDelete = event.target.closest("[data-delete-report-screenshot]");
+    if (reportScreenshotDelete) {
+      void removeReportScreenshot(Number(reportScreenshotDelete.dataset.deleteReportScreenshot));
+      return;
+    }
     const leaveMode = event.target.closest("[data-leave-mode]");
     if (leaveMode) {
       activeLeaveMode = leaveMode.dataset.leaveMode === "add" ? "add" : "overview";
@@ -2576,8 +2625,9 @@ function bindEvents() {
     const nameId = event.target.dataset.memberName;
     const passwordId = event.target.dataset.memberPassword;
     const birthDateId = event.target.dataset.memberBirthdate;
-    if (!photoId && !nameId && !passwordId && !birthDateId) return;
-    const member = memberById(photoId || nameId || passwordId || birthDateId);
+    const joinDateId = event.target.dataset.memberJoindate;
+    if (!photoId && !nameId && !passwordId && !birthDateId && !joinDateId) return;
+    const member = memberById(photoId || nameId || passwordId || birthDateId || joinDateId);
     if (photoId) {
       try {
         await updateMemberPhoto(member, await readProfilePhoto(event.target.files?.[0]));
@@ -2589,7 +2639,15 @@ function bindEvents() {
       return;
     }
     const value = event.target.value.trim();
-    if (birthDateId) {
+    if (joinDateId) {
+      const previous = member.joinDate || "";
+      member.joinDate = value;
+      if (API_MODE) {
+        try { await apiFetch(`/api/admin/members/${member.id}`, { method: "PATCH", body: JSON.stringify({ joinDate: value }) }); }
+        catch (error) { member.joinDate = previous; event.target.value = previous; showToast(error.message); return; }
+      } else saveState();
+      renderTeam(); refreshIcons(); showToast(value ? "Employee joining date saved" : "Employee joining date removed");
+    } else if (birthDateId) {
       const previous = member.birthDate || "";
       member.birthDate = value;
       if (API_MODE) {

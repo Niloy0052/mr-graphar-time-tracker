@@ -1310,9 +1310,16 @@ textarea:focus {
 .report-screenshot-section { margin-top:13px; padding-top:11px; border-top:1px solid var(--line); }
 .report-screenshot-section > strong { display:block; margin-bottom:8px; color:var(--muted); font-size:8px; text-transform:uppercase; }
 .report-screenshot-grid { display:grid; grid-template-columns:repeat(4,minmax(90px,1fr)); gap:8px; }
+.report-screenshot-item { position:relative; min-width:0; }
 .report-screenshot-link { min-width:0; display:grid; gap:5px; color:inherit; text-decoration:none; }
 .report-screenshot-link img { width:100%; height:88px; object-fit:cover; border:1px solid var(--line); border-radius:8px; background:#f4f7f9; }
 .report-screenshot-link span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); font-size:7px; }
+.report-screenshot-delete { position:absolute; top:5px; right:5px; width:26px; height:26px; color:#c43030; border-color:#ffd2cf; background:rgba(255,255,255,.94); box-shadow:0 3px 10px rgba(27,45,72,.12); }
+.joining-duration { display:block; margin-top:4px; color:#16744a; font-size:8px; font-weight:800; }
+.account-joining-card { margin-bottom:18px; display:grid; grid-template-columns:auto 1fr; align-items:center; gap:14px; }
+.account-joining-card h3,.account-joining-card p { margin:0; }
+.account-joining-card h3 { margin-top:3px; font-size:15px; }
+.account-joining-card p:last-child { margin-top:4px; color:var(--muted); font-size:9px; }
 @media (max-width:760px) { .birthday-list { grid-template-columns:repeat(2,minmax(0,1fr)); }.report-screenshot-grid { grid-template-columns:repeat(2,minmax(90px,1fr)); } }
 @media (max-width:520px) { .birthday-list { grid-template-columns:1fr; }.report-attachment-field { grid-template-columns:1fr; }.report-attachment-button { justify-content:center; }.report-attachment-preview { grid-column:1; } }
 @media (max-width:620px) { .account-birthday-card { grid-template-columns:1fr; }.account-birthday-icon { display:none; }.birthday-guidance { grid-column:1; }.account-birthday-card .primary-button { width:100%; justify-content:center; } }

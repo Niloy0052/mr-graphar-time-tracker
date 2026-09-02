@@ -362,7 +362,7 @@
 
           <section class="view" id="teamView">
             <div class="team-intro">
-              <div><h2>Office Team & Accounts</h2><p>Manage employee names, birth dates, profile photos and individual passwords.</p></div>
+              <div><h2>Office Team & Accounts</h2><p>Manage employee names, joining dates, birth dates, profile photos and individual passwords.</p></div>
               <div class="settings-row"><div class="normal-hours"><span>Normal daily hours</span><input type="number" id="normalHours" min="1" max="24" step="0.5" /><b>hours</b></div><div class="normal-hours"><span>Office start</span><input type="time" id="officeStart" /></div><div class="normal-hours"><span>Office end</span><input type="time" id="officeEnd" /></div></div>
             </div>
             <section class="panel attendance-policy"><i data-lucide="clock-alert"></i><div><strong>Attendance timing rules</strong><p>Office hours are 9:00 AM to 7:00 PM. Check In after 9:00 AM is Late; employee Check In closes at 9:20 AM. Work time starts from the employee's actual Check In time. Lunch break is 1 hour 20 minutes; additional time counts as Late Return, but no approval is required.</p></div></section>
@@ -390,6 +390,7 @@
             </section>
             <div class="finance-overview budget-overview" aria-label="Monthly budget overview">
               <article class="finance-summary-card finance-summary-primary"><span>Monthly allocated</span><strong id="expenseMonthBudget">৳0.00</strong><small>Overall office fund</small><i data-lucide="banknote"></i></article>
+              <article class="finance-summary-card"><span>Carried balance</span><strong id="expenseMonthCarry">৳0.00</strong><small id="expenseMonthCarryNote">From previous months</small><i data-lucide="iteration-cw"></i></article>
               <article class="finance-summary-card"><span>Spent this month</span><strong id="expenseMonthSpent">৳0.00</strong><small id="expenseMonthSpentNote">0 saved records</small><i data-lucide="receipt"></i></article>
               <article class="finance-summary-card finance-remaining-card"><span>Remaining balance</span><strong id="expenseMonthRemaining">৳0.00</strong><small>Available office cash</small><i data-lucide="circle-dollar-sign"></i></article>
               <article class="finance-summary-card finance-extra-card"><span>Extra needed</span><strong id="expenseMonthExtra">৳0.00</strong><small id="expenseMonthExtraNote">Amount above the fund</small><i data-lucide="triangle-alert"></i></article>
@@ -489,7 +490,7 @@
           </section>
 
           <section class="view" id="accountView">
-            <div class="account-heading"><p class="eyebrow">MY PROFILE</p><h2>Account Settings</h2><p>Manage your profile photo, birth date and private login password.</p></div>
+            <div class="account-heading"><p class="eyebrow">MY PROFILE</p><h2>Account Settings</h2><p>View your office joining history and manage your profile details.</p></div>
             <div class="panel account-photo-card">
               <div class="account-photo-preview" id="employeePhotoPreview"></div>
               <div class="account-photo-copy">
@@ -501,6 +502,10 @@
                 <label class="secondary-button"><i data-lucide="image-plus"></i> Add / Change<input type="file" id="employeePhotoInput" accept="image/png,image/jpeg,image/webp" hidden /></label>
                 <button class="secondary-button danger-soft-button" type="button" id="removeEmployeePhoto"><i data-lucide="trash-2"></i> Remove</button>
               </div>
+            </div>
+            <div class="panel account-joining-card">
+              <div class="account-birthday-icon"><i data-lucide="briefcase-business"></i></div>
+              <div><p class="eyebrow">OFFICE JOURNEY</p><h3 id="employeeJoiningDate">Joining date not added</h3><p id="employeeJoiningDuration">Ask the administrator to add your joining date.</p></div>
             </div>
             <div class="account-heading account-birthday-heading"><p class="eyebrow">PERSONAL DETAILS</p><h2>My Birthday</h2><p>Save your birth date so the office can remind the team before your birthday.</p></div>
             <form class="panel account-birthday-card" id="employeeBirthdayForm">
