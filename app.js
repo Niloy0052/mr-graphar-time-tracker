@@ -14,7 +14,7 @@ const OFFICE_RULE_EFFECTIVE_DATE = "2026-08-06";
 const DAILY_OVERTIME_THRESHOLD_HOURS = 8;
 const YEARLY_LEAVE_LIMIT = 10;
 const COLORS = ["#0080ff", "#32cd32", "#006fdc", "#22b82a", "#3499ff", "#189b21", "#0064c8", "#51d751", "#228dde", "#26ad2c"];
-const DEFAULT_EMPLOYEE_NAMES = ["Niloy", "Shipto", "Ornob", "Tonmoy", "Nondo", "Srabonti", "Sanjida", "Roudra"];
+const DEFAULT_EMPLOYEE_NAMES = ["Niloy", "Shipto", "Ornob", "Tonmoy", "Nondo", "Srabonti", "Sanjida", "Roudra", "Munna", "CEO Bhai"];
 const EMPLOYEE_ACCOUNT_CODES = {
   E01: "003",
   E02: "006",
@@ -24,6 +24,8 @@ const EMPLOYEE_ACCOUNT_CODES = {
   E06: "011T",
   E07: "012T",
   E08: "013T",
+  E09: "014T",
+  E10: "015T",
 };
 
 const pad = (value) => String(value).padStart(2, "0");
@@ -64,7 +66,7 @@ function formatMonthName(value) {
 }
 
 function defaultState() {
-  const members = Array.from({ length: 8 }, (_, i) => displayMember({ id: `E${pad(i + 1)}`, name: DEFAULT_EMPLOYEE_NAMES[i], color: COLORS[i], photo: "" }));
+  const members = Array.from({ length: DEFAULT_EMPLOYEE_NAMES.length }, (_, i) => displayMember({ id: `E${pad(i + 1)}`, name: DEFAULT_EMPLOYEE_NAMES[i], color: COLORS[i], photo: "" }));
   const entries = {};
   return { members, entries, normalHours: 8, officeStart: "09:00", officeEnd: "19:00", weeklyOffDays: ["5"], appPresence: {} };
 }
@@ -74,7 +76,7 @@ try {
   if (API_MODE) throw new Error("Use server state");
   const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY) || "{}");
   state = { ...defaultState(), ...saved };
-  state.members = Array.from({ length: 8 }, (_, index) => {
+  state.members = Array.from({ length: DEFAULT_EMPLOYEE_NAMES.length }, (_, index) => {
     const existing = state.members[index];
     if (!existing) return defaultState().members[index];
     const genericName = /^(Employee|Member)\s+\d+$/i.test(existing.name || "");
