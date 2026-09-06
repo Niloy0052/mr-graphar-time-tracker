@@ -5,7 +5,7 @@ const SESSION_SECONDS = 60 * 60 * 12;
 const DESKTOP_SESSION_SECONDS = 60 * 60 * 24 * 30;
 const PASSWORD_ITERATIONS = 100000;
 const CHECK_IN_CUTOFF = "09:20";
-const EMPLOYEES = ["Niloy", "Shipto", "Ornob", "Tonmoy", "Nondo", "Srabonti", "Sanjida", "Roudra", "Munna", "CEO Bhai"];
+const EMPLOYEES = ["Niloy", "Shipto", "Ornob", "Tonmoy", "Nondo", "Srabonti", "Sanjida", "Roudra", "Munna", "CEO"];
 const EMPLOYEE_ACCOUNT_CODES = {
   E01: "003",
   E02: "006",
@@ -15,8 +15,8 @@ const EMPLOYEE_ACCOUNT_CODES = {
   E06: "011T",
   E07: "012T",
   E08: "013T",
-  E09: "014T",
-  E10: "015T",
+  E09: "",
+  E10: "001",
 };
 const EMPLOYEE_LOGIN_ALIASES = {
   NILOY: "E01",
@@ -30,7 +30,7 @@ const EMPLOYEE_LOGIN_ALIASES = {
   ROUDRA: "E08",
   MUNNA: "E09",
   SHUVO: "E10",
-  "CEO BHAI": "E10",
+  CEO: "E10",
 };
 const COLORS = ["#0080ff", "#32cd32", "#006fdc", "#22b82a", "#3499ff", "#189b21", "#0064c8", "#51d751", "#228dde", "#26ad2c"];
 const encoder = new TextEncoder();
@@ -158,8 +158,9 @@ async function ensureSeeded(env) {
       env.DB.prepare("UPDATE users SET display_name = 'Tonmoy', updated_at = ? WHERE employee_id = 'E04' AND display_name = 'Tanmoy'").bind(now),
       env.DB.prepare(`INSERT IGNORE INTO users (account_id, employee_id, display_name, role, color, created_at, updated_at) VALUES ('E09', 'E09', 'Munna', 'employee', ?, ?, ?)`)
         .bind(COLORS[8], now, now),
-      env.DB.prepare(`INSERT IGNORE INTO users (account_id, employee_id, display_name, role, color, created_at, updated_at) VALUES ('E10', 'E10', 'CEO Bhai', 'employee', ?, ?, ?)`)
+      env.DB.prepare(`INSERT IGNORE INTO users (account_id, employee_id, display_name, role, color, created_at, updated_at) VALUES ('E10', 'E10', 'CEO', 'employee', ?, ?, ?)`)
         .bind(COLORS[9], now, now),
+      env.DB.prepare("UPDATE users SET display_name = 'CEO', updated_at = ? WHERE employee_id = 'E10' AND display_name = 'CEO Bhai'").bind(now),
     ]);
     seedReady = true;
     return;
@@ -1672,7 +1673,7 @@ function bearerToken(request) {
 
 function userAuth(user) { return { userId: user.id, role: user.role, employeeId: user.employee_id || null, name: user.display_name }; }
 function sessionView(auth) { return { role: auth.role, memberId: auth.employeeId, name: auth.name }; }
-function accountCodeFor(employeeId) { return EMPLOYEE_ACCOUNT_CODES[employeeId] || employeeId || ""; }
+function accountCodeFor(employeeId) { return employeeId === "E09" ? "" : EMPLOYEE_ACCOUNT_CODES[employeeId] || employeeId || ""; }
 function employeeIdForAccountCode(code) {
   const normalized = String(code || "").trim().toUpperCase();
   return Object.entries(EMPLOYEE_ACCOUNT_CODES).find(([, accountCode]) => accountCode === normalized)?.[0] || "";

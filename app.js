@@ -14,7 +14,7 @@ const OFFICE_RULE_EFFECTIVE_DATE = "2026-08-06";
 const DAILY_OVERTIME_THRESHOLD_HOURS = 8;
 const YEARLY_LEAVE_LIMIT = 10;
 const COLORS = ["#0080ff", "#32cd32", "#006fdc", "#22b82a", "#3499ff", "#189b21", "#0064c8", "#51d751", "#228dde", "#26ad2c"];
-const DEFAULT_EMPLOYEE_NAMES = ["Niloy", "Shipto", "Ornob", "Tonmoy", "Nondo", "Srabonti", "Sanjida", "Roudra", "Munna", "CEO Bhai"];
+const DEFAULT_EMPLOYEE_NAMES = ["Niloy", "Shipto", "Ornob", "Tonmoy", "Nondo", "Srabonti", "Sanjida", "Roudra", "Munna", "CEO"];
 const EMPLOYEE_ACCOUNT_CODES = {
   E01: "003",
   E02: "006",
@@ -24,15 +24,17 @@ const EMPLOYEE_ACCOUNT_CODES = {
   E06: "011T",
   E07: "012T",
   E08: "013T",
-  E09: "014T",
-  E10: "015T",
+  E09: "",
+  E10: "001",
 };
 
 const pad = (value) => String(value).padStart(2, "0");
 const accountCode = (memberOrId) => {
   const id = typeof memberOrId === "string" ? memberOrId : memberOrId?.id;
+  if (id === "E09") return "";
   return (typeof memberOrId === "object" && memberOrId?.accountCode) || EMPLOYEE_ACCOUNT_CODES[id] || id || "";
 };
+const memberCodePrefix = (memberOrId) => accountCode(memberOrId) ? `${accountCode(memberOrId)} · ` : "";
 const normalizedMemberName = (id, name) => id === "E04" && /^Tanmoy$/i.test(name || "") ? "Tonmoy" : name;
 const displayMember = (member) => member ? ({ ...member, name: normalizedMemberName(member.id, member.name), accountCode: accountCode(member.id) }) : member;
 const normalizeMembers = () => {
@@ -873,7 +875,7 @@ function renderSelfCheckin() {
   const today = new Date();
   el("checkinDay").textContent = formatDhakaDate(today, { weekday: "long" });
   el("checkinDate").textContent = formatDhakaDate(today, { day: "2-digit", month: "short", year: "numeric" });
-  el("selfMemberSelect").innerHTML = `<option value="">Select your profile</option>${state.members.map((item) => `<option value="${item.id}">${accountCode(item)} · ${item.name}</option>`).join("")}`;
+  el("selfMemberSelect").innerHTML = `<option value="">Select your profile</option>${state.members.map((item) => `<option value="${item.id}">${memberCodePrefix(item)}${item.name}</option>`).join("")}`;
   el("selfMemberSelect").value = member?.id || "";
   el("selfMemberSelectWrap").hidden = !isAdmin();
   el("memberPicker").innerHTML = state.members.map((item) => `<button class="member-pick ${item.id === member?.id ? "active" : ""}" data-self-member="${item.id}">${avatar(item)}<span>${item.name}</span></button>`).join("");
@@ -904,7 +906,7 @@ function renderSelfCheckin() {
   const lateMinutes = lateArrivalMinutes(entry);
   const headerMetrics = workHeroMetrics(entry);
   el("selectedMemberCard").classList.add("policy-first");
-  el("selectedMemberCard").innerHTML = `<div class="selected-member-summary-row"><div class="selected-member-profile">${avatar(member)}<div><div class="employee-name-line"><strong>${member.name}</strong>${statusBadge(entry.attendance || "Pending")}</div><small>${accountCode(member)} · ${entry.morningIn ? `Checked in at ${formatPunchTime(entry.morningIn)}` : entry.attendance || "Not marked"}</small>${lateMinutes ? `<small class="employee-late-line"><i data-lucide="clock-alert"></i>${lateMinutes} minutes late</small>` : ""}<small class="leave-balance-mini ${leaveUsageClass(ownLeaveUsage)}">Leave: ${leaveUsageLabel(ownLeaveUsage)}</small>${member.joinDate ? `<small class="time-clock-joining"><i data-lucide="briefcase-business"></i>Joined ${escapeHtml(formatMonthName(member.joinDate.slice(0, 7)))} · ${escapeHtml(joiningMonthDuration(member.joinDate))}</small>` : ""}</div></div>${renderWorkPolicyGrid(schedule, headerMetrics.required)}</div>`;
+  el("selectedMemberCard").innerHTML = `<div class="selected-member-summary-row"><div class="selected-member-profile">${avatar(member)}<div><div class="employee-name-line"><strong>${member.name}</strong>${statusBadge(entry.attendance || "Pending")}</div><small>${memberCodePrefix(member)}${entry.morningIn ? `Checked in at ${formatPunchTime(entry.morningIn)}` : entry.attendance || "Not marked"}</small>${lateMinutes ? `<small class="employee-late-line"><i data-lucide="clock-alert"></i>${lateMinutes} minutes late</small>` : ""}<small class="leave-balance-mini ${leaveUsageClass(ownLeaveUsage)}">Leave: ${leaveUsageLabel(ownLeaveUsage)}</small>${member.joinDate ? `<small class="time-clock-joining"><i data-lucide="briefcase-business"></i>Joined ${escapeHtml(formatMonthName(member.joinDate.slice(0, 7)))} · ${escapeHtml(joiningMonthDuration(member.joinDate))}</small>` : ""}</div></div>${renderWorkPolicyGrid(schedule, headerMetrics.required)}</div>`;
   const lunch = lunchSession(entry);
   const lunchActive = Boolean(lunch?.start && !lunch.end);
   const lunchReturnLocked = isLunchReturnLockedNow(entry);
@@ -1651,7 +1653,7 @@ function renderWorkReports() {
   if (reportModeSwitch) reportModeSwitch.hidden = employeeMonthlyView;
   const previousMember = el("workReportMember").value || "all";
   const members = visibleMembers();
-  el("workReportMember").innerHTML = `<option value="all">${isAdmin() ? "All employees" : "My reports"}</option>${members.map((member) => `<option value="${member.id}">${accountCode(member)} · ${escapeHtml(member.name)}</option>`).join("")}`;
+  el("workReportMember").innerHTML = `<option value="all">${isAdmin() ? "All employees" : "My reports"}</option>${members.map((member) => `<option value="${member.id}">${memberCodePrefix(member)}${escapeHtml(member.name)}</option>`).join("")}`;
   el("workReportMember").value = state.members.some((member) => member.id === previousMember) ? previousMember : "all";
   const day = el("workReportDay")?.value || localDate();
   const month = el("workReportDate").value || currentMonth();
@@ -1723,7 +1725,7 @@ function renderLeaveFormState() {
 
 function renderLeave() {
   const selectedEmployee = el("leaveEmployee").value;
-  el("leaveEmployee").innerHTML = state.members.map((member) => `<option value="${member.id}">${accountCode(member)} · ${escapeHtml(member.name)}</option>`).join("");
+  el("leaveEmployee").innerHTML = state.members.map((member) => `<option value="${member.id}">${memberCodePrefix(member)}${escapeHtml(member.name)}</option>`).join("");
   if (state.members.some((member) => member.id === selectedEmployee)) el("leaveEmployee").value = selectedEmployee;
   document.querySelectorAll("[data-leave-mode]").forEach((button) => {
     const active = button.dataset.leaveMode === activeLeaveMode;
@@ -1833,7 +1835,7 @@ function renderTeam() {
   el("officeStart").value = state.officeStart;
   el("officeEnd").value = state.officeEnd;
   el("adminPasswordInput").value = "";
-  el("teamGrid").innerHTML = state.members.map((member) => `<article class="team-card">${memberPhotoControls(member)}<div class="team-account-fields"><label><span>Employee name</span><input data-member-name="${member.id}" value="${escapeHtml(member.name)}" aria-label="${member.id} name"/></label><label><span>Joining date</span><input type="date" data-member-joindate="${member.id}" value="${escapeHtml(member.joinDate || "")}" max="${localDate()}" aria-label="${member.id} joining date"/><small class="joining-duration">${escapeHtml(joiningDuration(member.joinDate))}</small></label><label><span>Birth date</span><input type="date" data-member-birthdate="${member.id}" value="${escapeHtml(member.birthDate || "")}" max="${localDate()}" aria-label="${member.id} birth date"/></label><label><span>New login password</span><input type="password" minlength="8" data-member-password="${member.id}" value="" placeholder="Enter a new password" autocomplete="new-password" aria-label="${member.id} new password"/></label><div class="member-id">Account ID: ${accountCode(member)}</div></div><span class="active-indicator" title="Active"></span></article>`).join("");
+  el("teamGrid").innerHTML = state.members.map((member) => `<article class="team-card">${memberPhotoControls(member)}<div class="team-account-fields"><label><span>Employee name</span><input data-member-name="${member.id}" value="${escapeHtml(member.name)}" aria-label="${member.id} name"/></label><label><span>Joining date</span><input type="date" data-member-joindate="${member.id}" value="${escapeHtml(member.joinDate || "")}" max="${localDate()}" aria-label="${member.id} joining date"/><small class="joining-duration">${escapeHtml(joiningDuration(member.joinDate))}</small></label><label><span>Birth date</span><input type="date" data-member-birthdate="${member.id}" value="${escapeHtml(member.birthDate || "")}" max="${localDate()}" aria-label="${member.id} birth date"/></label><label><span>New login password</span><input type="password" minlength="8" data-member-password="${member.id}" value="" placeholder="Enter a new password" autocomplete="new-password" aria-label="${member.id} new password"/></label><div class="member-id">${accountCode(member) ? `Account ID: ${accountCode(member)}` : "Login name: Munna"}</div></div><span class="active-indicator" title="Active"></span></article>`).join("");
 }
 
 function readProfilePhoto(file) {
@@ -2142,7 +2144,7 @@ async function loadWorkNotes() {
   }
 }
 
-function populateMemberSelect() { el("entryMember").innerHTML = state.members.map((m) => `<option value="${m.id}">${accountCode(m)} · ${m.name}</option>`).join(""); }
+function populateMemberSelect() { el("entryMember").innerHTML = state.members.map((m) => `<option value="${m.id}">${memberCodePrefix(m)}${m.name}</option>`).join(""); }
 
 function renderAll() { renderSelfCheckin(); renderStats(); renderBirthdays(); renderOverviewMembers(); renderCoverage(); renderActivities(); renderAttendance(); renderReports(); renderLateOverview(); renderOverall(); renderWorkReports(); renderLeave(); renderSchedule(); renderTeam(); renderAccount(); renderRequests(); renderRequestNotification(); renderExpenses(); renderSubscriptions(); populateMemberSelect(); populateCaptureMembers(); populateActivityMembers(); refreshIcons(); }
 

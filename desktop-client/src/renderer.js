@@ -10,8 +10,8 @@ const legacyAccountCodes = {
   E06: "011T",
   E07: "012T",
   E08: "013T",
-  E09: "014T",
-  E10: "015T",
+  E09: "",
+  E10: "001",
 };
 const employeeNameAccounts = {
   NILOY: "003",
@@ -23,9 +23,9 @@ const employeeNameAccounts = {
   SRABONTI: "011T",
   SANJIDA: "012T",
   ROUDRA: "013T",
-  MUNNA: "014T",
-  SHUVO: "015T",
-  "CEO BHAI": "015T",
+  MUNNA: "E09",
+  SHUVO: "001",
+  CEO: "001",
 };
 
 window.mrGraphar.onState(render);
