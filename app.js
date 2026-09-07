@@ -2190,6 +2190,14 @@ function switchView(view) {
   if (view === "checkin") renderSelfCheckin();
 }
 
+function renderPersonalCorrectionRows(sessions) {
+  el("entryPersonalSessions").innerHTML = sessions.map((item) => `<div class="personal-correction-row"><label class="field"><span>Out</span><input required type="time" data-personal-start value="${escapeHtml(item.start || "")}" /></label><label class="field"><span>Back</span><input type="time" data-personal-end value="${escapeHtml(item.end || "")}" /></label><label class="field"><span>Reason</span><input maxlength="180" data-personal-reason value="${escapeHtml(item.reason || "")}" /></label><button type="button" class="icon-button" data-remove-personal-session aria-label="Remove personal out session">×</button></div>`).join("");
+}
+
+function personalCorrectionDraft() {
+  return [...el("entryPersonalSessions").querySelectorAll(".personal-correction-row")].map((row) => ({ start: row.querySelector("[data-personal-start]").value, end: row.querySelector("[data-personal-end]").value, reason: row.querySelector("[data-personal-reason]").value.trim(), type: "personal" }));
+}
+
 function openEntry(memberId = state.members[0].id, date = localDate()) {
   const entry = clone(getEntry(date, memberId));
   el("entryDate").value = entry.date;
@@ -2204,13 +2212,15 @@ function openEntry(memberId = state.members[0].id, date = localDate()) {
   el("entryNotes").value = entry.notes;
   el("entryChangeReason").value = "";
   el("entryDialog").dataset.originalKey = entryKey(entry.date, entry.memberId);
+  renderPersonalCorrectionRows(personalSessions(entry));
   updateHoursPreview();
   el("entryDialog").showModal();
 }
 
 function updateHoursPreview() {
-  const draft = { attendance: el("entryAttendance").value, morningIn: el("morningIn").value, lunchOut: el("lunchOut").value, afternoonIn: el("afternoonIn").value, finalOut: el("finalOut").value };
-  const hours = entryHours(draft);
+  const existing = state.entries[el("entryDialog").dataset.originalKey] || {};
+  const draft = { ...existing, date: el("entryDate").value, attendance: el("entryAttendance").value, morningIn: el("morningIn").value, lunchOut: el("lunchOut").value, afternoonIn: el("afternoonIn").value, finalOut: el("finalOut").value, breaks: (existing.breaks || []).filter((item) => item.reason === "Lunch Break"), personalBreaks: personalCorrectionDraft() };
+  const hours = entryHours(draft, draft.date === localDate());
   const overtime = overtimeEntryHours({ ...draft, date: el("entryDate").value || localDate() });
   el("hoursPreview").textContent = `${formatHours(hours)}${overtime ? ` · OT ${formatHours(overtime)}` : ""}`;
 }
@@ -2410,6 +2420,14 @@ function bindEvents() {
     } catch (error) { showToast(error.message); }
   });
   ["morningIn", "lunchOut", "afternoonIn", "finalOut", "entryAttendance"].forEach((id) => el(id).addEventListener("input", updateHoursPreview));
+  el("addEntryPersonalSession").addEventListener("click", () => { renderPersonalCorrectionRows([...personalCorrectionDraft(), { start: "", end: "", reason: "" }]); });
+  el("entryPersonalSessions").addEventListener("input", updateHoursPreview);
+  el("entryPersonalSessions").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-remove-personal-session]");
+    if (!button) return;
+    button.closest(".personal-correction-row").remove();
+    updateHoursPreview();
+  });
   el("adminCheckInNow").addEventListener("click", () => {
     if (el("entryDate").value !== localDate()) {
       showToast("Check In Now is available for today's entry only");
@@ -2670,6 +2688,13 @@ function bindEvents() {
     if (Object.keys(existingEntry).length && !changeReason) { showToast("Enter a reason for changing this record"); el("entryChangeReason").focus(); return; }
     const entry = { date: el("entryDate").value, memberId: el("entryMember").value, morningIn: el("morningIn").value, lunchOut: el("lunchOut").value, afternoonIn: el("afternoonIn").value, finalOut: el("finalOut").value, attendance: el("entryAttendance").value, work: el("entryWork").value.trim(), completedWork: existingEntry.completedWork || "", ongoingWork: existingEntry.ongoingWork || "", reportSubmittedAt: existingEntry.reportSubmittedAt || "", workStatus: el("entryWorkStatus").value, notes: el("entryNotes").value.trim(), leaveType: existingEntry.leaveType || "", leaveDuration: existingEntry.leaveDuration || "", leaveSession: existingEntry.leaveSession || "", leaveReason: existingEntry.leaveReason || "", breaks: existingEntry.breaks, personalBreaks: existingEntry.personalBreaks, changeReason, updatedAt: new Date().toISOString() };
     const newKey = entryKey(entry.date, entry.memberId);
+    entry.personalBreaks = personalCorrectionDraft();
+    entry.breaks = (existingEntry.breaks || []).filter((item) => item.reason === "Lunch Break");
+    entry.offlineBreaks = existingEntry.offlineBreaks || [];
+    const orderedPersonal = [...entry.personalBreaks].sort((a, b) => a.start.localeCompare(b.start));
+    if (orderedPersonal.some((item, index) => !item.start || (item.end && item.end <= item.start) || (index > 0 && (!orderedPersonal[index - 1].end || item.start < orderedPersonal[index - 1].end)))) {
+      showToast("Personal Out times must not overlap; Back must be after Out."); return;
+    }
     const saveButton = event.submitter || el("entryForm").querySelector('button[type="submit"]');
     if (saveButton) saveButton.disabled = true;
     try {

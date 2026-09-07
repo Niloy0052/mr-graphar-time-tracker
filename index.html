@@ -572,6 +572,12 @@
             <label class="field"><span>Afternoon In</span><input type="time" id="afternoonIn" /></label>
             <label class="field"><span>Final Out</span><input type="time" id="finalOut" /></label>
           </div>
+          <section class="personal-correction-section">
+            <div class="section-label">Personal Out correction</div>
+            <p class="personal-time-details">Correct each Out / Back time. Leave Back empty only if the employee has not returned. A change reason is required when saving.</p>
+            <div id="entryPersonalSessions"></div>
+            <button type="button" class="button" id="addEntryPersonalSession">+ Add Personal Out</button>
+          </section>
           <div class="hours-preview"><span>Calculated work time</span><strong id="hoursPreview">0.00 hours</strong></div>
           <div class="form-grid two-col">
             <label class="field"><span>Attendance</span><select id="entryAttendance"><option>Present</option><option>Absent</option><option>Leave</option></select></label>

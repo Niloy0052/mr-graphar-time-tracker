@@ -605,6 +605,10 @@ async function saveAdminEntry(request, env, auth) {
   const rawEntry = body.entry && typeof body.entry === "object" ? body.entry : body;
   if (!validEntry(rawEntry)) return json({ error: "Entry is not valid." }, 400);
   const entry = sanitizeEntry(rawEntry);
+  const personal = [...(entry.personalBreaks || []), ...(entry.breaks || []).filter((item) => item.reason !== "Lunch Break")].sort((a, b) => a.start.localeCompare(b.start));
+  if (personal.some((item, index) => !item.start || (item.end && item.end <= item.start) || (index > 0 && (!personal[index - 1].end || item.start < personal[index - 1].end)))) {
+    throw new HttpError(400, "Personal Out times must not overlap; Back must be after Out.");
+  }
   const originalKey = cleanString(body.originalKey, 40);
   const originalMatch = originalKey.match(/^(\d{4}-\d{2}-\d{2})_(E\d{2})$/);
   const now = new Date().toISOString();
