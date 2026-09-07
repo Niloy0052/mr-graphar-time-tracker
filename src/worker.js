@@ -422,6 +422,7 @@ async function loadState(env, auth, publicOnly = false) {
   }
   return {
     members,
+    teamBirthdays: !publicOnly && auth ? users.results.filter((user) => /^\d{4}-\d{2}-\d{2}$/.test(user.birth_date || "")).map((user) => ({ name: displayNameFor(user.employee_id, user.display_name), monthDay: user.birth_date.slice(5) })) : [],
     entries,
     normalHours: Number(settings?.normal_hours || 8),
     officeStart: settings?.office_start || "09:00",
