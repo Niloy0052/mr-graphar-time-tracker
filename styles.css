@@ -1054,7 +1054,9 @@ textarea:focus {
 #selectedMemberCard { padding: 20px; background: linear-gradient(120deg, #ffffff, #f6faff); }
 #selectedMemberCard .selected-member-summary-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
 #selectedMemberCard .selected-member-profile { gap: 16px; min-width: 0; }
-#selectedMemberCard .selected-member-profile > div { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 7px 12px; }
+#selectedMemberCard .selected-member-profile > div:not(.avatar) { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 7px 12px; }
+#selectedMemberCard .selected-member-profile > .avatar { flex: 0 0 64px; width: 64px; height: 64px; border-radius: 50%; overflow: hidden; }
+#selectedMemberCard .selected-member-profile > .avatar img { width: 100%; height: 100%; object-fit: cover; }
 #selectedMemberCard .employee-name-line { flex-basis: 100%; gap: 10px; }
 #selectedMemberCard .employee-name-line > strong { font-size: 23px; letter-spacing: -.5px; }
 #selectedMemberCard .selected-member-profile small { margin: 0; line-height: 1.6; font-size: 11px; }
