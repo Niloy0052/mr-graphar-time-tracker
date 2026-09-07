@@ -343,6 +343,13 @@
             <div class="schedule-heading"><div><p class="eyebrow">OFFICE AVAILABILITY</p><h2>Office Schedule</h2><p>Friday is automatically closed. Add multi-day holidays or special opening hours for selected dates.</p></div></div>
             <section class="panel weekly-off-panel"><div><strong>Friday Weekly Holiday</strong><small>Every Friday is excluded from working days, absence and late attendance.</small></div><span class="status-badge status-office-closed">Automatic</span></section>
             <div class="schedule-form-grid">
+              <form class="panel schedule-form" id="officeNoticeForm">
+                <div class="section-label">Office Notice</div>
+                <label class="field"><span>Message for employees</span><textarea id="officeNoticeText" maxlength="500" rows="3" placeholder="Write an office announcement or reminder"></textarea></label>
+                <small>Shown on employee Time Clock. Save an empty message to clear it.</small>
+                <button type="button" class="button" id="loadOfficeNotice">Load current notice</button>
+                <button type="submit" class="primary-button">Save Office Notice</button>
+              </form>
               <form class="panel schedule-form" id="officeHolidayForm">
                 <div class="workflow-form-title"><i data-lucide="calendar-off"></i><div><strong>Add Office Holiday</strong><small>Close the whole office for one or more days</small></div></div>
                 <div class="form-grid two-col"><label class="field"><span>From</span><input type="date" id="officeHolidayFrom" required /></label><label class="field"><span>To</span><input type="date" id="officeHolidayTo" required /></label></div>

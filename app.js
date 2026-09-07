@@ -921,6 +921,10 @@ function renderSelfCheckin() {
   const headerMetrics = workHeroMetrics(entry);
   el("selectedMemberCard").classList.add("policy-first");
   el("selectedMemberCard").innerHTML = `<div class="selected-member-summary-row"><div class="selected-member-profile">${avatar(member)}<div><div class="employee-name-line"><strong>${member.name}</strong>${statusBadge(entry.attendance || "Pending")}</div><small>${memberCodePrefix(member)}${entry.morningIn ? `Checked in at ${formatPunchTime(entry.morningIn)}` : entry.attendance || "Not marked"}</small>${lateMinutes ? `<small class="employee-late-line"><i data-lucide="clock-alert"></i>${lateMinutes} minutes late</small>` : ""}<small class="leave-balance-mini ${leaveUsageClass(ownLeaveUsage)}">Leave: ${leaveUsageLabel(ownLeaveUsage)}</small>${member.joinDate ? `<small class="time-clock-joining"><i data-lucide="briefcase-business"></i>Joined ${escapeHtml(formatMonthName(member.joinDate.slice(0, 7)))} · ${escapeHtml(joiningMonthDuration(member.joinDate))}</small>` : ""}</div></div>${renderWorkPolicyGrid(schedule, headerMetrics.required)}</div>`;
+  const upcoming = state.members.map(nextBirthday).filter(Boolean).sort((a, b) => a.days - b.days);
+  const nearest = upcoming[0];
+  const birthdayText = nearest ? `${upcoming.filter((item) => item.days === nearest.days).map((item) => item.member.name).join(", ")} · ${nearest.days === 0 ? "Today 🎉" : nearest.days === 1 ? "Tomorrow" : `In ${nearest.days} days`}` : "No birthdays added yet";
+  el("selectedMemberCard").querySelector(".employee-policy-grid").insertAdjacentHTML("beforebegin", `<aside class="profile-updates"><article><span><i data-lucide="megaphone"></i>Office Notice</span><p>${escapeHtml(workflow.officeNotice || "No new office notices")}</p></article><article><span><i data-lucide="cake"></i>Upcoming Birthday</span><p>${escapeHtml(birthdayText)}</p></article></aside>`);
   const lunch = lunchSession(entry);
   const lunchActive = Boolean(lunch?.start && !lunch.end);
   const lunchReturnLocked = isLunchReturnLockedNow(entry);
@@ -2255,6 +2259,20 @@ function applySession() {
 }
 
 function bindEvents() {
+  el("officeNoticeForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = event.submitter;
+    button.disabled = true;
+    try {
+      const notice = el("officeNoticeText").value.trim();
+      if (API_MODE) await apiFetch("/api/admin/office-notice", { method: "PUT", body: JSON.stringify({ notice }) });
+      workflow.officeNotice = notice;
+      if (!API_MODE) { state.workflow = workflow; saveState(); }
+      showToast("Office notice saved");
+    } catch (error) { showToast(error.message); }
+    finally { button.disabled = false; }
+  });
+  el("loadOfficeNotice").addEventListener("click", () => { el("officeNoticeText").value = workflow.officeNotice || ""; });
   el("attendanceAutomationDialog").addEventListener("cancel", (event) => event.preventDefault());
   el("attendanceAutomationContinue").addEventListener("click", () => respondToAttendanceAutomation("continue"));
   el("attendanceAutomationStop").addEventListener("click", () => respondToAttendanceAutomation("stop"));

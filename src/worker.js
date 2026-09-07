@@ -114,6 +114,13 @@ async function handleApi(request, env, url) {
   const captureMatch = url.pathname.match(/^\/api\/admin\/captures\/(\d+)$/);
   if (captureMatch && request.method === "DELETE") return deleteVerification(env, auth, Number(captureMatch[1]));
   if (url.pathname === "/api/workflow" && request.method === "GET") return json(await loadWorkflow(env, auth));
+  if (url.pathname === "/api/admin/office-notice" && request.method === "PUT") {
+    requireAdmin(auth);
+    const body = await readJson(request);
+    const notice = cleanString(body.notice, 500);
+    await env.DB.prepare(`INSERT INTO app_meta (meta_key, meta_value, updated_at) VALUES ('office_notice', ?, ?) ON DUPLICATE KEY UPDATE meta_value = VALUES(meta_value), updated_at = VALUES(updated_at)`).bind(notice, new Date().toISOString()).run();
+    return json({ ok: true });
+  }
   if (url.pathname === "/api/requests" && request.method === "POST") return createWorkflowRequest(request, env, auth);
   if (url.pathname === "/api/admin/entries" && request.method === "POST") return saveAdminEntry(request, env, auth);
   if (url.pathname === "/api/admin/leave" && request.method === "POST") return saveAdminLeave(request, env, auth);
@@ -639,7 +646,8 @@ async function loadWorkflow(env, auth) {
   const scheduleRows = await env.DB.prepare(`SELECT id, date, name, day_type, start_time, end_time, check_in_cutoff
     FROM holidays ORDER BY date DESC LIMIT 500`).all();
   const settings = await env.DB.prepare("SELECT weekly_off_days FROM settings WHERE id = 1").first();
-  return { requests: requestRows.results, holidays: scheduleRows.results, weeklyOffDays: String(settings?.weekly_off_days || "5").split(",").filter(Boolean) };
+  const notice = await env.DB.prepare("SELECT meta_value FROM app_meta WHERE meta_key = 'office_notice'").first();
+  return { requests: requestRows.results, holidays: scheduleRows.results, officeNotice: notice?.meta_value || "", weeklyOffDays: String(settings?.weekly_off_days || "5").split(",").filter(Boolean) };
 }
 
 async function desktopStatus(env, auth) {

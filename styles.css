@@ -1052,7 +1052,14 @@ textarea:focus {
 .selected-member-summary-row { display: flex; align-items: center; justify-content: space-between; gap: 22px; }
 .selected-member-summary-row .selected-member-profile { flex: 0 0 auto; }
 #selectedMemberCard { padding: 20px; background: linear-gradient(120deg, #ffffff, #f6faff); }
-#selectedMemberCard .selected-member-summary-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+#selectedMemberCard .selected-member-summary-row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(240px, 1fr); gap: 18px; }
+#selectedMemberCard .employee-policy-grid { grid-column: 1 / -1; }
+.profile-updates { display: grid; gap: 8px; min-width: 0; }
+.profile-updates article { padding: 10px 13px; border: 1px solid #e1eaf8; border-radius: 11px; background: #fff; }
+.profile-updates article:last-child { background: #fff8f0; border-color: #ffe6c7; }
+.profile-updates span { display: flex; align-items: center; gap: 7px; font-size: 10px; font-weight: 750; color: #527099; }
+.profile-updates svg { width: 15px; height: 15px; }
+.profile-updates p { margin: 5px 0 0; font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 100px; overflow-y: auto; }
 #selectedMemberCard .selected-member-profile { gap: 16px; min-width: 0; }
 #selectedMemberCard .selected-member-profile > div:not(.avatar) { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 7px 12px; }
 #selectedMemberCard .selected-member-profile > .avatar { flex: 0 0 64px; width: 64px; height: 64px; border-radius: 50%; overflow: hidden; }
@@ -1070,6 +1077,7 @@ textarea:focus {
 #selectedMemberCard .employee-policy-grid strong { font-size: 12px; }
 @media (max-width: 760px) {
   #selectedMemberCard { padding: 14px; }
+  #selectedMemberCard .selected-member-summary-row { grid-template-columns: minmax(0, 1fr); }
   #selectedMemberCard .employee-policy-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
   #selectedMemberCard .employee-policy-grid > div { border: 0; padding: 8px; background: #f7faff; border-radius: 8px; }
   #selectedMemberCard .employee-name-line > strong { font-size: 20px; }
