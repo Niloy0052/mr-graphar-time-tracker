@@ -1157,7 +1157,7 @@ function renderOverviewMembers() {
       <div class="time-cell">${statusBadge(status)}</div>
       <div class="time-cell"><span class="cell-label">Out</span>${entry.finalOut ? formatPunchTime(entry.finalOut) : "—"}</div>
       <div class="hours-cell" data-live-hours-member="${member.id}" title="Effective work time">${formatDuration(hours)}</div>
-      <div class="work-snippet"><strong data-live-personal-member="${member.id}">Personal Out: ${formatDuration(personalHours(entry, entry.date === localDate()))}</strong><br>${escapeHtml(personalTimeDetails(entry))}<br>${escapeHtml(detail)}</div>
+      <div class="work-snippet">${escapeHtml(detail)}</div>
       <div class="row-action-group">${adminPauseButton}${adminCheckoutButton}<button class="icon-button row-action" data-edit="${member.id}" title="Edit entry" aria-label="Edit ${member.name}"><i data-lucide="pencil"></i></button></div>
     </div>`;
   }).join("");
@@ -3124,9 +3124,6 @@ function updateClock() {
   }
   document.querySelectorAll("[data-live-hours-member]").forEach((node) => {
     node.textContent = formatDuration(reportableHours(getEntry(localDate(), node.dataset.liveHoursMember)));
-  });
-  document.querySelectorAll("[data-live-personal-member]").forEach((node) => {
-    node.textContent = `Personal Out: ${formatDuration(personalHours(getEntry(localDate(), node.dataset.livePersonalMember), true))}`;
   });
   el("todayLabel").textContent = `${formatDhakaDate(now, { weekday: "long", day: "numeric", month: "long", year: "numeric" })} · Bangladesh Time`;
 }
