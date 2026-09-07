@@ -573,6 +573,14 @@ async function saveEmployeeEntry(request, env, auth) {
   const entry = sanitizeEntry(rawEntry);
   const previousRow = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(entry.date, entry.memberId).first();
   const previous = previousRow?.data_json ? JSON.parse(previousRow.data_json) : {};
+  const personalRecords = (record) => [...(record.personalBreaks || []), ...(record.breaks || []).filter((item) => item.reason !== "Lunch Break")];
+  const incomingPersonal = personalRecords(entry);
+  const remainingPersonal = [...incomingPersonal];
+  for (const saved of personalRecords(previous)) {
+    const index = remainingPersonal.findIndex((item) => item.start === saved.start && item.reason === saved.reason && (!saved.end || item.end === saved.end));
+    if (index < 0) throw new HttpError(409, "Personal Out cannot be removed or undone. Please contact the administrator for a correction.");
+    remainingPersonal.splice(index, 1);
+  }
   if (entry.morningIn && !previous.morningIn) {
     const officeDay = await resolveOfficeDay(env, dhakaNow.date);
     if (officeDay.closed) throw new HttpError(403, `${officeDay.name}. Time tracking is closed today.`);
@@ -1212,12 +1220,7 @@ async function saveAdminLeave(request, env, auth) {
       leaveDuration,
       leaveSession,
       leaveReason,
-      morningIn: "",
-      lunchOut: "",
-      afternoonIn: "",
-      finalOut: "",
-      breaks: [],
-      personalBreaks: [],
+      ...(leaveDuration === "half" ? {} : { morningIn: "", lunchOut: "", afternoonIn: "", finalOut: "", breaks: [], personalBreaks: [] }),
       updatedAt: now,
     };
     statements.push(env.DB.prepare(`INSERT INTO entries (date, member_id, data_json, updated_at) VALUES (?, ?, ?, ?)
@@ -1282,7 +1285,7 @@ async function reviewWorkflowRequest(request, env, auth, requestId) {
       for (const date of datesBetween(item.date_from, item.date_to, 31)) {
         const stored = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(date, item.employee_id).first();
         const before = stored?.data_json ? JSON.parse(stored.data_json) : blankEntry(date, item.employee_id);
-        const after = { ...before, attendance: "Leave", leaveType: item.leave_type, leaveDuration: item.request_type === "half" ? "half" : "full", leaveSession: item.request_type === "half" && item.requested_time === "afternoon" ? "afternoon" : item.request_type === "half" ? "morning" : "", leaveReason: item.reason, morningIn: "", lunchOut: "", afternoonIn: "", finalOut: "", breaks: [], personalBreaks: [], updatedAt: now };
+        const after = { ...before, attendance: "Leave", leaveType: item.leave_type, leaveDuration: item.request_type === "half" ? "half" : "full", leaveSession: item.request_type === "half" && item.requested_time === "afternoon" ? "afternoon" : item.request_type === "half" ? "morning" : "", leaveReason: item.reason, ...(item.request_type === "half" ? {} : { morningIn: "", lunchOut: "", afternoonIn: "", finalOut: "", breaks: [], personalBreaks: [] }), updatedAt: now };
         statements.push(env.DB.prepare(`INSERT INTO entries (date, member_id, data_json, updated_at) VALUES (?, ?, ?, ?)
           ON CONFLICT(date, member_id) DO UPDATE SET data_json = excluded.data_json, updated_at = excluded.updated_at`).bind(date, item.employee_id, JSON.stringify(after), now));
         statements.push(historyStatement(env, item.employee_id, date, "Approved Leave", before, after, item.reason, auth.userId, now));

@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+
+const source = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+const names = ['personalSessions', 'canUndoEntry', 'workEndTime', 'entryHours', 'workedIntervals'];
+const context = vm.createContext({
+  localDate: () => '2026-09-06', currentTimeValue: () => '19:00',
+  leaveDuration: e => e.leaveDuration, leaveSession: e => e.leaveSession,
+  minutesAt: s => s.split(':').reduce((h, m) => +h * 60 + +m),
+  timeDifference: (a, b) => (parseInt(b) * 60 + +b.slice(3) - parseInt(a) * 60 - +a.slice(3)) / 60,
+  entryBreaks: e => [...(e.personalBreaks || []), ...(e.lunchOut ? [{start:e.lunchOut,end:e.afternoonIn}] : [])],
+});
+for (const name of names) {
+  const start = source.indexOf(`function ${name}(`);
+  const end = source.indexOf('\n}', start) + 2;
+  vm.runInContext(source.slice(start, end), context);
+}
+const session = {start:'10:00',end:'10:30',reason:'Bank'};
+const entry = {date:'2026-09-06',morningIn:'09:00',lunchOut:'13:00',attendance:'Leave',leaveDuration:'half',leaveSession:'afternoon',personalBreaks:[session]};
+assert.equal(context.entryHours(entry, true), 3.5);
+assert.equal(context.entryHours({...entry, leaveDuration:'full'}, true), 0);
+assert.equal(context.entryHours({...entry, lunchOut:''}, true), 0);
+assert.equal(context.entryHours({...entry, attendance:'Present', afternoonIn:'14:00',finalOut:'17:00'}, false), 6.5);
+assert.equal(context.canUndoEntry({...entry,lastUndo:{before:{...entry,personalBreaks:[]}}}), false);
+assert.equal(context.canUndoEntry({...entry,lastUndo:{before:{...entry,personalBreaks:[{...session,end:''}]}}}), false);
+assert.equal(context.canUndoEntry({...entry,lastUndo:{before:entry}}), true);
+
+const worker = readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8');
+const guard = worker.slice(worker.indexOf('  const personalRecords ='), worker.indexOf('  if (entry.morningIn && !previous.morningIn)'));
+const check = (previous, entry) => vm.runInNewContext(guard, {previous,entry,HttpError: class extends Error { constructor(status,message){super(message);this.status=status;} }});
+assert.throws(() => check(entry,{...entry,personalBreaks:[]}), {status:409});
+assert.throws(() => check(entry,{...entry,personalBreaks:[{...session,end:''}]}), {status:409});
+assert.doesNotThrow(() => check({...entry,personalBreaks:[{...session,end:''}]},entry));
+assert.doesNotThrow(() => check(entry,entry));
+console.log('Personal Out protection and half-day work calculations passed');

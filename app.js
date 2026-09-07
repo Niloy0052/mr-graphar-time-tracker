@@ -272,6 +272,14 @@ function personalSessions(entry) {
   return [...saved, ...legacy];
 }
 
+function personalTimeDetails(entry) {
+  return personalSessions(entry).map((item) => `Out ${formatPunchTime(item.start)} → ${item.end ? `Back ${formatPunchTime(item.end)}` : "Not returned"}`).join(" · ") || "Not started";
+}
+
+function canUndoEntry(entry) {
+  return Boolean(entry.lastUndo?.before) && JSON.stringify(personalSessions(entry)) === JSON.stringify(personalSessions(entry.lastUndo.before));
+}
+
 function offlineSessions(entry) {
   return Array.isArray(entry.offlineBreaks) ? entry.offlineBreaks : [];
 }
@@ -302,17 +310,23 @@ function personalHours(entry, includeActive = false) {
   }, 0);
 }
 
+function workEndTime(entry, includeActive = false) {
+  if (entry.finalOut) return entry.finalOut;
+  // Afternoon leave must not keep accumulating work after the employee left.
+  if (entry.attendance === "Leave") {
+    return leaveDuration(entry) === "half" && leaveSession(entry) === "afternoon" ? entry.lunchOut || "" : "";
+  }
+  return includeActive && entry.date === localDate() ? currentTimeValue() : "";
+}
+
 function officeHours(entry, includeActive = false) {
-  if (!entry.morningIn || ["Absent", "Leave"].includes(entry.attendance)) return 0;
-  const end = entry.finalOut || (includeActive && entry.date === localDate() ? currentTimeValue() : "");
+  if (!entry.morningIn || entry.attendance === "Absent" || (entry.attendance === "Leave" && leaveDuration(entry) !== "half")) return 0;
+  const end = workEndTime(entry, includeActive);
   return end ? timeDifference(entry.morningIn, end) : 0;
 }
 
 function entryHours(entry, includeActive = false) {
-  if (!entry?.morningIn || ["Absent", "Leave"].includes(entry.attendance)) return 0;
-  const end = entry.finalOut || (includeActive && entry.date === localDate() ? currentTimeValue() : "");
-  if (!end) return 0;
-  return Math.max(0, timeDifference(entry.morningIn, end) - breakHours(entry, includeActive));
+  return workedIntervals(entry, includeActive).reduce((total, interval) => total + timeDifference(interval.start, interval.end), 0);
 }
 
 function reportableHours(entry) {
@@ -331,13 +345,13 @@ function overlapHours(start, end, windowStart, windowEnd) {
 }
 
 function workedIntervals(entry, includeActive = false) {
-  if (!entry?.morningIn || ["Absent", "Leave"].includes(entry.attendance)) return [];
-  const end = entry.finalOut || (includeActive && entry.date === localDate() ? currentTimeValue() : "");
+  if (!entry?.morningIn || entry.attendance === "Absent" || (entry.attendance === "Leave" && leaveDuration(entry) !== "half")) return [];
+  const end = workEndTime(entry, includeActive);
   if (!end) return [];
   let intervals = [{ start: entry.morningIn, end }];
   const exclusions = [...entryBreaks(entry)];
   exclusions.forEach((item) => {
-    const stop = item.end || (includeActive && entry.date === localDate() ? currentTimeValue() : "");
+    const stop = item.end || end;
     if (!item.start || !stop) return;
     intervals = intervals.flatMap((segment) => {
       const a = minutesAt(segment.start), b = minutesAt(segment.end), x = minutesAt(item.start), y = minutesAt(stop);
@@ -676,7 +690,7 @@ async function undoLastAction() {
   if (!selectedSelfMemberId) return;
   const date = localDate();
   const current = clone(getEntry(date, selectedSelfMemberId));
-  if (!current.lastUndo?.before) return;
+  if (!canUndoEntry(current)) { showToast("Personal Out cannot be undone. Use Back to Work or contact the administrator for a correction."); return; }
   const label = current.lastUndo.label || "Last action";
   const restored = clone(current.lastUndo.before);
   restored.date = date;
@@ -858,10 +872,10 @@ function renderWorkHero(entry, action, schedule, controls = {}) {
     <div class="clock-secondary-actions">${controls.undoControl || ""}</div>
     ${controls.lateRequest || ""}${controls.lateLunchReturnRequest || ""}${controls.personalControls || ""}
     <div class="employee-header-metrics session-breakdown-metrics hero-session-breakdown">
-      <div><i data-lucide="sunrise"></i><span>Check In → Lunch</span><strong id="morningWorkLive">${formatHeroDuration(sessions.morning)}</strong></div>
-      <div><i data-lucide="coffee"></i><span>Lunch Break</span><strong id="lunchBreakLive">${formatHeroDuration(sessions.lunch)}</strong></div>
-      <div><i data-lucide="sunset"></i><span>End Lunch → Out</span><strong id="afternoonWorkLive">${formatHeroDuration(sessions.afternoon)}</strong></div>
-      <div><i data-lucide="briefcase-business"></i><span>Personal Out</span><strong id="personalOutLive">${formatHeroDuration(sessions.personal)}</strong></div>
+      <div><i data-lucide="sunrise"></i><span>Check In → Lunch</span><strong id="morningWorkLive">${formatHeroDuration(sessions.morning)}</strong><small>In ${formatPunchTime(entry.morningIn)}<br>Lunch ${formatPunchTime(entry.lunchOut)}</small></div>
+      <div><i data-lucide="coffee"></i><span>Lunch Break</span><strong id="lunchBreakLive">${formatHeroDuration(sessions.lunch)}</strong><small>Start ${formatPunchTime(entry.lunchOut)}<br>End ${formatPunchTime(entry.afternoonIn)}</small></div>
+      <div><i data-lucide="sunset"></i><span>End Lunch → Out</span><strong id="afternoonWorkLive">${formatHeroDuration(sessions.afternoon)}</strong><small>Back ${formatPunchTime(entry.afternoonIn)}<br>Out ${formatPunchTime(entry.finalOut)}</small></div>
+      <div><i data-lucide="briefcase-business"></i><span>Personal Out</span><strong id="personalOutLive">${formatHeroDuration(sessions.personal)}</strong><small>${escapeHtml(personalTimeDetails(entry))}</small></div>
     </div>
   </div>`;
 }
@@ -925,7 +939,7 @@ function renderSelfCheckin() {
   else if (checkInClosed) action = { label: "Check-In Closed", detail: "Ask admin for a manual entry", attr: "disabled", icon: "lock-keyhole" };
   const canStartPersonal = entry.morningIn && !entry.finalOut && !lunchActive && !activePersonal && !blocked;
   const personalControls = canStartPersonal ? `<div class="break-action-row personal-action-row"><label><span>PERSONAL OUT REASON</span><input id="personalReason" type="text" maxlength="60" placeholder="e.g. Bank, doctor, personal work" required /></label><button class="break-button" data-personal-start><i data-lucide="briefcase-business"></i> Personal Out</button></div>` : activePersonal ? `<span class="away-chip">Personal out since ${formatPunchTime(activePersonal.start)} · ${activePersonal.reason || "Personal work"}</span>` : "";
-  const undoControl = entry.lastUndo?.before ? `<button class="undo-action-button" data-undo-last><i data-lucide="rotate-ccw"></i> Undo ${escapeHtml(entry.lastUndo.label || "Last Action")}</button>` : "";
+  const undoControl = canUndoEntry(entry) ? `<button class="undo-action-button" data-undo-last><i data-lucide="rotate-ccw"></i> Undo ${escapeHtml(entry.lastUndo.label || "Last Action")}</button>` : "";
   const pendingLateRequest = workflow.requests.some((item) => item.kind === "late_checkin" && item.date_from === date && item.status === "Pending" && item.employee_id === member.id);
   const lateRequest = checkInClosed && !officeClosed ? (pendingLateRequest ? `<div class="late-request-pending"><i data-lucide="clock-3"></i><span>Late Check-In request pending Admin approval.</span></div>` : `<div class="late-request-box"><label><span>LATE CHECK-IN REASON</span><input id="lateCheckInReason" type="text" maxlength="500" placeholder="Why are you late?" /></label><button class="secondary-button" data-late-request><i data-lucide="send"></i> Request Late Check-In</button></div>`) : "";
   const lateLunchReturnRequest = lunchReturnLocked ? `<div class="late-request-pending"><i data-lucide="clock-3"></i><span>Lunch return is blocked right now.</span></div>` : "";
@@ -1143,7 +1157,7 @@ function renderOverviewMembers() {
       <div class="time-cell">${statusBadge(status)}</div>
       <div class="time-cell"><span class="cell-label">Out</span>${entry.finalOut ? formatPunchTime(entry.finalOut) : "—"}</div>
       <div class="hours-cell" data-live-hours-member="${member.id}" title="Effective work time">${formatDuration(hours)}</div>
-      <div class="work-snippet">${escapeHtml(detail)}</div>
+      <div class="work-snippet"><strong data-live-personal-member="${member.id}">Personal Out: ${formatDuration(personalHours(entry, entry.date === localDate()))}</strong><br>${escapeHtml(personalTimeDetails(entry))}<br>${escapeHtml(detail)}</div>
       <div class="row-action-group">${adminPauseButton}${adminCheckoutButton}<button class="icon-button row-action" data-edit="${member.id}" title="Edit entry" aria-label="Edit ${member.name}"><i data-lucide="pencil"></i></button></div>
     </div>`;
   }).join("");
@@ -1191,7 +1205,7 @@ function renderAttendance() {
   el("attendanceTableBody").innerHTML = rows.map(({ member, entry }) => `<tr>
     <td><div class="table-member">${avatar(member)}<div><strong>${member.name}</strong><small>${accountCode(member)}</small></div></div></td>
     <td>${entry.morningIn ? formatPunchTime(entry.morningIn) : '<span class="empty-dash">--:--</span>'}</td><td>${entry.finalOut ? formatPunchTime(entry.finalOut) : '<span class="empty-dash">--:--</span>'}</td>
-    <td>${formatHours(officeHours(entry, date === localDate()))}</td><td>${formatHours(lunchHours(entry, date === localDate()))}</td><td>${formatHours(personalHours(entry, date === localDate()))}</td><td><strong>${formatHours(reportableHours(entry))}</strong></td>
+    <td>${formatHours(officeHours(entry, date === localDate()))}</td><td>${formatHours(lunchHours(entry, date === localDate()))}</td><td>${formatHours(personalHours(entry, date === localDate()))}<small class="personal-time-details">${escapeHtml(personalTimeDetails(entry))}</small></td><td><strong>${formatHours(reportableHours(entry))}</strong></td>
     <td>${statusBadge(punctualityStatus(entry))}</td><td>${statusBadge(liveStatus(entry))}</td><td>${reportSubmitted(entry) ? statusBadge("Submitted") : statusBadge("Pending")}</td>
     <td>${isAdmin() ? `<div class="row-action-group">${entry.morningIn && !entry.finalOut && !["Absent", "Leave"].includes(entry.attendance) ? `${offlineSessions(entry).some((item) => item.start && !item.end && item.reason === "Admin Pause") ? `<button class="icon-button row-action admin-pause-action is-resume" data-admin-resume="${member.id}" data-date="${date}" title="Resume Timer" aria-label="Resume ${member.name} timer"><i data-lucide="play"></i></button>` : `<button class="icon-button row-action admin-pause-action" data-admin-pause="${member.id}" data-date="${date}" title="Pause Timer" aria-label="Pause ${member.name} timer"><i data-lucide="pause"></i></button>`}<button class="icon-button row-action quick-checkout-action" data-admin-checkout="${member.id}" data-date="${date}" title="Admin Check Out Now" aria-label="Check out ${member.name} now"><i data-lucide="log-out"></i></button>` : ""}<button class="icon-button row-action" data-edit="${member.id}" data-date="${date}" title="Edit" aria-label="Edit ${member.name}"><i data-lucide="pencil"></i></button></div>` : ""}</td>
   </tr>`).join("") || `<tr><td colspan="11">No employees found.</td></tr>`;
@@ -2355,7 +2369,7 @@ function bindEvents() {
           const entry = clone(getEntry(date, memberId));
           Object.assign(entry, {
             attendance: "Leave", leaveType: payload.leaveType, leaveDuration: payload.leaveDuration, leaveSession: payload.leaveSession, leaveReason: payload.leaveReason,
-            morningIn: "", lunchOut: "", afternoonIn: "", finalOut: "", breaks: [], personalBreaks: [], updatedAt: new Date().toISOString(),
+            ...(payload.leaveDuration === "half" ? {} : { morningIn: "", lunchOut: "", afternoonIn: "", finalOut: "", breaks: [], personalBreaks: [] }), updatedAt: new Date().toISOString(),
           });
           state.entries[entryKey(date, memberId)] = entry;
         });
@@ -3085,6 +3099,9 @@ function updateClock() {
   }
   document.querySelectorAll("[data-live-hours-member]").forEach((node) => {
     node.textContent = formatDuration(reportableHours(getEntry(localDate(), node.dataset.liveHoursMember)));
+  });
+  document.querySelectorAll("[data-live-personal-member]").forEach((node) => {
+    node.textContent = `Personal Out: ${formatDuration(personalHours(getEntry(localDate(), node.dataset.livePersonalMember), true))}`;
   });
   el("todayLabel").textContent = `${formatDhakaDate(now, { weekday: "long", day: "numeric", month: "long", year: "numeric" })} · Bangladesh Time`;
 }

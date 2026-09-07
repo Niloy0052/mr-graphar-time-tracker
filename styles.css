@@ -1028,6 +1028,8 @@ textarea:focus {
 .session-breakdown-metrics svg { grid-row: 1 / span 2; width: 18px; height: 18px; align-self: center; }
 .session-breakdown-metrics span { white-space: nowrap; }
 .session-breakdown-metrics strong { margin-top: 2px; font-size: 14px; }
+.session-breakdown-metrics small { grid-column: 2; font-size: 10px; line-height: 1.6; margin-top: 5px; white-space: normal; overflow-wrap: anywhere; }
+.personal-time-details { display: block; max-width: 230px; font-size: 10px; line-height: 1.6; white-space: normal; }
 
 .next-action { margin-top: 14px; padding: 0; border: 1px solid #dbe8f7; border-radius: 18px; overflow: hidden; background: #fff; text-align: initial; }
 .next-action.workday-complete { padding: 0; background: #fff; text-align: initial; }
