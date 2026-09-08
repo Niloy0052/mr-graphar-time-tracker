@@ -220,6 +220,14 @@ async function refreshWorkflowData() {
   workflow.holidays = workflow.holidays || [];
   state.weeklyOffDays = workflow.weeklyOffDays || ["5"];
 }
+async function refreshLoginExtras() {
+  const activeSession = session;
+  const results = await Promise.allSettled([refreshWorkflowData(), refreshBusinessData()]);
+  if (!session || session !== activeSession) return;
+  renderAll();
+  refreshIcons();
+  if (results.some((result) => result.status === "rejected")) showToast("Signed in. Some additional data could not load; please refresh to retry.");
+}
 async function reloadSecureData() {
   if (API_MODE) {
     const result = await apiFetch("/api/session");
@@ -2291,6 +2299,9 @@ function bindEvents() {
   });
   el("loginForm").addEventListener("submit", async (event) => {
     event.preventDefault();
+    const loginButton = event.submitter || el("loginForm").querySelector('button[type="submit"]');
+    if (loginButton?.disabled) return;
+    if (loginButton) loginButton.disabled = true;
     const account = el("loginAccount").value;
     const pin = el("loginPin").value;
     try {
@@ -2302,11 +2313,11 @@ function bindEvents() {
         else throw new Error("The account or PIN is incorrect. Please try again.");
         sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
       }
-      await refreshWorkflowData();
-      await refreshBusinessData();
     } catch (error) { el("loginError").textContent = error.message; return; }
+    finally { if (loginButton) loginButton.disabled = false; }
     el("loginError").textContent = "";
     applySession();
+    void refreshLoginExtras().catch((error) => console.warn("Additional login data", error));
   });
   document.addEventListener("input", (event) => {
     if (event.target?.id === "selfWorkReport" && selectedSelfMemberId) checkinDrafts.work[`${localDate()}_${selectedSelfMemberId}`] = event.target.value;
@@ -3175,7 +3186,7 @@ async function initializeApp() {
       const bootstrap = await apiFetch("/api/bootstrap");
       state = { ...defaultState(), ...bootstrap.state }; normalizeMembers();
       const restored = await apiFetch("/api/session");
-      if (restored.session) { session = restored.session; state = restored.state; normalizeMembers(); await refreshWorkflowData(); await refreshBusinessData(); }
+      if (restored.session) { session = restored.session; state = restored.state; normalizeMembers(); }
     } catch (error) {
       el("loginError").textContent = "The secure service is temporarily unavailable. Please refresh the page.";
     }
@@ -3186,6 +3197,7 @@ async function initializeApp() {
   refreshIcons();
   el("appLoading").hidden = true;
   document.body.classList.remove("booting");
+  if (session) void refreshLoginExtras().catch((error) => console.warn("Additional login data", error));
   updateClock();
   setInterval(updateClock, 1000);
   setInterval(refreshServerData, 10000);
