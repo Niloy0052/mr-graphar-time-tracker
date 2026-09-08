@@ -441,9 +441,9 @@ async function login(request, env) {
   const user = await env.DB.prepare("SELECT * FROM users WHERE account_id = ? AND role = 'admin' AND active = 1").bind(account).first();
   const nowSeconds = Math.floor(Date.now() / 1000);
   const bootstrapMatches = Boolean(user && env.BOOTSTRAP_ADMIN_PASSWORD && password === env.BOOTSTRAP_ADMIN_PASSWORD);
-  if (user?.locked_until && Number(user.locked_until) > nowSeconds && !bootstrapMatches) return json({ error: "Too many attempts. Please wait 15 minutes and try again." }, 429);
   const valid = bootstrapMatches || (Boolean(user?.password_hash) && await verifyPassword(password, user.password_salt, user.password_hash, user.password_iterations));
   if (!valid) {
+    if (user?.locked_until && Number(user.locked_until) > nowSeconds) return json({ error: "Too many attempts. Enter the correct password or wait 15 minutes before trying again." }, 429);
     if (user) {
       const attempts = Number(user.failed_attempts || 0) + 1;
       const lockedUntil = attempts >= 5 ? nowSeconds + 900 : null;
