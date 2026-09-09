@@ -197,6 +197,16 @@ button { cursor: pointer; }
 .punctuality-person { display: flex; align-items: center; gap: 10px; min-width: 0; }.punctuality-person strong, .punctuality-person small { display: block; }.punctuality-person strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }.punctuality-person small { margin-top: 3px; color: var(--muted); font-size: 9px; }
 .punctuality-metric { min-width: 86px; text-align: right; }.punctuality-metric span, .punctuality-metric strong { display: block; }.punctuality-metric span { color: var(--muted); font-size: 8px; text-transform: uppercase; }.punctuality-metric strong { margin-top: 4px; font-size: 14px; }
 .punctuality-metric.on-time strong { color: var(--green-ink); }.punctuality-metric.late strong, .punctuality-metric.morning-late strong { color: var(--amber); }.punctuality-metric.lunch-late strong { color: var(--blue); }.punctuality-metric.combined-late strong, .punctuality-metric.remaining-late strong { color: var(--red); }.punctuality-metric.total-late strong { color: #6d4aff; }.punctuality-metric.cutoff strong { color: var(--red); }.punctuality-metric.late-time-average strong { color: var(--blue); }
+.punctuality-metric.overtime-time strong, .daily-overtime-value { color: #6541c5; }
+.daily-late-value { display: block; color: var(--red); }
+.daily-time-statuses { max-width: 760px; margin: 12px auto 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.daily-time-statuses article { padding: 10px 14px; display: grid; grid-template-columns: 1fr auto; gap: 3px 12px; align-items: center; border: 1px solid #e0e9f5; border-radius: 11px; background: #fff; }
+.daily-time-statuses span { display: flex; align-items: center; gap: 7px; color: #516986; font-size: 10px; font-weight: 800; }
+.daily-time-statuses svg { width: 15px; height: 15px; }
+.daily-time-statuses strong { grid-row: 1 / span 2; grid-column: 2; font-size: 16px; color: var(--red); }
+.daily-time-statuses small { font-size: 9px; color: var(--muted); }
+.daily-time-statuses .daily-overtime-status strong { color: #6541c5; }
+@media (max-width: 600px) { .daily-time-statuses { grid-template-columns: 1fr; } }
 .summary-cell { width: 250px; max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .leave-heading { margin-bottom: 16px; }.leave-heading h2 { margin: 4px 0 6px; font-size: 21px; }.leave-heading p:last-child { margin: 0; color: var(--muted); font-size: 11px; }
 .leave-view-switch { margin-bottom: 14px; }

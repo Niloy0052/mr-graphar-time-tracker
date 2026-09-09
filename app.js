@@ -386,12 +386,11 @@ function combinedLateMinutes(entry) {
 }
 
 function overtimeEntryHours(entry, includeActive = false) {
-  const rawOvertime = rawOvertimeEntryHours(entry, includeActive);
-  return Math.max(0, rawOvertime - (combinedLateMinutes(entry) / 60));
+  return rawOvertimeEntryHours(entry, includeActive);
 }
 
 function netLateMinutes(entry, includeActive = false) {
-  return Math.max(0, combinedLateMinutes(entry) - Math.round(rawOvertimeEntryHours(entry, includeActive) * 60));
+  return combinedLateMinutes(entry);
 }
 
 function liveStatus(entry) {
@@ -879,6 +878,10 @@ function renderWorkHero(entry, action, schedule, controls = {}) {
     </div>
     <div class="clock-secondary-actions">${controls.undoControl || ""}</div>
     ${controls.lateRequest || ""}${controls.lateLunchReturnRequest || ""}${controls.personalControls || ""}
+    <div class="daily-time-statuses">
+      <article class="daily-late-status"><span><i data-lucide="clock-alert"></i>Today's Late</span><strong id="dailyLateLive">${formatHeroDuration(combinedLateMinutes(entry) / 60)}</strong><small>Morning and lunch late</small></article>
+      <article class="daily-overtime-status"><span><i data-lucide="timer-reset"></i>Today's Overtime</span><strong id="dailyOvertimeLive">${formatHeroDuration(metrics.overtime)}</strong><small>After 8 effective hours</small></article>
+    </div>
     <div class="employee-header-metrics session-breakdown-metrics hero-session-breakdown">
       <div><i data-lucide="sunrise"></i><span>Check In → Lunch</span><strong id="morningWorkLive">${formatHeroDuration(sessions.morning)}</strong><small>In ${formatPunchTime(entry.morningIn)}<br>Lunch ${formatPunchTime(entry.lunchOut)}</small></div>
       <div><i data-lucide="coffee"></i><span>Lunch Break</span><strong id="lunchBreakLive">${formatHeroDuration(sessions.lunch)}</strong><small>Start ${formatPunchTime(entry.lunchOut)}<br>End ${formatPunchTime(entry.afternoonIn)}</small></div>
@@ -1219,9 +1222,9 @@ function renderAttendance() {
     <td><div class="table-member">${avatar(member)}<div><strong>${member.name}</strong><small>${accountCode(member)}</small></div></div></td>
     <td>${entry.morningIn ? formatPunchTime(entry.morningIn) : '<span class="empty-dash">--:--</span>'}</td><td>${entry.finalOut ? formatPunchTime(entry.finalOut) : '<span class="empty-dash">--:--</span>'}</td>
     <td>${formatHours(officeHours(entry, date === localDate()))}</td><td>${formatHours(lunchHours(entry, date === localDate()))}</td><td>${formatHours(personalHours(entry, date === localDate()))}<small class="personal-time-details">${escapeHtml(personalTimeDetails(entry))}</small></td><td><strong>${formatHours(reportableHours(entry))}</strong></td>
-    <td>${statusBadge(punctualityStatus(entry))}</td><td>${statusBadge(liveStatus(entry))}</td><td>${reportSubmitted(entry) ? statusBadge("Submitted") : statusBadge("Pending")}</td>
+    <td>${combinedLateMinutes(entry) ? `<strong class="daily-late-value">${formatHours(combinedLateMinutes(entry) / 60)}</strong><small>${escapeHtml(punctualityStatus(entry))}</small>` : statusBadge("On Time")}</td><td>${overtimeEntryHours(entry, date === localDate()) ? `<strong class="daily-overtime-value">${formatHours(overtimeEntryHours(entry, date === localDate()))}</strong>` : '<span class="empty-dash">—</span>'}</td><td>${statusBadge(liveStatus(entry))}</td><td>${reportSubmitted(entry) ? statusBadge("Submitted") : statusBadge("Pending")}</td>
     <td>${isAdmin() ? `<div class="row-action-group">${entry.morningIn && !entry.finalOut && !["Absent", "Leave"].includes(entry.attendance) ? `${offlineSessions(entry).some((item) => item.start && !item.end && item.reason === "Admin Pause") ? `<button class="icon-button row-action admin-pause-action is-resume" data-admin-resume="${member.id}" data-date="${date}" title="Resume Timer" aria-label="Resume ${member.name} timer"><i data-lucide="play"></i></button>` : `<button class="icon-button row-action admin-pause-action" data-admin-pause="${member.id}" data-date="${date}" title="Pause Timer" aria-label="Pause ${member.name} timer"><i data-lucide="pause"></i></button>`}<button class="icon-button row-action quick-checkout-action" data-admin-checkout="${member.id}" data-date="${date}" title="Admin Check Out Now" aria-label="Check out ${member.name} now"><i data-lucide="log-out"></i></button>` : ""}<button class="icon-button row-action" data-edit="${member.id}" data-date="${date}" title="Edit" aria-label="Edit ${member.name}"><i data-lucide="pencil"></i></button></div>` : ""}</td>
-  </tr>`).join("") || `<tr><td colspan="11">No employees found.</td></tr>`;
+  </tr>`).join("") || `<tr><td colspan="12">No employees found.</td></tr>`;
 }
 
 function entriesForMonth(month) { return Object.values(state.entries).filter((entry) => entry.date.startsWith(month)); }
@@ -1237,9 +1240,7 @@ function reportRows(period) {
     const present = attendanceEntries.filter((entry) => entry.attendance === "Present").length;
     const grossLateMinutes = attendanceEntries.reduce((sum, entry) => sum + combinedLateMinutes(entry), 0);
     const rawOvertimeMinutes = Math.round(finalized.reduce((sum, entry) => sum + rawOvertimeEntryHours(entry, false), 0) * 60);
-    const overtimeCreditMinutes = Math.min(rawOvertimeMinutes, grossLateMinutes);
-    const overtime = Math.max(0, rawOvertimeMinutes - grossLateMinutes) / 60;
-    const adjustedLateMinutes = Math.max(0, grossLateMinutes - rawOvertimeMinutes);
+    const overtime = rawOvertimeMinutes / 60;
     return {
       member,
       present,
@@ -1252,8 +1253,6 @@ function reportRows(period) {
       regular: Math.max(0, total - overtime),
       overtime,
       grossLateMinutes,
-      adjustedLateMinutes,
-      overtimeCreditMinutes,
       late: attendanceEntries.filter((entry) => entry.attendance === "Present" && entry.morningIn && minutesAt(entry.morningIn) > minutesAt(scheduledStart(entry.date)) && minutesAt(entry.morningIn) <= minutesAt(scheduledCutoff(entry.date))).length,
       onTime: attendanceEntries.filter((entry) => entry.attendance === "Present" && entry.morningIn && minutesAt(entry.morningIn) <= minutesAt(scheduledStart(entry.date))).length,
       afterCutoff: attendanceEntries.filter((entry) => entry.attendance === "Present" && minutesAt(entry.morningIn) > minutesAt(scheduledCutoff(entry.date))).length,
@@ -1275,7 +1274,7 @@ function renderReports() {
   const totals = rows.reduce((a, r) => ({ present: a.present + r.present, hours: a.hours + r.total, away: a.away + r.away, overtime: a.overtime + r.overtime }), { present: 0, hours: 0, away: 0, overtime: 0 });
   const ownRow = !isAdmin() ? rows.find((row) => row.member.id === session?.memberId) : null;
   const cards = ownRow
-    ? [["My working days", ownRow.present, "days"], ["My work hours", formatHours(ownRow.total), month], ["My overall late", formatHours(ownRow.grossLateMinutes / 60), `Morning ${formatHours(ownRow.lateMinutes / 60)} · Lunch ${formatHours(ownRow.lunchLateMinutes / 60)}`], ["My overtime", formatHours(ownRow.overtime), "After late deduction"]]
+    ? [["My working days", ownRow.present, "days"], ["My work hours", formatHours(ownRow.total), month], ["My overall late", formatHours(ownRow.grossLateMinutes / 60), `Morning ${formatHours(ownRow.lateMinutes / 60)} · Lunch ${formatHours(ownRow.lunchLateMinutes / 60)}`], ["My overtime", formatHours(ownRow.overtime), "After 8 effective hours"]]
     : [["Total present days", totals.present, "days"], ["Total work hours", formatHours(totals.hours), ""], ["Total away time", formatHours(totals.away), ""], ["Total overtime", formatHours(totals.overtime), ""]];
   el("reportStats").innerHTML = cards.map(([label, value, unit]) => `<article class="stat-card"><div><p>${label}</p><strong>${value}</strong><small>${unit}</small></div></article>`).join("");
   const [yearNumber, monthNumber] = month.split("-").map(Number);
@@ -1304,20 +1303,20 @@ function renderLateOverview() {
   const month = el("lateOverviewMonth").value || currentMonth();
   const rows = reportRows(month).map((row) => ({
     ...row,
-    combinedLateMinutes: row.adjustedLateMinutes,
+    combinedLateMinutes: row.grossLateMinutes,
     combinedLateEvents: row.lateArrivalDays + row.lunchLateDays,
   })).sort((a, b) => b.combinedLateMinutes - a.combinedLateMinutes || b.combinedLateEvents - a.combinedLateEvents || a.member.name.localeCompare(b.member.name));
   const totalMorningLateMinutes = rows.reduce((sum, row) => sum + row.lateMinutes, 0);
   const totalLunchLateMinutes = rows.reduce((sum, row) => sum + row.lunchLateMinutes, 0);
   const overallLateMinutes = totalMorningLateMinutes + totalLunchLateMinutes;
-  const remainingLateMinutes = rows.reduce((sum, row) => sum + row.adjustedLateMinutes, 0);
+  const totalOvertime = rows.reduce((sum, row) => sum + row.overtime, 0);
   const totalAttendedDays = rows.reduce((sum, row) => sum + row.present, 0);
   const mostLateRow = rows.find((row) => row.combinedLateMinutes > 0);
-  const cards = [["Overall late hours", formatHours(overallLateMinutes / 60), "Morning and lunch late combined"], ["Late remaining", formatHours(remainingLateMinutes / 60), "After overtime has been deducted"], ["Morning late", formatHours(totalMorningLateMinutes / 60), `${totalAttendedDays} attended days checked`], ["Lunch return late", formatHours(totalLunchLateMinutes / 60), "Time beyond the allowed lunch break"]];
+  const cards = [["Overall late hours", formatHours(overallLateMinutes / 60), "Morning and lunch late combined"], ["Overtime", formatHours(totalOvertime), "Separate from late"], ["Morning late", formatHours(totalMorningLateMinutes / 60), `${totalAttendedDays} attended days checked`], ["Lunch return late", formatHours(totalLunchLateMinutes / 60), "Time beyond the allowed lunch break"]];
   el("lateOverviewStats").innerHTML = cards.map(([label, value, note]) => `<article class="stat-card"><div><p>${label}</p><strong>${value}</strong><small>${escapeHtml(note)}</small></div></article>`).join("");
   el("monthlyPunctualityList").innerHTML = rows.map((row) => {
     const detail = `${row.lateArrivalDays} morning late · ${row.lunchLateDays} lunch late`;
-    return `<div class="punctuality-overview-row late-time-row"><div class="punctuality-person">${avatar(row.member)}<div><strong>${escapeHtml(row.member.name)}</strong><small>${accountCode(row.member)} · ${row.present} attended days · ${detail}</small></div></div><div class="punctuality-metric morning-late"><span>Morning late</span><strong>${formatHours(row.lateMinutes / 60)}</strong></div><div class="punctuality-metric lunch-late"><span>Lunch late</span><strong>${formatHours(row.lunchLateMinutes / 60)}</strong></div><div class="punctuality-metric total-late"><span>Total late</span><strong>${formatHours(row.grossLateMinutes / 60)}</strong></div><div class="punctuality-metric remaining-late"><span>Late remaining</span><strong>${formatHours(row.combinedLateMinutes / 60)}</strong></div></div>`;
+    return `<div class="punctuality-overview-row late-time-row"><div class="punctuality-person">${avatar(row.member)}<div><strong>${escapeHtml(row.member.name)}</strong><small>${accountCode(row.member)} · ${row.present} attended days · ${detail}</small></div></div><div class="punctuality-metric morning-late"><span>Morning late</span><strong>${formatHours(row.lateMinutes / 60)}</strong></div><div class="punctuality-metric lunch-late"><span>Lunch late</span><strong>${formatHours(row.lunchLateMinutes / 60)}</strong></div><div class="punctuality-metric total-late"><span>Total late</span><strong>${formatHours(row.grossLateMinutes / 60)}</strong></div><div class="punctuality-metric overtime-time"><span>Overtime</span><strong>${formatHours(row.overtime)}</strong></div></div>`;
   }).join("");
 }
 
@@ -3029,11 +3028,11 @@ function exportCsv() {
 
 function exportLateOverviewCsv() {
   const month = el("lateOverviewMonth").value || currentMonth();
-  const header = ["Account Code", "Employee Name", "Attended Days", "Morning Late Time", "Morning Late Minutes", "Morning Late Days", "Lunch Late Time", "Lunch Late Minutes", "Lunch Late Days", "Gross Late Time", "Gross Late Minutes", "Overtime Adjustment", "Net Late Time", "Net Late Minutes"];
+  const header = ["Account Code", "Employee Name", "Attended Days", "Morning Late Time", "Morning Late Minutes", "Morning Late Days", "Lunch Late Time", "Lunch Late Minutes", "Lunch Late Days", "Total Late Time", "Total Late Minutes", "Overtime"];
   const rows = [...reportRows(month)]
-    .sort((a, b) => b.adjustedLateMinutes - a.adjustedLateMinutes || a.member.name.localeCompare(b.member.name))
+    .sort((a, b) => b.grossLateMinutes - a.grossLateMinutes || a.member.name.localeCompare(b.member.name))
     .map((row) => {
-      return [accountCode(row.member), row.member.name, row.present, formatHours(row.lateMinutes / 60), row.lateMinutes, row.lateArrivalDays, formatHours(row.lunchLateMinutes / 60), row.lunchLateMinutes, row.lunchLateDays, formatHours(row.grossLateMinutes / 60), row.grossLateMinutes, formatHours(row.overtimeCreditMinutes / 60), formatHours(row.adjustedLateMinutes / 60), row.adjustedLateMinutes];
+      return [accountCode(row.member), row.member.name, row.present, formatHours(row.lateMinutes / 60), row.lateMinutes, row.lateArrivalDays, formatHours(row.lunchLateMinutes / 60), row.lunchLateMinutes, row.lunchLateDays, formatHours(row.grossLateMinutes / 60), row.grossLateMinutes, formatHours(row.overtime)];
     });
   const csv = [header, ...rows].map((row) => row.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(",")).join("\n");
   const link = document.createElement("a");
@@ -3137,6 +3136,8 @@ function updateClock() {
     if (el("lunchBreakLive")) el("lunchBreakLive").textContent = formatHeroDuration(sessions.lunch);
     if (el("afternoonWorkLive")) el("afternoonWorkLive").textContent = formatHeroDuration(sessions.afternoon);
     if (el("personalOutLive")) el("personalOutLive").textContent = formatHeroDuration(sessions.personal);
+    if (el("dailyLateLive")) el("dailyLateLive").textContent = formatHeroDuration(combinedLateMinutes(liveEntry) / 60);
+    if (el("dailyOvertimeLive")) el("dailyOvertimeLive").textContent = formatHeroDuration(hero.overtime);
     if (el("heroProgressRing")) el("heroProgressRing").style.setProperty("--work-progress", `${hero.progress * 3.6}deg`);
     if (el("heroRemainingTime")) el("heroRemainingTime").textContent = formatHeroDuration(hero.remaining);
     if (el("heroStatus")) el("heroStatus").textContent = hero.label;

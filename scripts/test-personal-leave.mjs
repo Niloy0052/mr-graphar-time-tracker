@@ -33,4 +33,19 @@ assert.throws(() => check(entry,{...entry,personalBreaks:[]}), {status:409});
 assert.throws(() => check(entry,{...entry,personalBreaks:[{...session,end:''}]}), {status:409});
 assert.doesNotThrow(() => check({...entry,personalBreaks:[{...session,end:''}]},entry));
 assert.doesNotThrow(() => check(entry,entry));
+
+const overtimeContext = vm.createContext({
+  DAILY_OVERTIME_THRESHOLD_HOURS: 8,
+  entryHours: () => 10,
+  lateArrivalMinutes: () => 90,
+  lunchLateMinutes: () => 30,
+  Math,
+});
+for (const name of ['rawOvertimeEntryHours', 'combinedLateMinutes', 'overtimeEntryHours', 'netLateMinutes']) {
+  const start = source.indexOf(`function ${name}(`);
+  const end = source.indexOf('\n}', start) + 2;
+  vm.runInContext(source.slice(start, end), overtimeContext);
+}
+assert.equal(overtimeContext.overtimeEntryHours({}, false), 2, 'overtime remains after 8 effective hours');
+assert.equal(overtimeContext.netLateMinutes({}, false), 120, 'late remains separate from overtime');
 console.log('Personal Out protection and half-day work calculations passed');
