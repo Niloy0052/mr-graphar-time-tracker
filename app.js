@@ -1636,7 +1636,7 @@ function linkifySubscriptionNote(value = "") {
     const url = part.replace(/[),.;!?]+$/, "");
     const trailing = part.slice(url.length);
     const host = url.replace(/^https?:\/\//i, "").split(/[/?#]/)[0].replace(/^www\./i, "") || "Direct access";
-    return `<div class="subscription-direct-link"><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" title="Open ${escapeHtml(url)}"><span class="subscription-direct-link-icon"><i data-lucide="external-link"></i></span><span><strong>Open Direct Link</strong><small>${escapeHtml(host)}</small><em>${escapeHtml(url)}</em></span></a><button type="button" class="subscription-copy-link" data-copy-subscription-link="${escapeHtml(url)}" title="Copy complete link"><i data-lucide="copy"></i><span>Copy Link</span></button></div>${escapeHtml(trailing)}`;
+    return `<div class="subscription-direct-link"><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" title="Open ${escapeHtml(url)}"><span class="subscription-direct-link-icon"><i data-lucide="external-link"></i></span><span><strong>${escapeHtml(host)}</strong><small>Open link</small></span></a><button type="button" class="subscription-copy-link" data-copy-subscription-link="${escapeHtml(url)}" title="Copy complete link"><i data-lucide="copy"></i><span>Copy</span></button></div>${escapeHtml(trailing)}`;
   }).join("").replace(/\n/g, "<br>");
 }
 

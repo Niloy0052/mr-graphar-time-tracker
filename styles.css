@@ -1420,3 +1420,14 @@ textarea:focus {
 @media (max-width:520px) { .birthday-list { grid-template-columns:1fr; }.report-attachment-field { grid-template-columns:1fr; }.report-attachment-button { justify-content:center; }.report-attachment-preview { grid-column:1; } }
 @media (max-width:620px) { .account-birthday-card { grid-template-columns:1fr; }.account-birthday-icon { display:none; }.birthday-guidance { grid-column:1; }.account-birthday-card .primary-button { width:100%; justify-content:center; } }
 @media (max-width:620px) { .subscription-direct-link { grid-template-columns:1fr; }.subscription-copy-link { width:100%; }.notice-page-heading { padding:16px; align-items:flex-start; }.notice-page-heading-icon { width:44px; height:44px; }.employee-notice-panel { min-height:270px; padding:15px; }.employee-notice-content { padding:18px; grid-template-columns:1fr; }.employee-notice-art { width:48px; height:48px; }.employee-notice-content p { font-size:15px; } }
+.subscription-note { min-height:0; padding:11px 12px; }
+.subscription-direct-link { width:min(100%,340px); min-height:0; margin:6px 0; padding:6px; grid-template-columns:minmax(0,1fr) auto; gap:6px; border-radius:8px; box-shadow:none; }
+.subscription-direct-link:hover { transform:none; }
+.subscription-direct-link > a { grid-template-columns:28px minmax(0,1fr); gap:8px; }
+.subscription-direct-link-icon { width:28px; height:28px; border-radius:7px; }
+.subscription-direct-link-icon svg { width:13px; height:13px; }
+.subscription-direct-link strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:9px; }
+.subscription-direct-link small { margin-top:1px; font-size:7px; }
+.subscription-copy-link { min-height:30px; padding:0 8px; gap:4px; border-radius:7px; font-size:8px; }
+.subscription-copy-link svg { width:12px; height:12px; }
+@media (max-width:620px) { .subscription-direct-link { width:100%; grid-template-columns:minmax(0,1fr) auto; }.subscription-copy-link { width:auto; } }
