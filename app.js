@@ -1600,7 +1600,7 @@ function renderSubscriptions() {
     <div class="subscription-date-grid"><div><span><i data-lucide="shopping-bag"></i>Purchased</span><strong>${record.purchaseDate ? formatStoredDate(normalizedRecordDate(record.purchaseDate)) : "Not recorded"}</strong></div><div><span><i data-lucide="calendar-days"></i>Expires</span><strong>${record.expiry ? formatStoredDate(normalizedRecordDate(record.expiry)) : "No expiry"}</strong></div></div>
     <div class="subscription-expiry-state ${expiryInfo.tone}"><i data-lucide="timer"></i>${expiryInfo.label}</div>
     <div class="subscription-meta"><span><i data-lucide="users"></i>${record.everyone ? "Everyone" : `${record.members?.length || 0} employees`}</span></div>
-    ${record.note ? `<p class="subscription-note">${escapeHtml(record.note)}</p>` : ""}
+    ${record.note ? `<div class="subscription-note">${linkifySubscriptionNote(record.note)}</div>` : ""}
     ${subscriptionAttachmentsFromRecord(record).map((file) => `<a class="subscription-card-attachment" href="${escapeHtml(file.data)}" download="${escapeHtml(file.name || "subscription-file")}"><i data-lucide="paperclip"></i><span><strong>${escapeHtml(file.name || "Attached file")}</strong><small>Open or download</small></span></a>`).join("")}
     ${isAdmin() ? `<button class="secondary-button edit-subscription" data-edit-subscription="${record.id}"><i data-lucide="pencil"></i> Edit</button>` : ""}
   </article>`; };
@@ -1623,6 +1623,15 @@ function openSubscriptionDialog(id = "") {
 
 function escapeHtml(value = "") {
   return String(value).replace(/[&<>'"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" }[char]));
+}
+
+function linkifySubscriptionNote(value = "") {
+  return String(value).split(/(https?:\/\/[^\s<>"']+)/gi).map((part) => {
+    if (!/^https?:\/\//i.test(part)) return escapeHtml(part);
+    const url = part.replace(/[),.;!?]+$/, "");
+    const trailing = part.slice(url.length);
+    return `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(url)}</a>${escapeHtml(trailing)}`;
+  }).join("").replace(/\n/g, "<br>");
 }
 
 function joiningDuration(joinDate = "") {
