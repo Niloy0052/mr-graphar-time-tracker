@@ -168,7 +168,7 @@ function renderRequestNotification(announce = false) {
   requestNotificationsReady = true;
 }
 
-const pageTitles = { checkin: "Time Clock", reports: "Monthly Timesheet", lateoverview: "Late Overview", workreports: "Daily Work Reports", worknotes: "My Work Notes", captures: "Work Screenshots", inputactivity: "Keyboard & Mouse Activity", leave: "Leave Register", schedule: "Office Schedule", account: "My Account", requests: "Requests", overview: "Today's Office", attendance: "Daily Report", expenses: "Expenses", subscriptions: "Subscription Access" };
+const pageTitles = { checkin: "Time Clock", notices: "Office Notice", reports: "Monthly Timesheet", lateoverview: "Late Overview", workreports: "Daily Work Reports", worknotes: "My Work Notes", captures: "Work Screenshots", inputactivity: "Keyboard & Mouse Activity", leave: "Leave Register", schedule: "Office Schedule", account: "My Account", requests: "Requests", overview: "Today's Office", attendance: "Daily Report", expenses: "Expenses", subscriptions: "Subscription Access" };
 let selectedSelfMemberId = null;
 let punchActionBusy = false;
 let pendingReportScreenshots = [];
@@ -1635,10 +1635,27 @@ function linkifySubscriptionNote(value = "") {
     if (!/^https?:\/\//i.test(part)) return escapeHtml(part);
     const url = part.replace(/[),.;!?]+$/, "");
     const trailing = part.slice(url.length);
-    let host = "Direct access";
-    try { host = new URL(url).hostname.replace(/^www\./i, ""); } catch { /* Keep the safe fallback label. */ }
-    return `<a class="subscription-direct-link" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" title="Open ${escapeHtml(url)}"><span class="subscription-direct-link-icon"><i data-lucide="external-link"></i></span><span><strong>Open Direct Link</strong><small>${escapeHtml(host)}</small><em>${escapeHtml(url)}</em></span><i data-lucide="arrow-up-right"></i></a>${escapeHtml(trailing)}`;
+    const host = url.replace(/^https?:\/\//i, "").split(/[/?#]/)[0].replace(/^www\./i, "") || "Direct access";
+    return `<div class="subscription-direct-link"><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" title="Open ${escapeHtml(url)}"><span class="subscription-direct-link-icon"><i data-lucide="external-link"></i></span><span><strong>Open Direct Link</strong><small>${escapeHtml(host)}</small><em>${escapeHtml(url)}</em></span></a><button type="button" class="subscription-copy-link" data-copy-subscription-link="${escapeHtml(url)}" title="Copy complete link"><i data-lucide="copy"></i><span>Copy Link</span></button></div>${escapeHtml(trailing)}`;
   }).join("").replace(/\n/g, "<br>");
+}
+
+async function copyText(value = "") {
+  const text = String(value);
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const input = document.createElement("textarea");
+  input.value = text;
+  input.setAttribute("readonly", "");
+  input.style.position = "fixed";
+  input.style.opacity = "0";
+  document.body.appendChild(input);
+  input.select();
+  const copied = document.execCommand("copy");
+  input.remove();
+  if (!copied) throw new Error("Copy was not available");
 }
 
 function joiningDuration(joinDate = "") {
@@ -2171,6 +2188,15 @@ function renderWorkNotes() {
   refreshIcons();
 }
 
+function renderNotices() {
+  const panel = el("employeeNoticePanel");
+  if (!panel) return;
+  const notice = String(workflow.officeNotice || "").trim();
+  const updated = new Date(workflow.officeNoticeUpdatedAt || "");
+  const updatedText = Number.isNaN(updated.getTime()) ? "Office administration" : `Updated ${updated.toLocaleString("en-BD", { timeZone: TIME_ZONE, day: "2-digit", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" })}`;
+  panel.innerHTML = notice ? `<div class="employee-notice-status"><span></span>Current notice</div><div class="employee-notice-content"><span class="employee-notice-art"><i data-lucide="bell-ring"></i></span><div><p>${escapeHtml(notice).replace(/\n/g, "<br>")}</p><small><i data-lucide="clock-3"></i>${escapeHtml(updatedText)}</small></div></div>` : `<div class="employee-notice-empty"><span><i data-lucide="bell-off"></i></span><strong>No new office notice</strong><p>New announcements and reminders will appear here.</p></div>`;
+}
+
 async function loadWorkNotes() {
   if (isAdmin() || !el("workNoteList")) return;
   if (!API_MODE) { workNotes = JSON.parse(localStorage.getItem("mr-graphar-work-notes") || "[]"); renderWorkNotes(); return; }
@@ -2188,7 +2214,7 @@ async function loadWorkNotes() {
 
 function populateMemberSelect() { el("entryMember").innerHTML = state.members.map((m) => `<option value="${m.id}">${memberCodePrefix(m)}${m.name}</option>`).join(""); }
 
-function renderAll() { renderSelfCheckin(); renderStats(); renderBirthdays(); renderOverviewMembers(); renderCoverage(); renderActivities(); renderAttendance(); renderReports(); renderLateOverview(); renderOverall(); renderWorkReports(); renderLeave(); renderSchedule(); renderTeam(); renderAccount(); renderRequests(); renderRequestNotification(); renderExpenses(); renderSubscriptions(); populateMemberSelect(); populateCaptureMembers(); populateActivityMembers(); refreshIcons(); }
+function renderAll() { renderSelfCheckin(); renderStats(); renderBirthdays(); renderOverviewMembers(); renderCoverage(); renderActivities(); renderAttendance(); renderReports(); renderLateOverview(); renderOverall(); renderWorkReports(); renderLeave(); renderSchedule(); renderTeam(); renderAccount(); renderNotices(); renderRequests(); renderRequestNotification(); renderExpenses(); renderSubscriptions(); populateMemberSelect(); populateCaptureMembers(); populateActivityMembers(); refreshIcons(); }
 
 function switchView(view) {
   if (isAdmin() && view === "worknotes") view = "overview";
@@ -2201,6 +2227,7 @@ function switchView(view) {
   el("addEntryButton").hidden = !isAdmin() || view === "checkin";
   closeDrawer();
   if (view === "reports") renderReports();
+  if (view === "notices") renderNotices();
   if (view === "lateoverview") renderLateOverview();
   if (view === "overall") renderOverall();
   if (view === "workreports") renderWorkReports();
@@ -2291,6 +2318,7 @@ function bindEvents() {
       const notice = el("officeNoticeText").value.trim();
       if (API_MODE) await apiFetch("/api/admin/office-notice", { method: "PUT", body: JSON.stringify({ notice }) });
       workflow.officeNotice = notice;
+      workflow.officeNoticeUpdatedAt = new Date().toISOString();
       if (!API_MODE) { state.workflow = workflow; saveState(); }
       showToast("Office notice saved");
     } catch (error) { showToast(error.message); }
@@ -2627,6 +2655,11 @@ function bindEvents() {
       };
       remove().catch((error) => showToast(error.message));
     }
+    const copySubscriptionLink = event.target.closest("[data-copy-subscription-link]");
+    if (copySubscriptionLink) {
+      copyText(copySubscriptionLink.dataset.copySubscriptionLink || "").then(() => showToast("Complete link copied")).catch(() => showToast("Copy was not available"));
+      return;
+    }
     const editExpenseButton = event.target.closest("[data-edit-expense]");
     if (editExpenseButton) editExpense(editExpenseButton.dataset.editExpense);
     const editSubscriptionButton = event.target.closest("[data-edit-subscription]");
@@ -2641,7 +2674,7 @@ function bindEvents() {
       value.dataset.showing = String(!showing);
     }
     const copyCredential = event.target.closest(".copy-credential");
-    if (copyCredential) navigator.clipboard.writeText(copyCredential.dataset.copyValue || "").then(() => showToast("Copied securely")).catch(() => showToast("Copy was not available"));
+    if (copyCredential) copyText(copyCredential.dataset.copyValue || "").then(() => showToast("Copied securely")).catch(() => showToast("Copy was not available"));
   });
   document.addEventListener("change", (event) => {
     const progressNoteId = event.target?.dataset?.workNoteProgress;

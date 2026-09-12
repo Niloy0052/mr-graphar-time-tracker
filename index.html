@@ -50,6 +50,9 @@
           <button class="nav-item employee-only active" data-view="checkin">
             <span class="nav-symbol"><i data-lucide="clock-3"></i></span><span>Time Clock</span>
           </button>
+          <button class="nav-item employee-only" data-view="notices">
+            <span class="nav-symbol"><i data-lucide="megaphone"></i></span><span>Office Notice</span>
+          </button>
           <button class="nav-item admin-only" data-view="attendance">
             <span class="nav-symbol"><i data-lucide="calendar-check-2"></i></span><span>Daily Attendance</span>
           </button>
@@ -475,6 +478,14 @@
                 <div class="dialog-actions"><button class="danger-text-button" type="button" id="deleteSubscription" hidden>Delete</button><button class="secondary-button" type="button" id="cancelSubscription">Cancel</button><button class="primary-button" type="submit"><i data-lucide="save"></i> Save Subscription</button></div>
               </form>
             </dialog>
+          </section>
+
+          <section class="view" id="noticesView">
+            <div class="notice-page-heading">
+              <div class="notice-page-heading-icon"><i data-lucide="megaphone"></i></div>
+              <div><p class="eyebrow">OFFICE ANNOUNCEMENT</p><h2>Office Notice</h2><p>Important updates and reminders shared by the office administrator.</p></div>
+            </div>
+            <section class="panel employee-notice-panel" id="employeeNoticePanel"></section>
           </section>
 
           <section class="view" id="worknotesView">

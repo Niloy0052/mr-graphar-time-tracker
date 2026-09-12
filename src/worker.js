@@ -648,8 +648,8 @@ async function loadWorkflow(env, auth) {
   const scheduleRows = await env.DB.prepare(`SELECT id, date, name, day_type, start_time, end_time, check_in_cutoff
     FROM holidays ORDER BY date DESC LIMIT 500`).all();
   const settings = await env.DB.prepare("SELECT weekly_off_days FROM settings WHERE id = 1").first();
-  const notice = await env.DB.prepare("SELECT meta_value FROM app_meta WHERE meta_key = 'office_notice'").first();
-  return { requests: requestRows.results, holidays: scheduleRows.results, officeNotice: notice?.meta_value || "", weeklyOffDays: String(settings?.weekly_off_days || "5").split(",").filter(Boolean) };
+  const notice = await env.DB.prepare("SELECT meta_value, updated_at FROM app_meta WHERE meta_key = 'office_notice'").first();
+  return { requests: requestRows.results, holidays: scheduleRows.results, officeNotice: notice?.meta_value || "", officeNoticeUpdatedAt: notice?.updated_at || "", weeklyOffDays: String(settings?.weekly_off_days || "5").split(",").filter(Boolean) };
 }
 
 async function desktopStatus(env, auth) {
