@@ -1584,7 +1584,12 @@ function resizeSubscriptionLogo(file) {
 }
 function renderSubscriptions() {
   if (!el("activeSubscriptionGrid") || !el("expiredSubscriptionGrid")) return;
-  const records = businessData.subscriptions || [];
+  const newestSubscriptionFirst = (left, right) => {
+    const leftDate = normalizedRecordDate(left.purchaseDate) || "0000-00-00";
+    const rightDate = normalizedRecordDate(right.purchaseDate) || "0000-00-00";
+    return rightDate.localeCompare(leftDate) || Number(right.id || 0) - Number(left.id || 0);
+  };
+  const records = [...(businessData.subscriptions || [])].sort(newestSubscriptionFirst);
   const isExpired = (record) => record.status === "Expired" || subscriptionExpiryInfo(record.expiry).tone === "expired";
   const expiredRecords = records.filter(isExpired);
   const activeRecords = records.filter((record) => !isExpired(record));
@@ -1630,7 +1635,9 @@ function linkifySubscriptionNote(value = "") {
     if (!/^https?:\/\//i.test(part)) return escapeHtml(part);
     const url = part.replace(/[),.;!?]+$/, "");
     const trailing = part.slice(url.length);
-    return `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(url)}</a>${escapeHtml(trailing)}`;
+    let host = "Direct access";
+    try { host = new URL(url).hostname.replace(/^www\./i, ""); } catch { /* Keep the safe fallback label. */ }
+    return `<a class="subscription-direct-link" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" title="Open ${escapeHtml(url)}"><span class="subscription-direct-link-icon"><i data-lucide="external-link"></i></span><span><strong>Open Direct Link</strong><small>${escapeHtml(host)}</small><em>${escapeHtml(url)}</em></span><i data-lucide="arrow-up-right"></i></a>${escapeHtml(trailing)}`;
   }).join("").replace(/\n/g, "<br>");
 }
 

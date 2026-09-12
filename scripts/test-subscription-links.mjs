@@ -13,7 +13,10 @@ for (const name of ["escapeHtml", "linkifySubscriptionNote"]) {
 const rendered = context.linkifySubscriptionNote("Open https://2fa.live.\n<script>alert(1)</script>");
 assert.match(rendered, /href="https:\/\/2fa\.live"/);
 assert.match(rendered, /target="_blank"/);
-assert.match(rendered, /https:\/\/2fa\.live<\/a>\./);
+assert.match(rendered, /Open Direct Link/);
+assert.match(rendered, /2fa\.live/);
+assert.match(rendered, /https:\/\/2fa\.live/);
+assert.match(rendered, /<\/a>\./);
 assert.doesNotMatch(rendered, /<script>/);
 assert.doesNotMatch(context.linkifySubscriptionNote("javascript:alert(1)"), /<a /);
 console.log("Subscription note link tests passed");

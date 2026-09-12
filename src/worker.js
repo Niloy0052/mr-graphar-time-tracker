@@ -321,6 +321,7 @@ async function ensureFeatureTables(env) {
   await runOptionalMigration(env.DB.prepare("ALTER TABLE shared_subscriptions ADD COLUMN attachment_data MEDIUMTEXT NULL AFTER logo_data"), true);
   await runOptionalMigration(env.DB.prepare("ALTER TABLE shared_subscriptions ADD COLUMN attachment_name VARCHAR(180) NOT NULL DEFAULT '' AFTER attachment_data"), true);
   await runOptionalMigration(env.DB.prepare("ALTER TABLE shared_subscriptions ADD COLUMN attachment_type VARCHAR(100) NOT NULL DEFAULT '' AFTER attachment_name"), true);
+  await runOptionalMigration(env.DB.prepare("ALTER TABLE shared_subscriptions MODIFY usage_note TEXT NOT NULL"), true);
   await runOptionalMigration(env.DB.prepare("ALTER TABLE users ADD COLUMN avatar_data MEDIUMTEXT NULL AFTER color"), true);
   await runOptionalMigration(env.DB.prepare("ALTER TABLE users ADD COLUMN birth_date DATE NULL AFTER avatar_data"), true);
   await runOptionalMigration(env.DB.prepare("ALTER TABLE users ADD COLUMN join_date DATE NULL AFTER birth_date"), true);
@@ -1497,13 +1498,14 @@ function subscriptionPayload(body) {
   const attachmentData = attachments.length ? JSON.stringify(attachments) : "";
   if (attachmentData.length > 13_500_000) throw new HttpError(400, "All attachments together must be 10 MB or smaller.");
   const secret = String(body.secret || "").slice(0, 240);
-  if (!login && !secret && !attachments.length) throw new HttpError(400, "Add a login, password/instruction, or attachment.");
-  return { name, login, status, members, logo, attachments, attachmentData, attachmentName: "", attachmentType: "", purchaseDate: validDate(body.purchaseDate) ? body.purchaseDate : null, expiry: validDate(body.expiry) ? body.expiry : null, note: cleanString(body.note, 240), everyone: Boolean(body.everyone), secret };
+  const note = cleanString(body.note, 1000);
+  if (!login && !secret && !attachments.length && !note) throw new HttpError(400, "Add a direct link, login, password/instruction, or attachment.");
+  return { name, login, status, members, logo, attachments, attachmentData, attachmentName: "", attachmentType: "", purchaseDate: validDate(body.purchaseDate) ? body.purchaseDate : null, expiry: validDate(body.expiry) ? body.expiry : null, note, everyone: Boolean(body.everyone), secret };
 }
 
 async function listSubscriptions(env, auth) {
   const rows = await env.DB.prepare(`SELECT id, service_name, logo_data, attachment_data, attachment_name, attachment_type, purchase_date, login_name, secret_cipher, expiry_date, status, usage_note, access_everyone, access_members_json, updated_at
-    FROM shared_subscriptions ORDER BY status = 'Expired', service_name, id`).all();
+    FROM shared_subscriptions ORDER BY status = 'Expired', COALESCE(purchase_date, '1000-01-01') DESC, id DESC`).all();
   const records = [];
   for (const row of rows.results) {
     let members = [];
