@@ -168,6 +168,31 @@ function renderRequestNotification(announce = false) {
   requestNotificationsReady = true;
 }
 
+function officeNoticeIdentity() {
+  const notice = String(workflow.officeNotice || "").trim();
+  if (!notice) return "";
+  return String(workflow.officeNoticeUpdatedAt || notice);
+}
+
+function officeNoticeSeenKey() {
+  return `mr-graphar-office-notice-seen:${session?.memberId || "employee"}`;
+}
+
+function renderNoticeNotification() {
+  const badge = el("noticeNotificationBadge");
+  if (!badge) return;
+  const identity = officeNoticeIdentity();
+  const unseen = Boolean(!isAdmin() && identity && localStorage.getItem(officeNoticeSeenKey()) !== identity);
+  badge.hidden = !unseen;
+  badge.setAttribute("aria-label", unseen ? "New office notice" : "No new office notice");
+}
+
+function markOfficeNoticeSeen() {
+  const identity = officeNoticeIdentity();
+  if (identity && !isAdmin()) localStorage.setItem(officeNoticeSeenKey(), identity);
+  renderNoticeNotification();
+}
+
 const pageTitles = { checkin: "Time Clock", notices: "Office Notice", reports: "Monthly Timesheet", lateoverview: "Late Overview", workreports: "Daily Work Reports", worknotes: "My Work Notes", captures: "Work Screenshots", inputactivity: "Keyboard & Mouse Activity", leave: "Leave Register", schedule: "Office Schedule", account: "My Account", requests: "Requests", overview: "Today's Office", attendance: "Daily Report", expenses: "Expenses", subscriptions: "Subscription Access" };
 let selectedSelfMemberId = null;
 let punchActionBusy = false;
@@ -2214,7 +2239,7 @@ async function loadWorkNotes() {
 
 function populateMemberSelect() { el("entryMember").innerHTML = state.members.map((m) => `<option value="${m.id}">${memberCodePrefix(m)}${m.name}</option>`).join(""); }
 
-function renderAll() { renderSelfCheckin(); renderStats(); renderBirthdays(); renderOverviewMembers(); renderCoverage(); renderActivities(); renderAttendance(); renderReports(); renderLateOverview(); renderOverall(); renderWorkReports(); renderLeave(); renderSchedule(); renderTeam(); renderAccount(); renderNotices(); renderRequests(); renderRequestNotification(); renderExpenses(); renderSubscriptions(); populateMemberSelect(); populateCaptureMembers(); populateActivityMembers(); refreshIcons(); }
+function renderAll() { renderSelfCheckin(); renderStats(); renderBirthdays(); renderOverviewMembers(); renderCoverage(); renderActivities(); renderAttendance(); renderReports(); renderLateOverview(); renderOverall(); renderWorkReports(); renderLeave(); renderSchedule(); renderTeam(); renderAccount(); renderNotices(); renderNoticeNotification(); renderRequests(); renderRequestNotification(); renderExpenses(); renderSubscriptions(); populateMemberSelect(); populateCaptureMembers(); populateActivityMembers(); refreshIcons(); }
 
 function switchView(view) {
   if (isAdmin() && view === "worknotes") view = "overview";
@@ -2227,7 +2252,7 @@ function switchView(view) {
   el("addEntryButton").hidden = !isAdmin() || view === "checkin";
   closeDrawer();
   if (view === "reports") renderReports();
-  if (view === "notices") renderNotices();
+  if (view === "notices") { renderNotices(); markOfficeNoticeSeen(); }
   if (view === "lateoverview") renderLateOverview();
   if (view === "overall") renderOverall();
   if (view === "workreports") renderWorkReports();
@@ -3148,9 +3173,11 @@ async function refreshServerData() {
     state = result.state; normalizeMembers();
     await refreshWorkflowData();
     renderRequestNotification(true);
+    renderNoticeNotification();
     const activeView = document.querySelector(".view.active")?.id;
     if (activeView === "overviewView" && isAdmin()) { renderStats(); renderOverviewMembers(); renderCoverage(); renderActivities(); renderLeave(); }
     else if (activeView === "checkinView") renderSelfCheckin();
+    else if (activeView === "noticesView") { renderNotices(); markOfficeNoticeSeen(); }
     else if (activeView === "attendanceView") renderAttendance();
     else if (activeView === "workreportsView") renderWorkReports();
     else if (activeView === "leaveView") renderLeave();
