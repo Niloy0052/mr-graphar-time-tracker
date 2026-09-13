@@ -9,7 +9,7 @@
     <meta http-equiv="Expires" content="0" />
     <title>MR GRAPHAR | Employee Time Tracker</title>
     <link rel="icon" type="image/png" href="assets/mr-graphar-logo.png" />
-    <link rel="stylesheet" href="styles.css?v=20260913-27" />
+    <link rel="stylesheet" href="styles.css?v=20260913-28" />
   </head>
   <body class="booting">
     <div class="app-loading" id="appLoading" role="status" aria-live="polite">
@@ -581,6 +581,7 @@
                 <div class="complaint-form-side">
                   <div class="complaint-form-selects"><label class="field"><span>Category</span><select id="complaintCategory"><option>App / Website</option><option>Attendance</option><option>Salary / Expense</option><option>Office</option><option>Subscription</option><option>Other</option></select></label><label class="field"><span>Priority</span><select id="complaintPriority"><option>Normal</option><option>Urgent</option></select></label></div>
                   <div class="complaint-submitter" id="complaintSubmitter"></div>
+                  <label class="complaint-anonymous-option"><input type="checkbox" id="complaintAnonymous" /><span><strong>Submit anonymously</strong><small>Admin will not see your name or profile photo.</small></span><i data-lucide="user-round-x"></i></label>
                   <div class="complaint-attachment-field"><label class="secondary-button" for="complaintAttachment"><i data-lucide="paperclip"></i> Attach file</label><input type="file" id="complaintAttachment" accept="image/png,image/jpeg,image/webp,image/gif,text/plain,application/pdf" hidden /><span id="complaintAttachmentName">Optional · Max 2 MB</span></div>
                   <button class="primary-button complaint-submit-button" type="submit"><i data-lucide="send"></i> Send Complaint</button>
                 </div>
@@ -660,6 +661,6 @@
     </div>
     <div class="toast" id="toast" role="status"></div>
     <script src="lucide.min.js?v=20260720-25"></script>
-    <script src="app.js?v=20260913-31"></script>
+    <script src="app.js?v=20260913-32"></script>
   </body>
 </html>

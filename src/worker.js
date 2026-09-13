@@ -1425,7 +1425,7 @@ async function listComplaints(env, auth, url) {
     let item = {};
     try { item = JSON.parse(row.reason || "{}"); } catch {}
     return {
-      id: Number(row.id), employeeId: row.employee_id, employeeName: row.employee_name || row.employee_id,
+      id: Number(row.id), employeeId: row.employee_id, employeeName: auth.role === "admin" && item.anonymous ? "Anonymous Employee" : (row.employee_name || row.employee_id),
       title: item.title || "Complaint", category: item.category || row.request_type || "Other", priority: item.priority || row.leave_type || "Normal", details: item.details || "", anonymous: Boolean(item.anonymous),
       attachmentName: item.attachmentName || "", attachmentType: item.attachmentType || "", hasAttachment: Boolean(item.attachmentKey), status: item.status || "Submitted",
       adminReply: item.adminReply || "", createdAt: row.created_at, updatedAt: row.reviewed_at || row.created_at, adminUpdatedAt: item.adminUpdatedAt || "",
@@ -1444,7 +1444,7 @@ async function createComplaint(request, env, auth) {
   const category = COMPLAINT_CATEGORIES.includes(categoryValue) ? categoryValue : "Other";
   const priority = priorityValue === "Urgent" ? "Urgent" : "Normal";
   const title = cleanString(details.split(/[.!?\n]/)[0], 120) || `${category} complaint`;
-  const anonymous = false;
+  const anonymous = String(form.get("anonymous")) === "true";
   if (!details) throw new HttpError(400, "Describe the problem.");
   const file = form.get("attachment");
   let attachmentKey = "";

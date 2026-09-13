@@ -2272,9 +2272,10 @@ function renderComplaints() {
   const solved = complaintData.filter((item) => item.status === "Solved").length;
   el("complaintSummary").innerHTML = [["Total", complaintData.length, "messages-square"], ["Open", open, "circle-dot"], ["Urgent", urgent, "triangle-alert"], ["Solved", solved, "circle-check-big"]].map(([label, value, icon]) => `<article><i data-lucide="${icon}"></i><span>${label}</span><strong>${value}</strong></article>`).join("");
   el("complaintList").innerHTML = complaintData.length ? complaintData.map((item) => {
-    const member = memberById(item.employeeId) || { id: item.employeeId, name: item.employeeName || item.employeeId, color: "#087cf7", photo: "" };
-    const personName = isAdmin() ? (item.employeeName || member.name) : "You";
-    const personCode = accountCode(member) || member.id || "Employee";
+    const hiddenIdentity = isAdmin() && item.anonymous;
+    const member = hiddenIdentity ? { id: "", name: "Anonymous", color: "#7b8794", photo: "" } : (memberById(item.employeeId) || { id: item.employeeId, name: item.employeeName || item.employeeId, color: "#087cf7", photo: "" });
+    const personName = hiddenIdentity ? "Anonymous Employee" : (isAdmin() ? (item.employeeName || member.name) : "You");
+    const personCode = hiddenIdentity ? "Identity protected" : (accountCode(member) || member.id || "Employee");
     const attachment = item.hasAttachment ? `<a class="complaint-attachment-link" href="/api/complaints/${item.id}/attachment" target="_blank" rel="noopener"><i data-lucide="paperclip"></i><span><strong>${escapeHtml(item.attachmentName || "Attached file")}</strong><small>Open private attachment</small></span><i data-lucide="arrow-up-right"></i></a>` : "";
     const reply = item.adminReply ? `<div class="complaint-admin-reply"><span><i data-lucide="badge-check"></i>Admin response</span><p>${escapeHtml(item.adminReply).replace(/\n/g, "<br>")}</p></div>` : (!isAdmin() ? `<div class="complaint-awaiting-reply"><i data-lucide="clock-3"></i>Waiting for an admin response</div>` : "");
     const adminControls = isAdmin() ? `<div class="complaint-resolution"><label class="complaint-resolution-status"><span>Update status</span><select data-complaint-status="${item.id}">${["Submitted", "Reviewing", "In Progress", "Solved", "Archived"].map((status) => `<option${status === item.status ? " selected" : ""}>${status}</option>`).join("")}</select></label><label class="complaint-resolution-reply"><span>Reply to employee</span><textarea rows="2" maxlength="2000" data-complaint-reply="${item.id}" placeholder="Write an update or explain how this was resolved…">${escapeHtml(item.adminReply || "")}</textarea></label><button type="button" class="primary-button" data-save-complaint="${item.id}"><i data-lucide="send"></i> Send Update</button></div>` : "";
@@ -2445,11 +2446,12 @@ function bindEvents() {
       form.set("category", el("complaintCategory").value);
       form.set("priority", el("complaintPriority").value);
       form.set("details", el("complaintDetails").value.trim());
+      form.set("anonymous", String(el("complaintAnonymous").checked));
       const file = el("complaintAttachment").files?.[0];
       if (file) form.set("attachment", file);
       if (API_MODE) await apiUpload("/api/complaints", form);
       else {
-        const record = { id: Date.now(), employeeId: session.memberId, employeeName: memberById(session.memberId)?.name || "Employee", category: form.get("category"), priority: form.get("priority"), details: form.get("details"), anonymous: false, status: "Submitted", adminReply: "", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), adminUpdatedAt: "", hasAttachment: false };
+        const record = { id: Date.now(), employeeId: session.memberId, employeeName: memberById(session.memberId)?.name || "Employee", category: form.get("category"), priority: form.get("priority"), details: form.get("details"), anonymous: form.get("anonymous") === "true", status: "Submitted", adminReply: "", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), adminUpdatedAt: "", hasAttachment: false };
         complaintData.unshift(record); state.officeComplaints = complaintData; saveState();
       }
       event.target.reset();
