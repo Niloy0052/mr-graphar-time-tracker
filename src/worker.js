@@ -392,25 +392,14 @@ async function runOptionalMigration(statement, ignoreDuplicateColumn = false) {
 
 async function ensureComplaintTable(env) {
   if (complaintTableReady) return;
-  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS office_complaints (
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS office_complaint_records (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
     employee_id VARCHAR(10) NOT NULL,
-    title VARCHAR(120) NOT NULL,
-    category VARCHAR(40) NOT NULL DEFAULT 'Other',
-    priority VARCHAR(20) NOT NULL DEFAULT 'Normal',
-    details VARCHAR(2000) NOT NULL,
-    is_anonymous TINYINT UNSIGNED NOT NULL DEFAULT 0,
-    attachment_key VARCHAR(500) NOT NULL DEFAULT '',
-    attachment_name VARCHAR(180) NOT NULL DEFAULT '',
-    attachment_type VARCHAR(100) NOT NULL DEFAULT '',
-    status VARCHAR(30) NOT NULL DEFAULT 'Submitted',
-    admin_reply VARCHAR(2000) NOT NULL DEFAULT '',
+    payload_json MEDIUMTEXT NOT NULL,
     created_at VARCHAR(40) NOT NULL,
     updated_at VARCHAR(40) NOT NULL,
-    admin_updated_at VARCHAR(40) NOT NULL DEFAULT '',
-    INDEX idx_complaint_employee (employee_id),
-    INDEX idx_complaint_status (status),
-    INDEX idx_complaint_created (created_at)
+    INDEX idx_complaint_record_employee (employee_id),
+    INDEX idx_complaint_record_created (created_at)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`).run();
   complaintTableReady = true;
 }
@@ -1442,25 +1431,23 @@ async function listComplaints(env, auth, url) {
   await ensureComplaintTable(env);
   const status = COMPLAINT_STATUSES.includes(url.searchParams.get("status")) ? url.searchParams.get("status") : "";
   const category = COMPLAINT_CATEGORIES.includes(url.searchParams.get("category")) ? url.searchParams.get("category") : "";
-  const conditions = [];
-  const values = [];
-  if (auth.role !== "admin") { requireEmployee(auth); conditions.push("c.employee_id = ?"); values.push(auth.employeeId); }
-  if (status) { conditions.push("c.status = ?"); values.push(status); }
-  if (category) { conditions.push("c.category = ?"); values.push(category); }
-  const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
-  const rows = await env.DB.prepare(`SELECT c.id, c.employee_id, c.title, c.category, c.priority, c.details, c.is_anonymous,
-      c.attachment_key, c.attachment_name, c.attachment_type, c.status, c.admin_reply, c.created_at, c.updated_at, c.admin_updated_at,
-      u.display_name AS employee_name
-    FROM office_complaints c LEFT JOIN users u ON u.employee_id = c.employee_id
-    ${where}
-    ORDER BY CASE c.status WHEN 'Submitted' THEN 1 WHEN 'Reviewing' THEN 2 WHEN 'In Progress' THEN 3 WHEN 'Solved' THEN 4 ELSE 5 END,
-      CASE c.priority WHEN 'Urgent' THEN 1 ELSE 2 END, c.created_at DESC LIMIT 500`).bind(...values).all();
-  const records = (rows.results || []).map((row) => ({
-    id: Number(row.id), employeeId: row.employee_id, employeeName: auth.role === "admin" && Number(row.is_anonymous) === 1 ? "Anonymous Employee" : (row.employee_name || row.employee_id),
-    title: row.title, category: row.category, priority: row.priority, details: row.details, anonymous: Number(row.is_anonymous) === 1,
-    attachmentName: row.attachment_name || "", attachmentType: row.attachment_type || "", hasAttachment: Boolean(row.attachment_key), status: row.status,
-    adminReply: row.admin_reply || "", createdAt: row.created_at, updatedAt: row.updated_at, adminUpdatedAt: row.admin_updated_at || "",
-  }));
+  let statement = env.DB.prepare(`SELECT c.id, c.employee_id, c.payload_json, c.created_at, c.updated_at, u.display_name AS employee_name
+    FROM office_complaint_records c LEFT JOIN users u ON u.employee_id = c.employee_id
+    ${auth.role === "admin" ? "" : "WHERE c.employee_id = ?"} ORDER BY c.created_at DESC LIMIT 500`);
+  if (auth.role !== "admin") { requireEmployee(auth); statement = statement.bind(auth.employeeId); }
+  const rows = await statement.all();
+  const rank = { Submitted: 1, Reviewing: 2, "In Progress": 3, Solved: 4, Archived: 5 };
+  const records = (rows.results || []).map((row) => {
+    let item = {};
+    try { item = JSON.parse(row.payload_json || "{}"); } catch {}
+    return {
+      id: Number(row.id), employeeId: row.employee_id, employeeName: auth.role === "admin" && item.anonymous ? "Anonymous Employee" : (row.employee_name || row.employee_id),
+      title: item.title || "Complaint", category: item.category || "Other", priority: item.priority || "Normal", details: item.details || "", anonymous: Boolean(item.anonymous),
+      attachmentName: item.attachmentName || "", attachmentType: item.attachmentType || "", hasAttachment: Boolean(item.attachmentKey), status: item.status || "Submitted",
+      adminReply: item.adminReply || "", createdAt: row.created_at, updatedAt: row.updated_at, adminUpdatedAt: item.adminUpdatedAt || "",
+    };
+  }).filter((item) => (!status || item.status === status) && (!category || item.category === category))
+    .sort((a, b) => (rank[a.status] || 6) - (rank[b.status] || 6) || (a.priority === "Urgent" ? -1 : 1) || b.createdAt.localeCompare(a.createdAt));
   return json({ records });
 }
 
@@ -1493,11 +1480,10 @@ async function createComplaint(request, env, auth) {
     await env.WORK_CAPTURES.put(attachmentKey, await file.arrayBuffer(), { httpMetadata: { contentType: file.type }, customMetadata: { employeeId: auth.employeeId, kind: "complaint" } });
   }
   const now = new Date().toISOString();
+  const payload = JSON.stringify({ title, category, priority, details, anonymous, attachmentKey, attachmentName, attachmentType, status: "Submitted", adminReply: "", adminUpdatedAt: "" });
   try {
-    const result = await env.DB.prepare(`INSERT INTO office_complaints
-      (employee_id, title, category, priority, details, is_anonymous, attachment_key, attachment_name, attachment_type, status, admin_reply, created_at, updated_at, admin_updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Submitted', '', ?, ?, '')`)
-      .bind(auth.employeeId, title, category, priority, details, anonymous ? 1 : 0, attachmentKey, attachmentName, attachmentType, now, now).run();
+    const result = await env.DB.prepare("INSERT INTO office_complaint_records (employee_id, payload_json, created_at, updated_at) VALUES (?, ?, ?, ?)")
+      .bind(auth.employeeId, payload, now, now).run();
     await env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'submit_complaint', ?, ?)").bind(auth.userId, String(result.meta.last_row_id), now).run();
     return json({ ok: true, id: Number(result.meta.last_row_id) });
   } catch (error) {
@@ -1513,25 +1499,30 @@ async function updateComplaint(request, env, auth, complaintId) {
   const status = COMPLAINT_STATUSES.includes(body.status) ? body.status : "Reviewing";
   const reply = cleanString(body.reply, 2000);
   if (status === "Solved" && !reply) throw new HttpError(400, "Add a resolution reply before marking the complaint as solved.");
-  const existing = await env.DB.prepare("SELECT id FROM office_complaints WHERE id = ?").bind(complaintId).first();
+  const existing = await env.DB.prepare("SELECT id, payload_json FROM office_complaint_records WHERE id = ?").bind(complaintId).first();
   if (!existing) throw new HttpError(404, "Complaint was not found.");
   const now = new Date().toISOString();
-  await env.DB.prepare("UPDATE office_complaints SET status = ?, admin_reply = ?, updated_at = ?, admin_updated_at = ? WHERE id = ?")
-    .bind(status, reply, now, now, complaintId).run();
+  let payload = {};
+  try { payload = JSON.parse(existing.payload_json || "{}"); } catch {}
+  payload = { ...payload, status, adminReply: reply, adminUpdatedAt: now };
+  await env.DB.prepare("UPDATE office_complaint_records SET payload_json = ?, updated_at = ? WHERE id = ?")
+    .bind(JSON.stringify(payload), now, complaintId).run();
   await env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'review_complaint', ?, ?)").bind(auth.userId, `${complaintId}:${status}`, now).run();
   return json({ ok: true });
 }
 
 async function complaintAttachment(env, auth, complaintId) {
   await ensureComplaintTable(env);
-  const row = await env.DB.prepare("SELECT employee_id, attachment_key, attachment_name, attachment_type FROM office_complaints WHERE id = ?").bind(complaintId).first();
-  if (!row?.attachment_key) throw new HttpError(404, "Complaint attachment was not found.");
+  const row = await env.DB.prepare("SELECT employee_id, payload_json FROM office_complaint_records WHERE id = ?").bind(complaintId).first();
+  let payload = {};
+  try { payload = JSON.parse(row?.payload_json || "{}"); } catch {}
+  if (!payload.attachmentKey) throw new HttpError(404, "Complaint attachment was not found.");
   if (auth.role !== "admin" && row.employee_id !== auth.employeeId) throw new HttpError(403, "You cannot open this complaint attachment.");
   if (!env.WORK_CAPTURES) throw new HttpError(503, "Private attachment storage is not connected.");
-  const object = await env.WORK_CAPTURES.get(row.attachment_key);
+  const object = await env.WORK_CAPTURES.get(payload.attachmentKey);
   if (!object) throw new HttpError(404, "Complaint attachment file is unavailable.");
-  const safeName = String(row.attachment_name || `complaint-${complaintId}`).replace(/[\r\n"\\]/g, "-");
-  return new Response(object.body, { headers: securityHeaders({ "Content-Type": row.attachment_type || object.httpMetadata?.contentType || "application/octet-stream", "Cache-Control": "private, no-store", "Content-Disposition": `inline; filename="${safeName}"` }) });
+  const safeName = String(payload.attachmentName || `complaint-${complaintId}`).replace(/[\r\n"\\]/g, "-");
+  return new Response(object.body, { headers: securityHeaders({ "Content-Type": payload.attachmentType || object.httpMetadata?.contentType || "application/octet-stream", "Cache-Control": "private, no-store", "Content-Disposition": `inline; filename="${safeName}"` }) });
 }
 
 async function listExpenses(env, auth, url) {
