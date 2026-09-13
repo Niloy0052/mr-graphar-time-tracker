@@ -41,7 +41,6 @@ const TRACKING_RESET_MARKER = "tracking_reset_2026_07_26_fresh_start_v1";
 const EXPENSES_RESET_MARKER = "expenses_reset_2026_07_26_fresh_start_v1";
 let seedReady = false;
 let featureTablesReady = false;
-let complaintTableReady = false;
 let expensesResetReady = false;
 
 export default {
@@ -388,20 +387,6 @@ async function runOptionalMigration(statement, ignoreDuplicateColumn = false) {
     if (ignoreDuplicateColumn && /duplicate column/i.test(message)) return;
     console.warn("Optional feature migration skipped", message);
   }
-}
-
-async function ensureComplaintTable(env) {
-  if (complaintTableReady) return;
-  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS office_complaint_records (
-    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-    employee_id VARCHAR(10) NOT NULL,
-    payload_json MEDIUMTEXT NOT NULL,
-    created_at VARCHAR(40) NOT NULL,
-    updated_at VARCHAR(40) NOT NULL,
-    INDEX idx_complaint_record_employee (employee_id),
-    INDEX idx_complaint_record_created (created_at)
-  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`).run();
-  complaintTableReady = true;
 }
 
 async function loadState(env, auth, publicOnly = false) {
@@ -1428,23 +1413,22 @@ const COMPLAINT_CATEGORIES = ["App / Website", "Attendance", "Salary / Expense",
 const COMPLAINT_STATUSES = ["Submitted", "Reviewing", "In Progress", "Solved", "Archived"];
 
 async function listComplaints(env, auth, url) {
-  await ensureComplaintTable(env);
   const status = COMPLAINT_STATUSES.includes(url.searchParams.get("status")) ? url.searchParams.get("status") : "";
   const category = COMPLAINT_CATEGORIES.includes(url.searchParams.get("category")) ? url.searchParams.get("category") : "";
-  let statement = env.DB.prepare(`SELECT c.id, c.employee_id, c.payload_json, c.created_at, c.updated_at, u.display_name AS employee_name
-    FROM office_complaint_records c LEFT JOIN users u ON u.employee_id = c.employee_id
-    ${auth.role === "admin" ? "" : "WHERE c.employee_id = ?"} ORDER BY c.created_at DESC LIMIT 500`);
+  let statement = env.DB.prepare(`SELECT r.*, u.display_name AS employee_name FROM workflow_requests r
+    LEFT JOIN users u ON u.employee_id = r.employee_id
+    WHERE r.kind = 'complaint'${auth.role === "admin" ? "" : " AND r.employee_id = ?"} ORDER BY r.created_at DESC LIMIT 500`);
   if (auth.role !== "admin") { requireEmployee(auth); statement = statement.bind(auth.employeeId); }
   const rows = await statement.all();
   const rank = { Submitted: 1, Reviewing: 2, "In Progress": 3, Solved: 4, Archived: 5 };
   const records = (rows.results || []).map((row) => {
     let item = {};
-    try { item = JSON.parse(row.payload_json || "{}"); } catch {}
+    try { item = JSON.parse(row.reason || "{}"); } catch {}
     return {
       id: Number(row.id), employeeId: row.employee_id, employeeName: auth.role === "admin" && item.anonymous ? "Anonymous Employee" : (row.employee_name || row.employee_id),
-      title: item.title || "Complaint", category: item.category || "Other", priority: item.priority || "Normal", details: item.details || "", anonymous: Boolean(item.anonymous),
+      title: item.title || "Complaint", category: item.category || row.request_type || "Other", priority: item.priority || row.leave_type || "Normal", details: item.details || "", anonymous: Boolean(item.anonymous),
       attachmentName: item.attachmentName || "", attachmentType: item.attachmentType || "", hasAttachment: Boolean(item.attachmentKey), status: item.status || "Submitted",
-      adminReply: item.adminReply || "", createdAt: row.created_at, updatedAt: row.updated_at, adminUpdatedAt: item.adminUpdatedAt || "",
+      adminReply: item.adminReply || "", createdAt: row.created_at, updatedAt: row.reviewed_at || row.created_at, adminUpdatedAt: item.adminUpdatedAt || "",
     };
   }).filter((item) => (!status || item.status === status) && (!category || item.category === category))
     .sort((a, b) => (rank[a.status] || 6) - (rank[b.status] || 6) || (a.priority === "Urgent" ? -1 : 1) || b.createdAt.localeCompare(a.createdAt));
@@ -1452,7 +1436,6 @@ async function listComplaints(env, auth, url) {
 }
 
 async function createComplaint(request, env, auth) {
-  await ensureComplaintTable(env);
   requireEmployee(auth);
   const form = await request.formData();
   const title = cleanString(form.get("title"), 120);
@@ -1482,8 +1465,11 @@ async function createComplaint(request, env, auth) {
   const now = new Date().toISOString();
   const payload = JSON.stringify({ title, category, priority, details, anonymous, attachmentKey, attachmentName, attachmentType, status: "Submitted", adminReply: "", adminUpdatedAt: "" });
   try {
-    const result = await env.DB.prepare("INSERT INTO office_complaint_records (employee_id, payload_json, created_at, updated_at) VALUES (?, ?, ?, ?)")
-      .bind(auth.employeeId, payload, now, now).run();
+    const today = dhakaDateTime().date;
+    const result = await env.DB.prepare(`INSERT INTO workflow_requests
+      (employee_id, kind, date_from, date_to, request_type, requested_time, leave_type, reason, status, created_at)
+      VALUES (?, 'complaint', ?, ?, ?, '', ?, ?, 'Submitted', ?)`)
+      .bind(auth.employeeId, today, today, category, priority, payload, now).run();
     await env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'submit_complaint', ?, ?)").bind(auth.userId, String(result.meta.last_row_id), now).run();
     return json({ ok: true, id: Number(result.meta.last_row_id) });
   } catch (error) {
@@ -1493,29 +1479,27 @@ async function createComplaint(request, env, auth) {
 }
 
 async function updateComplaint(request, env, auth, complaintId) {
-  await ensureComplaintTable(env);
   requireAdmin(auth);
   const body = await readJson(request);
   const status = COMPLAINT_STATUSES.includes(body.status) ? body.status : "Reviewing";
   const reply = cleanString(body.reply, 2000);
   if (status === "Solved" && !reply) throw new HttpError(400, "Add a resolution reply before marking the complaint as solved.");
-  const existing = await env.DB.prepare("SELECT id, payload_json FROM office_complaint_records WHERE id = ?").bind(complaintId).first();
+  const existing = await env.DB.prepare("SELECT id, reason FROM workflow_requests WHERE id = ? AND kind = 'complaint'").bind(complaintId).first();
   if (!existing) throw new HttpError(404, "Complaint was not found.");
   const now = new Date().toISOString();
   let payload = {};
-  try { payload = JSON.parse(existing.payload_json || "{}"); } catch {}
+  try { payload = JSON.parse(existing.reason || "{}"); } catch {}
   payload = { ...payload, status, adminReply: reply, adminUpdatedAt: now };
-  await env.DB.prepare("UPDATE office_complaint_records SET payload_json = ?, updated_at = ? WHERE id = ?")
-    .bind(JSON.stringify(payload), now, complaintId).run();
+  await env.DB.prepare("UPDATE workflow_requests SET reason = ?, status = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ? AND kind = 'complaint'")
+    .bind(JSON.stringify(payload), status, auth.userId, now, complaintId).run();
   await env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'review_complaint', ?, ?)").bind(auth.userId, `${complaintId}:${status}`, now).run();
   return json({ ok: true });
 }
 
 async function complaintAttachment(env, auth, complaintId) {
-  await ensureComplaintTable(env);
-  const row = await env.DB.prepare("SELECT employee_id, payload_json FROM office_complaint_records WHERE id = ?").bind(complaintId).first();
+  const row = await env.DB.prepare("SELECT employee_id, reason FROM workflow_requests WHERE id = ? AND kind = 'complaint'").bind(complaintId).first();
   let payload = {};
-  try { payload = JSON.parse(row?.payload_json || "{}"); } catch {}
+  try { payload = JSON.parse(row?.reason || "{}"); } catch {}
   if (!payload.attachmentKey) throw new HttpError(404, "Complaint attachment was not found.");
   if (auth.role !== "admin" && row.employee_id !== auth.employeeId) throw new HttpError(403, "You cannot open this complaint attachment.");
   if (!env.WORK_CAPTURES) throw new HttpError(503, "Private attachment storage is not connected.");
