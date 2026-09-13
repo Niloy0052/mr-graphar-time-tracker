@@ -254,7 +254,9 @@ async function refreshLoginExtras() {
   if (!session || session !== activeSession) return;
   renderAll();
   refreshIcons();
-  if (results.some((result) => result.status === "rejected")) showToast("Signed in. Some additional data could not load; please refresh to retry.");
+  const coreDataFailed = results.slice(0, 2).some((result) => result.status === "rejected");
+  if (coreDataFailed) showToast("Signed in. Some office data could not load; please refresh to retry.");
+  if (results[2].status === "rejected") console.warn("Complaint data refresh skipped", results[2].reason?.message || results[2].reason);
 }
 async function reloadSecureData() {
   if (API_MODE) {

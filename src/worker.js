@@ -41,6 +41,7 @@ const TRACKING_RESET_MARKER = "tracking_reset_2026_07_26_fresh_start_v1";
 const EXPENSES_RESET_MARKER = "expenses_reset_2026_07_26_fresh_start_v1";
 let seedReady = false;
 let featureTablesReady = false;
+let complaintTableReady = false;
 let expensesResetReady = false;
 
 export default {
@@ -248,26 +249,6 @@ async function ensureFeatureTables(env) {
       created_at VARCHAR(40) NOT NULL,
       INDEX idx_report_screenshots_owner_date (employee_id, report_date)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`),
-    env.DB.prepare(`CREATE TABLE IF NOT EXISTS office_complaints (
-      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-      employee_id VARCHAR(10) NOT NULL,
-      title VARCHAR(120) NOT NULL,
-      category VARCHAR(40) NOT NULL DEFAULT 'Other',
-      priority VARCHAR(20) NOT NULL DEFAULT 'Normal',
-      details TEXT NOT NULL,
-      is_anonymous TINYINT(1) NOT NULL DEFAULT 0,
-      attachment_key VARCHAR(500) NOT NULL DEFAULT '',
-      attachment_name VARCHAR(180) NOT NULL DEFAULT '',
-      attachment_type VARCHAR(100) NOT NULL DEFAULT '',
-      status VARCHAR(30) NOT NULL DEFAULT 'Submitted',
-      admin_reply TEXT NOT NULL,
-      created_at VARCHAR(40) NOT NULL,
-      updated_at VARCHAR(40) NOT NULL,
-      admin_updated_at VARCHAR(40) NOT NULL DEFAULT '',
-      INDEX idx_office_complaints_employee (employee_id),
-      INDEX idx_office_complaints_status (status),
-      INDEX idx_office_complaints_created (created_at)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS office_expenses (
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
       expense_kind VARCHAR(30) NOT NULL DEFAULT 'daily',
@@ -407,6 +388,31 @@ async function runOptionalMigration(statement, ignoreDuplicateColumn = false) {
     if (ignoreDuplicateColumn && /duplicate column/i.test(message)) return;
     console.warn("Optional feature migration skipped", message);
   }
+}
+
+async function ensureComplaintTable(env) {
+  if (complaintTableReady) return;
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS office_complaints (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    employee_id VARCHAR(10) NOT NULL,
+    title VARCHAR(120) NOT NULL,
+    category VARCHAR(40) NOT NULL DEFAULT 'Other',
+    priority VARCHAR(20) NOT NULL DEFAULT 'Normal',
+    details VARCHAR(2000) NOT NULL,
+    is_anonymous TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    attachment_key VARCHAR(500) NOT NULL DEFAULT '',
+    attachment_name VARCHAR(180) NOT NULL DEFAULT '',
+    attachment_type VARCHAR(100) NOT NULL DEFAULT '',
+    status VARCHAR(30) NOT NULL DEFAULT 'Submitted',
+    admin_reply VARCHAR(2000) NOT NULL DEFAULT '',
+    created_at VARCHAR(40) NOT NULL,
+    updated_at VARCHAR(40) NOT NULL,
+    admin_updated_at VARCHAR(40) NOT NULL DEFAULT '',
+    INDEX idx_complaint_employee (employee_id),
+    INDEX idx_complaint_status (status),
+    INDEX idx_complaint_created (created_at)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`).run();
+  complaintTableReady = true;
 }
 
 async function loadState(env, auth, publicOnly = false) {
@@ -1433,6 +1439,7 @@ const COMPLAINT_CATEGORIES = ["App / Website", "Attendance", "Salary / Expense",
 const COMPLAINT_STATUSES = ["Submitted", "Reviewing", "In Progress", "Solved", "Archived"];
 
 async function listComplaints(env, auth, url) {
+  await ensureComplaintTable(env);
   const status = COMPLAINT_STATUSES.includes(url.searchParams.get("status")) ? url.searchParams.get("status") : "";
   const category = COMPLAINT_CATEGORIES.includes(url.searchParams.get("category")) ? url.searchParams.get("category") : "";
   const conditions = [];
@@ -1458,6 +1465,7 @@ async function listComplaints(env, auth, url) {
 }
 
 async function createComplaint(request, env, auth) {
+  await ensureComplaintTable(env);
   requireEmployee(auth);
   const form = await request.formData();
   const title = cleanString(form.get("title"), 120);
@@ -1499,6 +1507,7 @@ async function createComplaint(request, env, auth) {
 }
 
 async function updateComplaint(request, env, auth, complaintId) {
+  await ensureComplaintTable(env);
   requireAdmin(auth);
   const body = await readJson(request);
   const status = COMPLAINT_STATUSES.includes(body.status) ? body.status : "Reviewing";
@@ -1514,6 +1523,7 @@ async function updateComplaint(request, env, auth, complaintId) {
 }
 
 async function complaintAttachment(env, auth, complaintId) {
+  await ensureComplaintTable(env);
   const row = await env.DB.prepare("SELECT employee_id, attachment_key, attachment_name, attachment_type FROM office_complaints WHERE id = ?").bind(complaintId).first();
   if (!row?.attachment_key) throw new HttpError(404, "Complaint attachment was not found.");
   if (auth.role !== "admin" && row.employee_id !== auth.employeeId) throw new HttpError(403, "You cannot open this complaint attachment.");
