@@ -148,8 +148,8 @@ function renderRequestNotification(announce = false) {
   const pending = (workflow.requests || []).filter((item) => item.status === "Pending");
   const currentIds = new Set(pending.map((item) => String(item.id)));
   const newRequests = requestNotificationsReady ? pending.filter((item) => !knownPendingRequestIds.has(String(item.id))) : [];
-  const badge = el("requestNotificationBadge");
-  if (badge) {
+  const badges = document.querySelectorAll("[data-request-notification-badge]");
+  badges.forEach((badge) => {
     badge.textContent = pending.length > 99 ? "99+" : String(pending.length);
     badge.hidden = pending.length === 0;
     badge.setAttribute("aria-label", `${pending.length} pending request${pending.length === 1 ? "" : "s"}`);
@@ -158,7 +158,7 @@ function renderRequestNotification(announce = false) {
       void badge.offsetWidth;
       badge.classList.add("has-new");
     }
-  }
+  });
   if (announce && newRequests.length) {
     const latest = newRequests[0];
     const sender = latest.employee_name || memberById(latest.employee_id)?.name || "An employee";
@@ -2249,6 +2249,13 @@ function switchView(view) {
   if (!isAdmin() && ["overview", "attendance", "lateoverview", "overall", "captures", "inputactivity", "leave", "schedule", "team", "expenses"].includes(view)) view = "checkin";
   document.querySelectorAll(".view").forEach((node) => node.classList.toggle("active", node.id === `${view}View`));
   document.querySelectorAll(".nav-item").forEach((node) => node.classList.toggle("active", node.dataset.view === view));
+  const adminGroups = [...document.querySelectorAll(".admin-nav-group")];
+  const activeAdminGroup = isAdmin() ? adminGroups.find((group) => group.querySelector(`.nav-item[data-view="${view}"]`)) : null;
+  adminGroups.forEach((group) => {
+    const containsActive = group === activeAdminGroup;
+    group.classList.toggle("contains-active", containsActive);
+    if (isAdmin()) group.open = containsActive;
+  });
   el("pageTitle").textContent = view === "workreports" && !isAdmin() ? "Monthly Work Reports" : pageTitles[view];
   el("addEntryButton").hidden = !isAdmin() || view === "checkin";
   closeDrawer();
@@ -2309,6 +2316,18 @@ function updateHoursPreview() {
 function closeDialog() { el("entryDialog").close(); }
 function closeDrawer() { el("sidebar").classList.remove("open"); el("drawerBackdrop").classList.remove("show"); }
 
+function setSidebarCollapsed(collapsed) {
+  const shell = el("appShell");
+  const button = el("sidebarCollapseButton");
+  if (!shell || !button) return;
+  shell.classList.toggle("sidebar-collapsed", collapsed);
+  button.setAttribute("aria-pressed", String(collapsed));
+  button.title = collapsed ? "Expand sidebar" : "Collapse sidebar";
+  button.innerHTML = `<i data-lucide="${collapsed ? "panel-left-open" : "panel-left-close"}"></i><span>${collapsed ? "Expand sidebar" : "Collapse sidebar"}</span>`;
+  localStorage.setItem("mr-graphar-sidebar-collapsed", collapsed ? "1" : "0");
+  refreshIcons();
+}
+
 function populateLoginAccounts() {
   el("loginAccount").innerHTML = `<option value="">Select an account</option><option value="admin">Office Admin</option>`;
 }
@@ -2355,11 +2374,16 @@ function bindEvents() {
   el("attendanceAutomationContinue").addEventListener("click", () => respondToAttendanceAutomation("continue"));
   el("attendanceAutomationStop").addEventListener("click", () => respondToAttendanceAutomation("stop"));
   document.querySelectorAll(".nav-item[data-view]").forEach((button) => button.addEventListener("click", () => switchView(button.dataset.view)));
+  document.querySelectorAll(".admin-nav-group").forEach((group) => group.addEventListener("toggle", () => {
+    if (!group.open) return;
+    document.querySelectorAll(".admin-nav-group").forEach((other) => { if (other !== group) other.open = false; });
+  }));
   document.querySelectorAll("[data-go]").forEach((button) => button.addEventListener("click", () => switchView(button.dataset.go)));
   el("addEntryButton").addEventListener("click", () => openEntry());
   el("closeDialogButton").addEventListener("click", closeDialog);
   el("cancelDialogButton").addEventListener("click", closeDialog);
   el("menuButton").addEventListener("click", () => { el("sidebar").classList.add("open"); el("drawerBackdrop").classList.add("show"); });
+  el("sidebarCollapseButton").addEventListener("click", () => setSidebarCollapsed(!el("appShell").classList.contains("sidebar-collapsed")));
   el("drawerBackdrop").addEventListener("click", closeDrawer);
   el("logoutButton").addEventListener("click", async () => {
     if (API_MODE) await apiFetch("/api/logout", { method: "POST", body: "{}" }).catch(() => {});
@@ -3271,6 +3295,7 @@ async function initializeApp() {
   }
   populateLoginAccounts();
   bindEvents();
+  setSidebarCollapsed(localStorage.getItem("mr-graphar-sidebar-collapsed") === "1");
   applySession();
   refreshIcons();
   el("appLoading").hidden = true;

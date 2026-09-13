@@ -44,55 +44,55 @@
         </div>
 
         <nav class="nav-list" aria-label="Main navigation">
-          <button class="nav-item admin-only" data-view="overview">
-            <span class="nav-symbol"><i data-lucide="layout-dashboard"></i></span><span>Admin Dashboard</span>
-          </button>
-          <button class="nav-item employee-only active" data-view="checkin">
-            <span class="nav-symbol"><i data-lucide="clock-3"></i></span><span>Time Clock</span>
-          </button>
-          <button class="nav-item employee-only" data-view="notices">
-            <span class="nav-symbol"><i data-lucide="megaphone"></i></span><span>Office Notice</span><span class="notice-notification-badge" id="noticeNotificationBadge" hidden aria-hidden="true"></span>
-          </button>
-          <button class="nav-item admin-only" data-view="attendance">
-            <span class="nav-symbol"><i data-lucide="calendar-check-2"></i></span><span>Daily Attendance</span>
-          </button>
-          <button class="nav-item" data-view="reports">
-            <span class="nav-symbol"><i data-lucide="calendar-days"></i></span><span>Monthly Timesheet</span>
-          </button>
-          <button class="nav-item admin-only" data-view="lateoverview">
-            <span class="nav-symbol"><i data-lucide="alarm-clock"></i></span><span>Late Overview</span>
-          </button>
-          <button class="nav-item" data-view="workreports">
-            <span class="nav-symbol"><i data-lucide="clipboard-list"></i></span><span>Work Reports</span>
-          </button>
-          <button class="nav-item admin-only" data-view="captures">
-            <span class="nav-symbol"><i data-lucide="monitor-dot"></i></span><span>Screenshots</span>
-          </button>
-          <button class="nav-item admin-only" data-view="inputactivity">
-            <span class="nav-symbol"><i data-lucide="keyboard"></i></span><span>Keyboard & Mouse</span>
-          </button>
-          <button class="nav-item admin-only" data-view="leave">
-            <span class="nav-symbol"><i data-lucide="calendar-minus-2"></i></span><span>Leave Register</span>
-          </button>
-          <button class="nav-item admin-only" data-view="schedule">
-            <span class="nav-symbol"><i data-lucide="calendar-clock"></i></span><span>Office Schedule</span>
-          </button>
-          <button class="nav-item admin-only" data-view="expenses">
-            <span class="nav-symbol"><i data-lucide="wallet-cards"></i></span><span>Expenses</span>
-          </button>
-          <button class="nav-item" data-view="subscriptions">
-            <span class="nav-symbol"><i data-lucide="key-round"></i></span><span>Subscription Access</span>
-          </button>
-          <button class="nav-item requests-nav-item" data-view="requests">
-            <span class="nav-symbol"><i data-lucide="inbox"></i></span><span>Requests</span><span class="request-notification-badge" id="requestNotificationBadge" hidden>0</span>
-          </button>
-          <button class="nav-item employee-only" data-view="worknotes">
-            <span class="nav-symbol"><i data-lucide="notebook-pen"></i></span><span>My Work Notes</span>
-          </button>
-          <button class="nav-item employee-only" data-view="account">
-            <span class="nav-symbol"><i data-lucide="user-cog"></i></span><span>My Account</span>
-          </button>
+          <button class="nav-item admin-only" data-view="overview" title="Admin Dashboard"><span class="nav-symbol"><i data-lucide="layout-dashboard"></i></span><span>Admin Dashboard</span></button>
+
+          <div class="admin-navigation admin-only">
+            <details class="admin-nav-group" data-nav-group="attendance" open>
+              <summary title="Attendance"><span class="nav-symbol"><i data-lucide="calendar-check-2"></i></span><span>Attendance</span><i class="nav-group-chevron" data-lucide="chevron-down"></i></summary>
+              <div class="admin-nav-group-items">
+                <button class="nav-item" data-view="attendance" title="Daily Attendance"><span class="nav-symbol"><i data-lucide="calendar-check-2"></i></span><span>Daily Attendance</span></button>
+                <button class="nav-item" data-view="reports" title="Monthly Timesheet"><span class="nav-symbol"><i data-lucide="calendar-days"></i></span><span>Monthly Timesheet</span></button>
+                <button class="nav-item" data-view="lateoverview" title="Late Overview"><span class="nav-symbol"><i data-lucide="alarm-clock"></i></span><span>Late Overview</span></button>
+              </div>
+            </details>
+            <details class="admin-nav-group" data-nav-group="work">
+              <summary title="Work"><span class="nav-symbol"><i data-lucide="briefcase-business"></i></span><span>Work</span><i class="nav-group-chevron" data-lucide="chevron-down"></i></summary>
+              <div class="admin-nav-group-items">
+                <button class="nav-item" data-view="workreports" title="Work Reports"><span class="nav-symbol"><i data-lucide="clipboard-list"></i></span><span>Work Reports</span></button>
+                <button class="nav-item" data-view="captures" title="Screenshots"><span class="nav-symbol"><i data-lucide="monitor-dot"></i></span><span>Screenshots</span></button>
+                <button class="nav-item" data-view="inputactivity" title="Keyboard & Mouse"><span class="nav-symbol"><i data-lucide="keyboard"></i></span><span>Keyboard & Mouse</span></button>
+              </div>
+            </details>
+            <details class="admin-nav-group" data-nav-group="office">
+              <summary title="Office Management"><span class="nav-symbol"><i data-lucide="building-2"></i></span><span>Office Management</span><i class="nav-group-chevron" data-lucide="chevron-down"></i></summary>
+              <div class="admin-nav-group-items">
+                <button class="nav-item" data-view="leave" title="Leave Register"><span class="nav-symbol"><i data-lucide="calendar-minus-2"></i></span><span>Leave Register</span></button>
+                <button class="nav-item" data-view="schedule" title="Office Schedule"><span class="nav-symbol"><i data-lucide="calendar-clock"></i></span><span>Office Schedule</span></button>
+                <button class="nav-item" data-view="expenses" title="Expenses"><span class="nav-symbol"><i data-lucide="wallet-cards"></i></span><span>Expenses</span></button>
+                <button class="nav-item" data-view="subscriptions" title="Subscription Access"><span class="nav-symbol"><i data-lucide="key-round"></i></span><span>Subscription Access</span></button>
+              </div>
+            </details>
+            <details class="admin-nav-group" data-nav-group="communication">
+              <summary title="Communication"><span class="nav-symbol"><i data-lucide="messages-square"></i></span><span>Communication</span><i class="nav-group-chevron" data-lucide="chevron-down"></i></summary>
+              <div class="admin-nav-group-items">
+                <button class="nav-item requests-nav-item" data-view="requests" title="Requests"><span class="nav-symbol"><i data-lucide="inbox"></i></span><span>Requests</span><span class="request-notification-badge" data-request-notification-badge hidden>0</span></button>
+              </div>
+            </details>
+          </div>
+
+          <div class="employee-navigation employee-only">
+            <button class="nav-item active" data-view="checkin"><span class="nav-symbol"><i data-lucide="clock-3"></i></span><span>Time Clock</span></button>
+            <button class="nav-item" data-view="notices"><span class="nav-symbol"><i data-lucide="megaphone"></i></span><span>Office Notice</span><span class="notice-notification-badge" id="noticeNotificationBadge" hidden aria-hidden="true"></span></button>
+            <button class="nav-item" data-view="reports"><span class="nav-symbol"><i data-lucide="calendar-days"></i></span><span>Monthly Timesheet</span></button>
+            <button class="nav-item" data-view="workreports"><span class="nav-symbol"><i data-lucide="clipboard-list"></i></span><span>Work Reports</span></button>
+            <button class="nav-item" data-view="subscriptions"><span class="nav-symbol"><i data-lucide="key-round"></i></span><span>Subscription Access</span></button>
+            <button class="nav-item requests-nav-item" data-view="requests"><span class="nav-symbol"><i data-lucide="inbox"></i></span><span>Requests</span><span class="request-notification-badge" data-request-notification-badge hidden>0</span></button>
+            <button class="nav-item" data-view="worknotes"><span class="nav-symbol"><i data-lucide="notebook-pen"></i></span><span>My Work Notes</span></button>
+            <button class="nav-item" data-view="account"><span class="nav-symbol"><i data-lucide="user-cog"></i></span><span>My Account</span></button>
+          </div>
         </nav>
+
+        <button class="sidebar-collapse-button" id="sidebarCollapseButton" type="button" aria-pressed="false" title="Collapse sidebar"><i data-lucide="panel-left-close"></i><span>Collapse sidebar</span></button>
 
         <div class="sidebar-footer">
           <div class="mini-profile">
