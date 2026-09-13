@@ -1467,3 +1467,20 @@ textarea:focus {
 .subscription-copy-link { min-height:30px; padding:0 8px; gap:4px; border-radius:7px; font-size:8px; }
 .subscription-copy-link svg { width:12px; height:12px; }
 @media (max-width:620px) { .subscription-direct-link { width:100%; grid-template-columns:minmax(0,1fr) auto; }.subscription-copy-link { width:auto; } }
+
+/* Compact professional sidebar typography */
+.sidebar .brand { padding-bottom:18px; }
+.sidebar .brand strong { font-size:16px; letter-spacing:-.015em; }
+.sidebar .brand small { margin-top:1px; font-size:9px; }
+.sidebar > .nav-list > .nav-item { min-height:40px; font-size:12px; font-weight:700; }
+.admin-navigation { gap:3px; }
+.admin-nav-group { border-radius:9px; }
+.admin-nav-group[open] { padding-bottom:3px; }
+.admin-nav-group summary { min-height:37px; padding:0 10px; gap:9px; border-radius:8px; font-size:9.5px; font-weight:750; letter-spacing:.005em; }
+.admin-nav-group summary .nav-symbol { width:17px; height:17px; }
+.admin-nav-group summary .nav-symbol svg { width:15px; height:15px; }
+.nav-group-chevron { width:12px!important; height:12px!important; }
+.admin-nav-group-items { gap:1px; padding:1px 4px 0 12px; }
+.admin-nav-group-items .nav-item { min-height:32px; padding-left:8px; border-radius:7px; font-size:8.5px; font-weight:650; }
+.admin-nav-group-items .nav-symbol,.admin-nav-group-items .nav-symbol svg { width:13px; height:13px; }
+.sidebar-collapse-button { min-height:33px; margin-top:6px; font-size:8px; font-weight:700; }
