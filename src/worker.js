@@ -141,6 +141,8 @@ async function handleApi(request, env, url) {
   if (url.pathname === "/api/complaints" && request.method === "POST") return createComplaint(request, env, auth);
   const complaintAttachmentMatch = url.pathname.match(/^\/api\/complaints\/(\d+)\/attachment$/);
   if (complaintAttachmentMatch && request.method === "GET") return complaintAttachment(env, auth, Number(complaintAttachmentMatch[1]));
+  const complaintDeleteMatch = url.pathname.match(/^\/api\/complaints\/(\d+)$/);
+  if (complaintDeleteMatch && request.method === "DELETE") return deleteComplaint(env, auth, Number(complaintDeleteMatch[1]));
   const complaintMatch = url.pathname.match(/^\/api\/admin\/complaints\/(\d+)$/);
   if (complaintMatch && request.method === "PATCH") return updateComplaint(request, env, auth, Number(complaintMatch[1]));
   if (url.pathname === "/api/office/expenses" && request.method === "GET") return listExpenses(env, auth, url);
@@ -1506,6 +1508,24 @@ async function complaintAttachment(env, auth, complaintId) {
   if (!object) throw new HttpError(404, "Complaint attachment file is unavailable.");
   const safeName = String(payload.attachmentName || `complaint-${complaintId}`).replace(/[\r\n"\\]/g, "-");
   return new Response(object.body, { headers: securityHeaders({ "Content-Type": payload.attachmentType || object.httpMetadata?.contentType || "application/octet-stream", "Cache-Control": "private, no-store", "Content-Disposition": `inline; filename="${safeName}"` }) });
+}
+
+async function deleteComplaint(env, auth, complaintId) {
+  const row = await env.DB.prepare("SELECT employee_id, reason FROM workflow_requests WHERE id = ? AND kind = 'complaint'").bind(complaintId).first();
+  if (!row) throw new HttpError(404, "Complaint was not found.");
+  if (auth.role !== "admin") {
+    requireEmployee(auth);
+    if (row.employee_id !== auth.employeeId) throw new HttpError(403, "You can only delete your own complaints.");
+  }
+  let payload = {};
+  try { payload = JSON.parse(row.reason || "{}"); } catch {}
+  const now = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM workflow_requests WHERE id = ? AND kind = 'complaint'").bind(complaintId),
+    env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'delete_complaint', ?, ?)").bind(auth.userId, `${complaintId}:${row.employee_id}`, now),
+  ]);
+  if (payload.attachmentKey && env.WORK_CAPTURES) await env.WORK_CAPTURES.delete(payload.attachmentKey).catch(() => {});
+  return json({ ok: true });
 }
 
 async function listExpenses(env, auth, url) {

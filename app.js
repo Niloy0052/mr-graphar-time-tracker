@@ -2279,7 +2279,7 @@ function renderComplaints() {
     const attachment = item.hasAttachment ? `<a class="complaint-attachment-link" href="/api/complaints/${item.id}/attachment" target="_blank" rel="noopener"><i data-lucide="paperclip"></i><span><strong>${escapeHtml(item.attachmentName || "Attached file")}</strong><small>Open private attachment</small></span><i data-lucide="arrow-up-right"></i></a>` : "";
     const reply = item.adminReply ? `<div class="complaint-admin-reply"><span><i data-lucide="badge-check"></i>Admin response</span><p>${escapeHtml(item.adminReply).replace(/\n/g, "<br>")}</p></div>` : (!isAdmin() ? `<div class="complaint-awaiting-reply"><i data-lucide="clock-3"></i>Waiting for an admin response</div>` : "");
     const adminControls = isAdmin() ? `<div class="complaint-resolution"><label class="complaint-resolution-status"><span>Update status</span><select data-complaint-status="${item.id}">${["Submitted", "Reviewing", "In Progress", "Solved", "Archived"].map((status) => `<option${status === item.status ? " selected" : ""}>${status}</option>`).join("")}</select></label><label class="complaint-resolution-reply"><span>Reply to employee</span><textarea rows="2" maxlength="2000" data-complaint-reply="${item.id}" placeholder="Write an update or explain how this was resolved…">${escapeHtml(item.adminReply || "")}</textarea></label><button type="button" class="primary-button" data-save-complaint="${item.id}"><i data-lucide="send"></i> Send Update</button></div>` : "";
-    return `<article class="complaint-card status-${complaintStatusClass(item.status)}"><div class="complaint-card-head"><div class="complaint-person">${avatar(member)}<span><strong>${escapeHtml(personName)}</strong><small>${escapeHtml(personCode)} · ${escapeHtml(complaintDate(item.createdAt))}</small></span></div><div class="complaint-card-state"><span class="complaint-ticket">#CMP-${String(item.id).padStart(4, "0")}</span><span class="complaint-status status-${complaintStatusClass(item.status)}">${escapeHtml(item.status)}</span></div></div><div class="complaint-meta"><span><i data-lucide="folder"></i>${escapeHtml(item.category)}</span><span class="priority-${String(item.priority).toLowerCase()}"><i data-lucide="${item.priority === "Urgent" ? "triangle-alert" : "circle"}"></i>${escapeHtml(item.priority)}</span></div><div class="complaint-message"><span>Complaint</span><p>${escapeHtml(item.details).replace(/\n/g, "<br>")}</p></div>${attachment}${reply}${adminControls}</article>`;
+    return `<article class="complaint-card status-${complaintStatusClass(item.status)}"><div class="complaint-card-head"><div class="complaint-person">${avatar(member)}<span><strong>${escapeHtml(personName)}</strong><small>${escapeHtml(personCode)} · ${escapeHtml(complaintDate(item.createdAt))}</small></span></div><div class="complaint-card-state"><span class="complaint-ticket">#CMP-${String(item.id).padStart(4, "0")}</span><span class="complaint-status status-${complaintStatusClass(item.status)}">${escapeHtml(item.status)}</span><button type="button" class="complaint-delete-button" data-delete-complaint="${item.id}" title="Delete complaint" aria-label="Delete complaint"><i data-lucide="trash-2"></i></button></div></div><div class="complaint-meta"><span><i data-lucide="folder"></i>${escapeHtml(item.category)}</span><span class="priority-${String(item.priority).toLowerCase()}"><i data-lucide="${item.priority === "Urgent" ? "triangle-alert" : "circle"}"></i>${escapeHtml(item.priority)}</span></div><div class="complaint-message"><span>Complaint</span><p>${escapeHtml(item.details).replace(/\n/g, "<br>")}</p></div>${attachment}${reply}${adminControls}</article>`;
   }).join("") : `<div class="employee-notice-empty complaint-empty"><span><i data-lucide="message-square-dashed"></i></span><strong>No complaints found</strong><p>${isAdmin() ? "New employee complaints will appear here." : "You have not submitted any complaints."}</p></div>`;
   refreshIcons();
 }
@@ -2816,6 +2816,19 @@ function bindEvents() {
         await refreshComplaintData(); renderComplaints(); renderComplaintNotification(); showToast(status === "Solved" ? "Complaint marked as solved" : "Complaint update saved");
       };
       update().catch((error) => showToast(error.message)).finally(() => { saveComplaint.disabled = false; });
+      return;
+    }
+    const deleteComplaintButton = event.target.closest("[data-delete-complaint]");
+    if (deleteComplaintButton) {
+      const id = deleteComplaintButton.dataset.deleteComplaint;
+      if (!window.confirm("Delete this complaint permanently? This cannot be undone.")) return;
+      deleteComplaintButton.disabled = true;
+      const remove = async () => {
+        if (API_MODE) await apiFetch(`/api/complaints/${id}`, { method: "DELETE" });
+        else { complaintData = complaintData.filter((item) => String(item.id) !== String(id)); state.officeComplaints = complaintData; saveState(); }
+        await refreshComplaintData(); renderComplaints(); renderComplaintNotification(); showToast("Complaint deleted");
+      };
+      remove().catch((error) => showToast(error.message)).finally(() => { deleteComplaintButton.disabled = false; });
       return;
     }
     const editExpenseButton = event.target.closest("[data-edit-expense]");
