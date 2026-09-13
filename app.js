@@ -184,7 +184,8 @@ function renderNoticeNotification() {
   const identity = officeNoticeIdentity();
   const unseen = Boolean(!isAdmin() && identity && localStorage.getItem(officeNoticeSeenKey()) !== identity);
   badge.hidden = !unseen;
-  badge.setAttribute("aria-label", unseen ? "New office notice" : "No new office notice");
+  badge.setAttribute("aria-hidden", unseen ? "false" : "true");
+  badge.parentElement?.setAttribute("aria-label", unseen ? "Office Notice, unread notification" : "Office Notice");
 }
 
 function markOfficeNoticeSeen() {
