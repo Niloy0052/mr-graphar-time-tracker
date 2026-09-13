@@ -1619,28 +1619,58 @@ function renderSubscriptions() {
     const rightDate = normalizedRecordDate(right.purchaseDate) || "0000-00-00";
     return rightDate.localeCompare(leftDate) || Number(right.id || 0) - Number(left.id || 0);
   };
-  const records = [...(businessData.subscriptions || [])].sort(newestSubscriptionFirst);
+  const allRecords = [...(businessData.subscriptions || [])].sort(newestSubscriptionFirst);
   const isExpired = (record) => record.status === "Expired" || subscriptionExpiryInfo(record.expiry).tone === "expired";
+  const query = String(el("subscriptionSearch")?.value || "").trim().toLowerCase();
+  const viewFilter = el("subscriptionViewFilter")?.value || "all";
+  const serviceKey = (record) => String(record.name || "").trim().toLowerCase();
+  const serviceCounts = allRecords.reduce((counts, record) => {
+    const key = serviceKey(record);
+    counts[key] = (counts[key] || 0) + 1;
+    return counts;
+  }, {});
+  const records = allRecords.filter((record) => {
+    const expiryTone = subscriptionExpiryInfo(record.expiry).tone;
+    const expired = isExpired(record);
+    const matchesView = viewFilter === "all"
+      || (viewFilter === "active" && !expired)
+      || (viewFilter === "expiring" && !expired && (record.status === "Expiring" || expiryTone === "warning"))
+      || (viewFilter === "expired" && expired);
+    if (!matchesView) return false;
+    if (!query) return true;
+    const searchText = [record.name, record.login, record.note, ...subscriptionAttachmentsFromRecord(record).map((file) => file.name)].filter(Boolean).join(" ").toLowerCase();
+    return searchText.includes(query);
+  });
   const expiredRecords = records.filter(isExpired);
   const activeRecords = records.filter((record) => !isExpired(record));
-  const active = activeRecords.filter((record) => (record.status || "Active") === "Active" && subscriptionExpiryInfo(record.expiry).tone !== "warning").length;
-  const expiring = activeRecords.length - active;
-  el("subscriptionSummary").innerHTML = `<article><span>Available services</span><strong>${records.length}</strong><small>Visible to your account</small></article><article><span>Active</span><strong>${active}</strong><small>Ready to use</small></article><article><span>Expiring</span><strong>${expiring}</strong><small>Needs attention</small></article><article><span>Expired</span><strong>${expiredRecords.length}</strong><small>Saved in history</small></article>`;
+  const allExpiredRecords = allRecords.filter(isExpired);
+  const allActiveRecords = allRecords.filter((record) => !isExpired(record));
+  const active = allActiveRecords.filter((record) => (record.status || "Active") === "Active" && subscriptionExpiryInfo(record.expiry).tone !== "warning").length;
+  const expiring = allActiveRecords.length - active;
+  el("subscriptionSummary").innerHTML = `<article><span>${query || viewFilter !== "all" ? "Matching results" : "Available services"}</span><strong>${records.length}</strong><small>${query || viewFilter !== "all" ? "Current search and filter" : "Visible to your account"}</small></article><article><span>Active</span><strong>${active}</strong><small>Ready to use</small></article><article><span>Expiring</span><strong>${expiring}</strong><small>Needs attention</small></article><article><span>Expired</span><strong>${allExpiredRecords.length}</strong><small>Saved in history</small></article>`;
   el("activeSubscriptionCount").textContent = activeRecords.length;
   el("expiredSubscriptionCount").textContent = expiredRecords.length;
-  const subscriptionCard = (record, expiredCard = false) => { const expiryInfo = subscriptionExpiryInfo(record.expiry); const effectiveStatus = expiredCard ? "Expired" : (expiryInfo.tone === "warning" ? "Expiring" : (record.status || "Active")); return `<article class="subscription-card${expiredCard ? " is-expired" : ""}">
-    <div class="subscription-card-head"><div class="service-logo ${subscriptionServiceClass(record.name)}">${record.logo ? `<img src="${escapeHtml(record.logo)}" alt="${escapeHtml(record.name)} logo" />` : subscriptionInitial(record.name)}</div><div><strong>${escapeHtml(record.name)}</strong><small>${expiredCard ? "Saved subscription record" : "Office service"}</small></div>${statusBadge(effectiveStatus)}</div>
+  const subscriptionCard = (record, expiredCard = false) => {
+    const expiryInfo = subscriptionExpiryInfo(record.expiry);
+    const effectiveStatus = expiredCard ? "Expired" : (expiryInfo.tone === "warning" ? "Expiring" : (record.status || "Active"));
+    const sameService = allRecords.filter((item) => serviceKey(item) === serviceKey(record));
+    const accountNumber = sameService.findIndex((item) => Number(item.id) === Number(record.id)) + 1;
+    const attachments = subscriptionAttachmentsFromRecord(record);
+    const accountIdentity = record.login || (attachments.length ? `${attachments.length} login file${attachments.length === 1 ? "" : "s"} attached` : (record.secret ? "Login instruction saved" : "Login details not added"));
+    return `<article class="subscription-card${expiredCard ? " is-expired" : ""}">
+    <div class="subscription-card-head"><div class="service-logo ${subscriptionServiceClass(record.name)}">${record.logo ? `<img src="${escapeHtml(record.logo)}" alt="${escapeHtml(record.name)} logo" />` : subscriptionInitial(record.name)}</div><div class="subscription-service-copy"><small class="subscription-card-kicker">OFFICE SUBSCRIPTION</small><strong>${escapeHtml(record.name)}</strong><span class="subscription-account-identity"><i data-lucide="user-round"></i>${escapeHtml(accountIdentity)}</span>${serviceCounts[serviceKey(record)] > 1 ? `<b class="subscription-duplicate-badge">Account ${accountNumber} of ${serviceCounts[serviceKey(record)]}</b>` : ""}</div>${statusBadge(effectiveStatus)}</div>
     ${record.login ? `<div class="credential-row"><span>Login</span><code>${escapeHtml(record.login)}</code><button class="icon-button copy-credential" data-copy-value="${escapeHtml(record.login)}" title="Copy login"><i data-lucide="copy"></i></button></div>` : ""}
     ${record.secret ? `<div class="credential-row"><span>Password / Instruction</span><code class="secret-value" data-secret-value="${escapeHtml(record.secret)}">••••••••</code><button class="icon-button reveal-credential" title="Show or hide"><i data-lucide="eye"></i></button><button class="icon-button copy-credential" data-copy-value="${escapeHtml(record.secret)}" title="Copy"><i data-lucide="copy"></i></button></div>` : ""}
     <div class="subscription-date-grid"><div><span><i data-lucide="shopping-bag"></i>Purchased</span><strong>${record.purchaseDate ? formatStoredDate(normalizedRecordDate(record.purchaseDate)) : "Not recorded"}</strong></div><div><span><i data-lucide="calendar-days"></i>Expires</span><strong>${record.expiry ? formatStoredDate(normalizedRecordDate(record.expiry)) : "No expiry"}</strong></div></div>
     <div class="subscription-expiry-state ${expiryInfo.tone}"><i data-lucide="timer"></i>${expiryInfo.label}</div>
     <div class="subscription-meta"><span><i data-lucide="users"></i>${record.everyone ? "Everyone" : `${record.members?.length || 0} employees`}</span></div>
     ${record.note ? `<div class="subscription-note">${linkifySubscriptionNote(record.note)}</div>` : ""}
-    ${subscriptionAttachmentsFromRecord(record).map((file) => `<a class="subscription-card-attachment" href="${escapeHtml(file.data)}" download="${escapeHtml(file.name || "subscription-file")}"><i data-lucide="paperclip"></i><span><strong>${escapeHtml(file.name || "Attached file")}</strong><small>Open or download</small></span></a>`).join("")}
+    ${attachments.map((file) => `<a class="subscription-card-attachment" href="${escapeHtml(file.data)}" download="${escapeHtml(file.name || "subscription-file")}"><i data-lucide="paperclip"></i><span><strong>${escapeHtml(file.name || "Attached file")}</strong><small>Open or download</small></span></a>`).join("")}
     ${isAdmin() ? `<button class="secondary-button edit-subscription" data-edit-subscription="${record.id}"><i data-lucide="pencil"></i> Edit</button>` : ""}
   </article>`; };
-  el("activeSubscriptionGrid").innerHTML = activeRecords.length ? activeRecords.map((record) => subscriptionCard(record)).join("") : `<div class="empty-business-state compact"><i data-lucide="key-round"></i><strong>No active subscriptions</strong><span>New and renewed accounts will appear here.</span>${isAdmin() ? `<button class="primary-button" type="button" data-open-subscription><i data-lucide="plus"></i> Add Subscription</button>` : ""}</div>`;
-  el("expiredSubscriptionGrid").innerHTML = expiredRecords.length ? expiredRecords.map((record) => subscriptionCard(record, true)).join("") : `<div class="empty-business-state compact"><i data-lucide="archive"></i><strong>No expired subscriptions</strong><span>Expired records will be kept here automatically.</span></div>`;
+  const hasFinderFilter = Boolean(query || viewFilter !== "all");
+  el("activeSubscriptionGrid").innerHTML = activeRecords.length ? activeRecords.map((record) => subscriptionCard(record)).join("") : `<div class="empty-business-state compact"><i data-lucide="${hasFinderFilter ? "search-x" : "key-round"}"></i><strong>${hasFinderFilter ? "No matching active subscriptions" : "No active subscriptions"}</strong><span>${hasFinderFilter ? "Try another service name, login or filter." : "New and renewed accounts will appear here."}</span>${isAdmin() && !hasFinderFilter ? `<button class="primary-button" type="button" data-open-subscription><i data-lucide="plus"></i> Add Subscription</button>` : ""}</div>`;
+  el("expiredSubscriptionGrid").innerHTML = expiredRecords.length ? expiredRecords.map((record) => subscriptionCard(record, true)).join("") : `<div class="empty-business-state compact"><i data-lucide="${hasFinderFilter ? "search-x" : "archive"}"></i><strong>${hasFinderFilter ? "No matching expired subscriptions" : "No expired subscriptions"}</strong><span>${hasFinderFilter ? "Try another service name, login or filter." : "Expired records will be kept here automatically."}</span></div>`;
 }
 
 function openSubscriptionDialog(id = "") {
@@ -3157,6 +3187,8 @@ function bindEvents() {
   });
   el("exportExpenses").addEventListener("click", exportExpensesCsv);
   el("addSubscription").addEventListener("click", () => openSubscriptionDialog());
+  el("subscriptionSearch").addEventListener("input", () => { renderSubscriptions(); refreshIcons(); });
+  el("subscriptionViewFilter").addEventListener("change", () => { renderSubscriptions(); refreshIcons(); });
   el("closeSubscriptionDialog").addEventListener("click", () => el("subscriptionDialog").close());
   el("cancelSubscription").addEventListener("click", () => el("subscriptionDialog").close());
   el("subscriptionEveryone").addEventListener("change", () => el("subscriptionMemberAccess").classList.toggle("is-disabled", el("subscriptionEveryone").checked));
