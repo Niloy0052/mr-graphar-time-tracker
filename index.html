@@ -9,7 +9,7 @@
     <meta http-equiv="Expires" content="0" />
     <title>MR GRAPHAR | Employee Time Tracker</title>
     <link rel="icon" type="image/png" href="assets/mr-graphar-logo.png" />
-    <link rel="stylesheet" href="styles.css?v=20260810-26" />
+    <link rel="stylesheet" href="styles.css?v=20260913-27" />
   </head>
   <body class="booting">
     <div class="app-loading" id="appLoading" role="status" aria-live="polite">
@@ -572,18 +572,19 @@
             <div class="complaint-page-heading">
               <div class="complaint-heading-icon"><i data-lucide="message-square-warning"></i></div>
               <div><p class="eyebrow">PRIVATE SUPPORT CHANNEL</p><h2 id="complaintPageTitle">Complaint Box</h2><p id="complaintPageIntro">Report a problem privately and follow its resolution.</p></div>
+              <div class="complaint-heading-assurance"><i data-lucide="shield-check"></i><span><strong>Private & tracked</strong><small>Employee and admin access only</small></span></div>
             </div>
             <form class="panel complaint-form employee-only" id="complaintForm">
-              <div class="complaint-form-title"><div><h3>Submit a complaint</h3><p>Explain the issue clearly so the office can resolve it quickly.</p></div><span><i data-lucide="shield-check"></i>Private</span></div>
+              <div class="complaint-form-title"><div><p class="eyebrow">NEW COMPLAINT</p><h3>How can the office help?</h3><p>Write the problem clearly. Your identity and submission time will be saved automatically.</p></div></div>
               <div class="complaint-form-grid">
-                <label class="field complaint-title-field"><span>Complaint title</span><input type="text" id="complaintTitle" maxlength="120" placeholder="Short summary of the problem" required /></label>
-                <label class="field"><span>Category</span><select id="complaintCategory"><option>App / Website</option><option>Attendance</option><option>Salary / Expense</option><option>Office</option><option>Subscription</option><option>Other</option></select></label>
-                <label class="field"><span>Priority</span><select id="complaintPriority"><option>Normal</option><option>Urgent</option></select></label>
-                <label class="field complaint-details-field"><span>Problem details</span><textarea id="complaintDetails" maxlength="2000" rows="5" placeholder="Describe what happened, when it happened, and what help you need" required></textarea></label>
-                <div class="complaint-attachment-field"><label class="secondary-button" for="complaintAttachment"><i data-lucide="paperclip"></i> Attach File</label><input type="file" id="complaintAttachment" accept="image/png,image/jpeg,image/webp,image/gif,text/plain,application/pdf" hidden /><span id="complaintAttachmentName">Optional · Image, PDF or text · Max 2 MB</span></div>
-                <label class="complaint-anonymous-option"><input type="checkbox" id="complaintAnonymous" /><span><strong>Submit anonymously</strong><small>Your name will be hidden in the admin complaint list.</small></span></label>
+                <label class="field complaint-details-field"><span>Describe your problem</span><textarea id="complaintDetails" maxlength="2000" rows="6" placeholder="What happened? When did it happen? What support do you need?" required></textarea><small>Give enough details so the admin can resolve it quickly.</small></label>
+                <div class="complaint-form-side">
+                  <div class="complaint-form-selects"><label class="field"><span>Category</span><select id="complaintCategory"><option>App / Website</option><option>Attendance</option><option>Salary / Expense</option><option>Office</option><option>Subscription</option><option>Other</option></select></label><label class="field"><span>Priority</span><select id="complaintPriority"><option>Normal</option><option>Urgent</option></select></label></div>
+                  <div class="complaint-submitter" id="complaintSubmitter"></div>
+                  <div class="complaint-attachment-field"><label class="secondary-button" for="complaintAttachment"><i data-lucide="paperclip"></i> Attach file</label><input type="file" id="complaintAttachment" accept="image/png,image/jpeg,image/webp,image/gif,text/plain,application/pdf" hidden /><span id="complaintAttachmentName">Optional · Max 2 MB</span></div>
+                  <button class="primary-button complaint-submit-button" type="submit"><i data-lucide="send"></i> Send Complaint</button>
+                </div>
               </div>
-              <button class="primary-button complaint-submit-button" type="submit"><i data-lucide="send"></i> Submit Complaint</button>
             </form>
             <section class="panel complaint-list-panel">
               <div class="complaint-list-heading"><div><p class="eyebrow" id="complaintListEyebrow">MY COMPLAINTS</p><h2 id="complaintListTitle">Complaint History</h2><p id="complaintListIntro">Track review status and administrator replies.</p></div><div class="complaint-admin-filters admin-only"><label><span>Status</span><select id="complaintStatusFilter"><option value="">All statuses</option><option>Submitted</option><option>Reviewing</option><option>In Progress</option><option>Solved</option><option>Archived</option></select></label><label><span>Category</span><select id="complaintCategoryFilter"><option value="">All categories</option><option>App / Website</option><option>Attendance</option><option>Salary / Expense</option><option>Office</option><option>Subscription</option><option>Other</option></select></label></div></div>
@@ -659,6 +660,6 @@
     </div>
     <div class="toast" id="toast" role="status"></div>
     <script src="lucide.min.js?v=20260720-25"></script>
-    <script src="app.js?v=20260913-30"></script>
+    <script src="app.js?v=20260913-31"></script>
   </body>
 </html>

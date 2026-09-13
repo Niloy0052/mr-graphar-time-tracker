@@ -2265,15 +2265,20 @@ function renderComplaints() {
   el("complaintListEyebrow").textContent = isAdmin() ? "ADMIN RESOLUTION DESK" : "MY COMPLAINTS";
   el("complaintListTitle").textContent = isAdmin() ? "Complaint Queue" : "Complaint History";
   el("complaintListIntro").textContent = isAdmin() ? "Submitted complaints appear first. Solved items remain in history." : "Track review status and administrator replies.";
+  const submitter = session?.memberId ? memberById(session.memberId) : null;
+  if (el("complaintSubmitter") && submitter) el("complaintSubmitter").innerHTML = `${avatar(submitter)}<span><small>Submitting as</small><strong>${escapeHtml(submitter.name)}</strong><em>${escapeHtml(accountCode(submitter) || submitter.id)}</em></span><i data-lucide="badge-check"></i>`;
   const open = complaintData.filter((item) => !["Solved", "Archived"].includes(item.status)).length;
   const urgent = complaintData.filter((item) => item.priority === "Urgent" && !["Solved", "Archived"].includes(item.status)).length;
   const solved = complaintData.filter((item) => item.status === "Solved").length;
   el("complaintSummary").innerHTML = [["Total", complaintData.length, "messages-square"], ["Open", open, "circle-dot"], ["Urgent", urgent, "triangle-alert"], ["Solved", solved, "circle-check-big"]].map(([label, value, icon]) => `<article><i data-lucide="${icon}"></i><span>${label}</span><strong>${value}</strong></article>`).join("");
   el("complaintList").innerHTML = complaintData.length ? complaintData.map((item) => {
+    const member = memberById(item.employeeId) || { id: item.employeeId, name: item.employeeName || item.employeeId, color: "#087cf7", photo: "" };
+    const personName = isAdmin() ? (item.employeeName || member.name) : "You";
+    const personCode = accountCode(member) || member.id || "Employee";
     const attachment = item.hasAttachment ? `<a class="complaint-attachment-link" href="/api/complaints/${item.id}/attachment" target="_blank" rel="noopener"><i data-lucide="paperclip"></i><span><strong>${escapeHtml(item.attachmentName || "Attached file")}</strong><small>Open private attachment</small></span><i data-lucide="arrow-up-right"></i></a>` : "";
-    const reply = item.adminReply ? `<div class="complaint-admin-reply"><span><i data-lucide="badge-check"></i>Administrator reply</span><p>${escapeHtml(item.adminReply).replace(/\n/g, "<br>")}</p></div>` : (!isAdmin() ? `<div class="complaint-awaiting-reply"><i data-lucide="clock-3"></i>Awaiting administrator response</div>` : "");
-    const adminControls = isAdmin() ? `<div class="complaint-resolution"><label><span>Status</span><select data-complaint-status="${item.id}">${["Submitted", "Reviewing", "In Progress", "Solved", "Archived"].map((status) => `<option${status === item.status ? " selected" : ""}>${status}</option>`).join("")}</select></label><label><span>Reply / Resolution</span><textarea rows="3" maxlength="2000" data-complaint-reply="${item.id}" placeholder="Write an update or explain the solution">${escapeHtml(item.adminReply || "")}</textarea></label><button type="button" class="primary-button" data-save-complaint="${item.id}"><i data-lucide="save"></i> Save Resolution</button></div>` : "";
-    return `<article class="complaint-card status-${complaintStatusClass(item.status)}"><div class="complaint-card-head"><div><span class="complaint-ticket">#CMP-${String(item.id).padStart(4, "0")}</span><h3>${escapeHtml(item.title)}</h3><small>${escapeHtml(isAdmin() ? item.employeeName : (item.anonymous ? "Submitted anonymously" : "Submitted by you"))} · ${escapeHtml(complaintDate(item.createdAt))}</small></div><span class="complaint-status status-${complaintStatusClass(item.status)}">${escapeHtml(item.status)}</span></div><div class="complaint-meta"><span>${escapeHtml(item.category)}</span><span class="priority-${String(item.priority).toLowerCase()}">${escapeHtml(item.priority)}</span></div><p class="complaint-details">${escapeHtml(item.details).replace(/\n/g, "<br>")}</p>${attachment}${reply}${adminControls}</article>`;
+    const reply = item.adminReply ? `<div class="complaint-admin-reply"><span><i data-lucide="badge-check"></i>Admin response</span><p>${escapeHtml(item.adminReply).replace(/\n/g, "<br>")}</p></div>` : (!isAdmin() ? `<div class="complaint-awaiting-reply"><i data-lucide="clock-3"></i>Waiting for an admin response</div>` : "");
+    const adminControls = isAdmin() ? `<div class="complaint-resolution"><label class="complaint-resolution-status"><span>Update status</span><select data-complaint-status="${item.id}">${["Submitted", "Reviewing", "In Progress", "Solved", "Archived"].map((status) => `<option${status === item.status ? " selected" : ""}>${status}</option>`).join("")}</select></label><label class="complaint-resolution-reply"><span>Reply to employee</span><textarea rows="2" maxlength="2000" data-complaint-reply="${item.id}" placeholder="Write an update or explain how this was resolved…">${escapeHtml(item.adminReply || "")}</textarea></label><button type="button" class="primary-button" data-save-complaint="${item.id}"><i data-lucide="send"></i> Send Update</button></div>` : "";
+    return `<article class="complaint-card status-${complaintStatusClass(item.status)}"><div class="complaint-card-head"><div class="complaint-person">${avatar(member)}<span><strong>${escapeHtml(personName)}</strong><small>${escapeHtml(personCode)} · ${escapeHtml(complaintDate(item.createdAt))}</small></span></div><div class="complaint-card-state"><span class="complaint-ticket">#CMP-${String(item.id).padStart(4, "0")}</span><span class="complaint-status status-${complaintStatusClass(item.status)}">${escapeHtml(item.status)}</span></div></div><div class="complaint-meta"><span><i data-lucide="folder"></i>${escapeHtml(item.category)}</span><span class="priority-${String(item.priority).toLowerCase()}"><i data-lucide="${item.priority === "Urgent" ? "triangle-alert" : "circle"}"></i>${escapeHtml(item.priority)}</span></div><div class="complaint-message"><span>Complaint</span><p>${escapeHtml(item.details).replace(/\n/g, "<br>")}</p></div>${attachment}${reply}${adminControls}</article>`;
   }).join("") : `<div class="employee-notice-empty complaint-empty"><span><i data-lucide="message-square-dashed"></i></span><strong>No complaints found</strong><p>${isAdmin() ? "New employee complaints will appear here." : "You have not submitted any complaints."}</p></div>`;
   refreshIcons();
 }
@@ -2437,16 +2442,14 @@ function bindEvents() {
     if (button) button.disabled = true;
     try {
       const form = new FormData();
-      form.set("title", el("complaintTitle").value.trim());
       form.set("category", el("complaintCategory").value);
       form.set("priority", el("complaintPriority").value);
       form.set("details", el("complaintDetails").value.trim());
-      form.set("anonymous", String(el("complaintAnonymous").checked));
       const file = el("complaintAttachment").files?.[0];
       if (file) form.set("attachment", file);
       if (API_MODE) await apiUpload("/api/complaints", form);
       else {
-        const record = { id: Date.now(), employeeId: session.memberId, employeeName: memberById(session.memberId)?.name || "Employee", title: form.get("title"), category: form.get("category"), priority: form.get("priority"), details: form.get("details"), anonymous: form.get("anonymous") === "true", status: "Submitted", adminReply: "", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), adminUpdatedAt: "", hasAttachment: false };
+        const record = { id: Date.now(), employeeId: session.memberId, employeeName: memberById(session.memberId)?.name || "Employee", category: form.get("category"), priority: form.get("priority"), details: form.get("details"), anonymous: false, status: "Submitted", adminReply: "", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), adminUpdatedAt: "", hasAttachment: false };
         complaintData.unshift(record); state.officeComplaints = complaintData; saveState();
       }
       event.target.reset();
