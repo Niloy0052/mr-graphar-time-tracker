@@ -115,6 +115,8 @@ let attendanceAutomationBusy = false;
 let attendanceAutomationCountdownTimer = null;
 let businessData = { expenses: [], subscriptions: [], budgets: [], expenseHistory: [] };
 let workNotes = [];
+let complaintData = [];
+let lastComplaintRefresh = 0;
 let editingWorkNoteId = null;
 let activeWorkNoteFilter = "All";
 let activeWorkReportMode = "daily";
@@ -194,7 +196,7 @@ function markOfficeNoticeSeen() {
   renderNoticeNotification();
 }
 
-const pageTitles = { checkin: "Time Clock", notices: "Office Notice", reports: "Monthly Timesheet", lateoverview: "Late Overview", workreports: "Daily Work Reports", worknotes: "My Work Notes", captures: "Work Screenshots", inputactivity: "Keyboard & Mouse Activity", leave: "Leave Register", schedule: "Office Schedule", account: "My Account", requests: "Requests", overview: "Today's Office", attendance: "Daily Report", expenses: "Expenses", subscriptions: "Subscription Access" };
+const pageTitles = { checkin: "Time Clock", notices: "Office Notice", reports: "Monthly Timesheet", lateoverview: "Late Overview", workreports: "Daily Work Reports", worknotes: "My Work Notes", captures: "Work Screenshots", inputactivity: "Keyboard & Mouse Activity", leave: "Leave Register", schedule: "Office Schedule", account: "My Account", requests: "Requests", complaints: "Complaint Box", overview: "Today's Office", attendance: "Daily Report", expenses: "Expenses", subscriptions: "Subscription Access" };
 let selectedSelfMemberId = null;
 let punchActionBusy = false;
 let pendingReportScreenshots = [];
@@ -248,7 +250,7 @@ async function refreshWorkflowData() {
 }
 async function refreshLoginExtras() {
   const activeSession = session;
-  const results = await Promise.allSettled([refreshWorkflowData(), refreshBusinessData()]);
+  const results = await Promise.allSettled([refreshWorkflowData(), refreshBusinessData(), refreshComplaintData()]);
   if (!session || session !== activeSession) return;
   renderAll();
   refreshIcons();
@@ -2223,6 +2225,57 @@ function renderNotices() {
   panel.innerHTML = notice ? `<div class="employee-notice-status"><span></span>Current notice</div><div class="employee-notice-content"><span class="employee-notice-art"><i data-lucide="bell-ring"></i></span><div><p>${escapeHtml(notice).replace(/\n/g, "<br>")}</p><small><i data-lucide="clock-3"></i>${escapeHtml(updatedText)}</small></div></div>` : `<div class="employee-notice-empty"><span><i data-lucide="bell-off"></i></span><strong>No new office notice</strong><p>New announcements and reminders will appear here.</p></div>`;
 }
 
+function complaintSeenKey() { return `mr-graphar-complaints-seen:${session?.memberId || "admin"}`; }
+function complaintStatusClass(status = "Submitted") { return String(status).toLowerCase().replace(/[^a-z0-9]+/g, "-"); }
+function complaintDate(value = "") {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "Date unavailable" : date.toLocaleString("en-BD", { timeZone: TIME_ZONE, day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+function renderComplaintNotification() {
+  const badges = document.querySelectorAll("[data-complaint-notification-badge]");
+  const count = isAdmin()
+    ? complaintData.filter((item) => item.status === "Submitted").length
+    : complaintData.filter((item) => item.adminUpdatedAt && item.adminUpdatedAt > (localStorage.getItem(complaintSeenKey()) || "")).length;
+  badges.forEach((badge) => { badge.textContent = count > 99 ? "99+" : String(count); badge.hidden = count === 0; badge.setAttribute("aria-label", `${count} complaint notification${count === 1 ? "" : "s"}`); });
+}
+function markComplaintsSeen() {
+  if (!isAdmin()) {
+    const latest = complaintData.reduce((value, item) => item.adminUpdatedAt > value ? item.adminUpdatedAt : value, "");
+    if (latest) localStorage.setItem(complaintSeenKey(), latest);
+  }
+  renderComplaintNotification();
+}
+async function refreshComplaintData() {
+  if (!session) return;
+  if (!API_MODE) { complaintData = state.officeComplaints || []; renderComplaintNotification(); return; }
+  const params = new URLSearchParams();
+  if (isAdmin() && el("complaintStatusFilter")?.value) params.set("status", el("complaintStatusFilter").value);
+  if (isAdmin() && el("complaintCategoryFilter")?.value) params.set("category", el("complaintCategoryFilter").value);
+  const result = await apiFetch(`/api/complaints${params.size ? `?${params}` : ""}`);
+  complaintData = result.records || [];
+  lastComplaintRefresh = Date.now();
+  renderComplaintNotification();
+}
+function renderComplaints() {
+  if (!el("complaintList")) return;
+  el("complaintPageTitle").textContent = isAdmin() ? "Employee Complaints" : "Complaint Box";
+  el("complaintPageIntro").textContent = isAdmin() ? "Review employee concerns, reply, and track every resolution." : "Report a problem privately and follow its resolution.";
+  el("complaintListEyebrow").textContent = isAdmin() ? "ADMIN RESOLUTION DESK" : "MY COMPLAINTS";
+  el("complaintListTitle").textContent = isAdmin() ? "Complaint Queue" : "Complaint History";
+  el("complaintListIntro").textContent = isAdmin() ? "Submitted complaints appear first. Solved items remain in history." : "Track review status and administrator replies.";
+  const open = complaintData.filter((item) => !["Solved", "Archived"].includes(item.status)).length;
+  const urgent = complaintData.filter((item) => item.priority === "Urgent" && !["Solved", "Archived"].includes(item.status)).length;
+  const solved = complaintData.filter((item) => item.status === "Solved").length;
+  el("complaintSummary").innerHTML = [["Total", complaintData.length, "messages-square"], ["Open", open, "circle-dot"], ["Urgent", urgent, "triangle-alert"], ["Solved", solved, "circle-check-big"]].map(([label, value, icon]) => `<article><i data-lucide="${icon}"></i><span>${label}</span><strong>${value}</strong></article>`).join("");
+  el("complaintList").innerHTML = complaintData.length ? complaintData.map((item) => {
+    const attachment = item.hasAttachment ? `<a class="complaint-attachment-link" href="/api/complaints/${item.id}/attachment" target="_blank" rel="noopener"><i data-lucide="paperclip"></i><span><strong>${escapeHtml(item.attachmentName || "Attached file")}</strong><small>Open private attachment</small></span><i data-lucide="arrow-up-right"></i></a>` : "";
+    const reply = item.adminReply ? `<div class="complaint-admin-reply"><span><i data-lucide="badge-check"></i>Administrator reply</span><p>${escapeHtml(item.adminReply).replace(/\n/g, "<br>")}</p></div>` : (!isAdmin() ? `<div class="complaint-awaiting-reply"><i data-lucide="clock-3"></i>Awaiting administrator response</div>` : "");
+    const adminControls = isAdmin() ? `<div class="complaint-resolution"><label><span>Status</span><select data-complaint-status="${item.id}">${["Submitted", "Reviewing", "In Progress", "Solved", "Archived"].map((status) => `<option${status === item.status ? " selected" : ""}>${status}</option>`).join("")}</select></label><label><span>Reply / Resolution</span><textarea rows="3" maxlength="2000" data-complaint-reply="${item.id}" placeholder="Write an update or explain the solution">${escapeHtml(item.adminReply || "")}</textarea></label><button type="button" class="primary-button" data-save-complaint="${item.id}"><i data-lucide="save"></i> Save Resolution</button></div>` : "";
+    return `<article class="complaint-card status-${complaintStatusClass(item.status)}"><div class="complaint-card-head"><div><span class="complaint-ticket">#CMP-${String(item.id).padStart(4, "0")}</span><h3>${escapeHtml(item.title)}</h3><small>${escapeHtml(isAdmin() ? item.employeeName : (item.anonymous ? "Submitted anonymously" : "Submitted by you"))} · ${escapeHtml(complaintDate(item.createdAt))}</small></div><span class="complaint-status status-${complaintStatusClass(item.status)}">${escapeHtml(item.status)}</span></div><div class="complaint-meta"><span>${escapeHtml(item.category)}</span><span class="priority-${String(item.priority).toLowerCase()}">${escapeHtml(item.priority)}</span></div><p class="complaint-details">${escapeHtml(item.details).replace(/\n/g, "<br>")}</p>${attachment}${reply}${adminControls}</article>`;
+  }).join("") : `<div class="employee-notice-empty complaint-empty"><span><i data-lucide="message-square-dashed"></i></span><strong>No complaints found</strong><p>${isAdmin() ? "New employee complaints will appear here." : "You have not submitted any complaints."}</p></div>`;
+  refreshIcons();
+}
+
 async function loadWorkNotes() {
   if (isAdmin() || !el("workNoteList")) return;
   if (!API_MODE) { workNotes = JSON.parse(localStorage.getItem("mr-graphar-work-notes") || "[]"); renderWorkNotes(); return; }
@@ -2240,7 +2293,7 @@ async function loadWorkNotes() {
 
 function populateMemberSelect() { el("entryMember").innerHTML = state.members.map((m) => `<option value="${m.id}">${memberCodePrefix(m)}${m.name}</option>`).join(""); }
 
-function renderAll() { renderSelfCheckin(); renderStats(); renderBirthdays(); renderOverviewMembers(); renderCoverage(); renderActivities(); renderAttendance(); renderReports(); renderLateOverview(); renderOverall(); renderWorkReports(); renderLeave(); renderSchedule(); renderTeam(); renderAccount(); renderNotices(); renderNoticeNotification(); renderRequests(); renderRequestNotification(); renderExpenses(); renderSubscriptions(); populateMemberSelect(); populateCaptureMembers(); populateActivityMembers(); refreshIcons(); }
+function renderAll() { renderSelfCheckin(); renderStats(); renderBirthdays(); renderOverviewMembers(); renderCoverage(); renderActivities(); renderAttendance(); renderReports(); renderLateOverview(); renderOverall(); renderWorkReports(); renderLeave(); renderSchedule(); renderTeam(); renderAccount(); renderNotices(); renderNoticeNotification(); renderRequests(); renderRequestNotification(); renderComplaints(); renderComplaintNotification(); renderExpenses(); renderSubscriptions(); populateMemberSelect(); populateCaptureMembers(); populateActivityMembers(); refreshIcons(); }
 
 function switchView(view) {
   if (isAdmin() && view === "worknotes") view = "overview";
@@ -2269,6 +2322,7 @@ function switchView(view) {
   if (view === "schedule") renderSchedule();
   if (view === "attendance") renderAttendance();
   if (view === "requests") renderRequests();
+  if (view === "complaints") { refreshComplaintData().then(() => { renderComplaints(); markComplaintsSeen(); }).catch((error) => showToast(error.message)); }
   if (view === "captures") renderCaptures();
   if (view === "inputactivity") renderInputActivity();
   refreshIcons();
@@ -2370,6 +2424,38 @@ function bindEvents() {
     finally { button.disabled = false; }
   });
   el("loadOfficeNotice").addEventListener("click", () => { el("officeNoticeText").value = workflow.officeNotice || ""; });
+  el("complaintAttachment").addEventListener("change", () => {
+    const file = el("complaintAttachment").files?.[0];
+    if (file && file.size > 2_000_000) { el("complaintAttachment").value = ""; el("complaintAttachmentName").textContent = "File is too large · Maximum 2 MB"; showToast("Complaint attachment must be 2 MB or smaller"); return; }
+    el("complaintAttachmentName").textContent = file ? `${file.name} · ${(file.size / 1024).toFixed(0)} KB` : "Optional · Image, PDF or text · Max 2 MB";
+  });
+  el("complaintForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = event.submitter;
+    if (button) button.disabled = true;
+    try {
+      const form = new FormData();
+      form.set("title", el("complaintTitle").value.trim());
+      form.set("category", el("complaintCategory").value);
+      form.set("priority", el("complaintPriority").value);
+      form.set("details", el("complaintDetails").value.trim());
+      form.set("anonymous", String(el("complaintAnonymous").checked));
+      const file = el("complaintAttachment").files?.[0];
+      if (file) form.set("attachment", file);
+      if (API_MODE) await apiUpload("/api/complaints", form);
+      else {
+        const record = { id: Date.now(), employeeId: session.memberId, employeeName: memberById(session.memberId)?.name || "Employee", title: form.get("title"), category: form.get("category"), priority: form.get("priority"), details: form.get("details"), anonymous: form.get("anonymous") === "true", status: "Submitted", adminReply: "", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), adminUpdatedAt: "", hasAttachment: false };
+        complaintData.unshift(record); state.officeComplaints = complaintData; saveState();
+      }
+      event.target.reset();
+      el("complaintAttachmentName").textContent = "Optional · Image, PDF or text · Max 2 MB";
+      await refreshComplaintData(); renderComplaints(); renderComplaintNotification(); showToast("Complaint submitted privately");
+    } catch (error) { showToast(error.message); }
+    finally { if (button) button.disabled = false; }
+  });
+  ["complaintStatusFilter", "complaintCategoryFilter"].forEach((id) => el(id).addEventListener("change", () => {
+    refreshComplaintData().then(renderComplaints).catch((error) => showToast(error.message));
+  }));
   el("attendanceAutomationDialog").addEventListener("cancel", (event) => event.preventDefault());
   el("attendanceAutomationContinue").addEventListener("click", () => respondToAttendanceAutomation("continue"));
   el("attendanceAutomationStop").addEventListener("click", () => respondToAttendanceAutomation("stop"));
@@ -2388,7 +2474,7 @@ function bindEvents() {
   el("logoutButton").addEventListener("click", async () => {
     if (API_MODE) await apiFetch("/api/logout", { method: "POST", body: "{}" }).catch(() => {});
     else sessionStorage.removeItem(SESSION_KEY);
-    session = null; selectedSelfMemberId = null; workflow = { requests: [], holidays: [], weeklyOffDays: ["5"] }; businessData = { expenses: [], subscriptions: [], budgets: [], expenseHistory: [] }; knownPendingRequestIds = new Set(); requestNotificationsReady = false; applySession(); el("loginForm").reset();
+    session = null; selectedSelfMemberId = null; workflow = { requests: [], holidays: [], weeklyOffDays: ["5"] }; businessData = { expenses: [], subscriptions: [], budgets: [], expenseHistory: [] }; complaintData = []; lastComplaintRefresh = 0; knownPendingRequestIds = new Set(); requestNotificationsReady = false; applySession(); el("loginForm").reset();
   });
   el("loginForm").addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -2708,6 +2794,21 @@ function bindEvents() {
     const copySubscriptionLink = event.target.closest("[data-copy-subscription-link]");
     if (copySubscriptionLink) {
       copyText(copySubscriptionLink.dataset.copySubscriptionLink || "").then(() => showToast("Complete link copied")).catch(() => showToast("Copy was not available"));
+      return;
+    }
+    const saveComplaint = event.target.closest("[data-save-complaint]");
+    if (saveComplaint) {
+      const id = saveComplaint.dataset.saveComplaint;
+      const status = document.querySelector(`[data-complaint-status="${id}"]`)?.value || "Reviewing";
+      const reply = document.querySelector(`[data-complaint-reply="${id}"]`)?.value.trim() || "";
+      if (status === "Solved" && !reply) { showToast("Write a resolution before marking this complaint as solved"); return; }
+      saveComplaint.disabled = true;
+      const update = async () => {
+        if (API_MODE) await apiFetch(`/api/admin/complaints/${id}`, { method: "PATCH", body: JSON.stringify({ status, reply }) });
+        else { const item = complaintData.find((record) => String(record.id) === String(id)); if (item) Object.assign(item, { status, adminReply: reply, adminUpdatedAt: new Date().toISOString(), updatedAt: new Date().toISOString() }); state.officeComplaints = complaintData; saveState(); }
+        await refreshComplaintData(); renderComplaints(); renderComplaintNotification(); showToast(status === "Solved" ? "Complaint marked as solved" : "Complaint update saved");
+      };
+      update().catch((error) => showToast(error.message)).finally(() => { saveComplaint.disabled = false; });
       return;
     }
     const editExpenseButton = event.target.closest("[data-edit-expense]");
@@ -3197,6 +3298,7 @@ async function refreshServerData() {
     session = result.session;
     state = result.state; normalizeMembers();
     await refreshWorkflowData();
+    if (Date.now() - lastComplaintRefresh >= 30000) await refreshComplaintData();
     renderRequestNotification(true);
     renderNoticeNotification();
     const activeView = document.querySelector(".view.active")?.id;
@@ -3211,6 +3313,7 @@ async function refreshServerData() {
     else if (activeView === "lateoverviewView") renderLateOverview();
     else if (activeView === "overallView") renderOverall();
     else if (activeView === "requestsView") renderRequests();
+    else if (activeView === "complaintsView") { renderComplaints(); markComplaintsSeen(); }
     else if (activeView === "capturesView") renderCaptures();
     else if (activeView === "inputactivityView") renderInputActivity();
     refreshIcons();

@@ -129,7 +129,7 @@ button { cursor: pointer; }
   .sidebar-collapsed .admin-nav-group summary { justify-content:center; padding:0; }
   .sidebar-collapsed .admin-nav-group-items { padding:2px 3px 0; }
   .sidebar-collapsed .admin-nav-group-items .nav-item { padding:0; }
-  .sidebar-collapsed .request-notification-badge { position:absolute; top:1px; right:1px; min-width:16px; height:16px; padding:0 3px; font-size:7px; }
+  .sidebar-collapsed .request-notification-badge,.sidebar-collapsed .complaint-notification-badge { position:absolute; top:1px; right:1px; min-width:16px; height:16px; padding:0 3px; font-size:7px; }
   .sidebar-collapsed .sidebar-collapse-button { width:38px; margin-left:auto; margin-right:auto; padding:0; }
   .sidebar-collapsed .sidebar-footer { padding-left:0; padding-right:0; flex-direction:column; }
   .sidebar-collapsed .mini-profile { flex:none; }
@@ -1508,3 +1508,47 @@ textarea:focus {
 @keyframes sidebar-active-arrive { from { opacity:.55; transform:translateX(-5px); } to { opacity:1; transform:translateX(0); } }
 @keyframes sidebar-icon-pop { 0% { transform:scale(.78); } 65% { transform:scale(1.16); } 100% { transform:scale(1); } }
 @media (prefers-reduced-motion:reduce) { .admin-nav-group[open] .admin-nav-group-items,.admin-nav-group-items .nav-item.active,.admin-nav-group-items .nav-item.active .nav-symbol svg { animation:none; }.admin-nav-group summary::after { display:none; } }
+
+/* Complaint Box */
+.complaint-notification-badge { min-width:20px; height:20px; margin-left:auto; padding:0 5px; display:inline-grid; place-items:center; border:2px solid #fff; border-radius:999px; color:#fff; background:#e34a40; box-shadow:0 3px 9px rgba(227,74,64,.26); font-size:8px; font-weight:900; line-height:1; }
+.complaint-notification-badge[hidden] { display:none; }
+.complaint-page-heading { margin-bottom:16px; padding:20px 22px; display:flex; align-items:center; gap:15px; border:1px solid #d5e4f3; border-radius:15px; background:linear-gradient(135deg,#f8fbff,#eef8ff); }
+.complaint-heading-icon { width:50px; height:50px; flex:0 0 auto; display:grid; place-items:center; border-radius:14px; color:#fff; background:linear-gradient(135deg,#087cf7,#7057dd); box-shadow:0 10px 24px rgba(48,95,190,.2); }
+.complaint-heading-icon svg { width:24px; height:24px; }
+.complaint-page-heading h2,.complaint-page-heading p { margin:0; }
+.complaint-page-heading h2 { margin-top:2px; font-size:23px; }
+.complaint-page-heading > div:last-child > p:last-child { margin-top:4px; color:var(--muted); font-size:10px; }
+.complaint-form { margin-bottom:16px; padding:20px; }
+.complaint-form-title { margin-bottom:16px; padding-bottom:14px; display:flex; align-items:center; justify-content:space-between; gap:12px; border-bottom:1px solid var(--line); }
+.complaint-form-title h3,.complaint-form-title p { margin:0; }.complaint-form-title h3 { font-size:14px; }.complaint-form-title p { margin-top:3px; color:var(--muted); font-size:9px; }
+.complaint-form-title > span { padding:6px 9px; display:flex; align-items:center; gap:5px; border-radius:999px; color:#16804a; background:#eaf9ef; font-size:8px; font-weight:850; }
+.complaint-form-title > span svg { width:13px; height:13px; }
+.complaint-form-grid { display:grid; grid-template-columns:2fr 1fr 1fr; gap:13px; }
+.complaint-details-field,.complaint-attachment-field,.complaint-anonymous-option { grid-column:1/-1; }
+.complaint-details-field textarea { min-height:115px; resize:vertical; }
+.complaint-attachment-field { min-height:52px; padding:9px 11px; display:flex; align-items:center; gap:11px; border:1px dashed #bbd0e4; border-radius:10px; background:#f8fbff; }
+.complaint-attachment-field label { min-height:34px; cursor:pointer; }.complaint-attachment-field > span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); font-size:9px; }
+.complaint-anonymous-option { padding:10px 12px; display:flex; align-items:center; gap:9px; border:1px solid #e3eaf1; border-radius:10px; background:#fbfcfe; cursor:pointer; }
+.complaint-anonymous-option input { width:17px; height:17px; }.complaint-anonymous-option strong,.complaint-anonymous-option small { display:block; }.complaint-anonymous-option strong { font-size:10px; }.complaint-anonymous-option small { margin-top:2px; color:var(--muted); font-size:8px; }
+.complaint-submit-button { min-width:190px; margin-top:14px; }
+.complaint-list-panel { overflow:hidden; }
+.complaint-list-heading { padding:18px 20px; display:flex; align-items:flex-end; justify-content:space-between; gap:16px; border-bottom:1px solid var(--line); }
+.complaint-list-heading h2,.complaint-list-heading p { margin:0; }.complaint-list-heading h2 { margin-top:2px; font-size:17px; }.complaint-list-heading > div:first-child > p:last-child { margin-top:4px; color:var(--muted); font-size:9px; }
+.complaint-admin-filters { display:flex; align-items:flex-end; gap:9px; }.complaint-admin-filters label { display:grid; gap:4px; color:var(--muted); font-size:8px; font-weight:800; }.complaint-admin-filters select { min-width:145px; height:35px; padding:0 30px 0 10px; }
+.complaint-summary { padding:13px 20px; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:9px; border-bottom:1px solid var(--line); background:#f8fbff; }
+.complaint-summary article { min-height:64px; padding:10px 12px; display:grid; grid-template-columns:28px 1fr; align-items:center; column-gap:9px; border:1px solid #dfeaf5; border-radius:10px; background:#fff; }
+.complaint-summary article > svg { grid-row:1/3; width:17px; color:#1680eb; }.complaint-summary span { color:var(--muted); font-size:8px; }.complaint-summary strong { font-size:17px; }
+.complaint-list { padding:16px 20px 20px; display:grid; gap:12px; }
+.complaint-card { position:relative; padding:17px; border:1px solid #dce6f0; border-left:4px solid #4894e7; border-radius:12px; background:#fff; box-shadow:0 7px 18px rgba(30,64,104,.045); }
+.complaint-card.status-solved { border-left-color:#24ad64; }.complaint-card.status-archived { border-left-color:#9aa8b6; opacity:.78; }.complaint-card.status-in-progress { border-left-color:#e49a20; }
+.complaint-card-head { display:flex; align-items:flex-start; justify-content:space-between; gap:14px; }.complaint-card-head h3 { margin:4px 0 3px; font-size:14px; }.complaint-card-head small { color:var(--muted); font-size:8px; }.complaint-ticket { color:#087cf7; font-size:8px; font-weight:900; letter-spacing:.05em; }
+.complaint-status { padding:5px 8px; border-radius:999px; color:#136bbd; background:#eaf4ff; font-size:8px; font-weight:850; white-space:nowrap; }.complaint-status.status-solved { color:#17804a; background:#e8f8ee; }.complaint-status.status-archived { color:#647382; background:#edf1f4; }.complaint-status.status-in-progress { color:#996100; background:#fff2d8; }
+.complaint-meta { margin-top:11px; display:flex; gap:7px; }.complaint-meta span { padding:4px 7px; border-radius:6px; color:#526a83; background:#f0f5fa; font-size:8px; font-weight:750; }.complaint-meta .priority-urgent { color:#b62f29; background:#ffebe9; }
+.complaint-details { margin:12px 0 0; color:#263d58; font-size:11px; line-height:1.65; overflow-wrap:anywhere; }
+.complaint-attachment-link { width:min(100%,430px); margin-top:12px; padding:9px 10px; display:grid; grid-template-columns:26px minmax(0,1fr) auto; align-items:center; gap:8px; border:1px solid #d6e5f4; border-radius:9px; color:inherit; background:#f7fbff; text-decoration:none; }.complaint-attachment-link > svg { width:15px; color:#087cf7; }.complaint-attachment-link span { min-width:0; }.complaint-attachment-link strong,.complaint-attachment-link small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.complaint-attachment-link strong { font-size:9px; }.complaint-attachment-link small { margin-top:2px; color:var(--muted); font-size:7px; }
+.complaint-admin-reply { margin-top:13px; padding:12px 13px; border:1px solid #ccead9; border-radius:10px; background:#f1fbf5; }.complaint-admin-reply > span { display:flex; align-items:center; gap:6px; color:#167747; font-size:8px; font-weight:850; text-transform:uppercase; }.complaint-admin-reply svg { width:14px; }.complaint-admin-reply p { margin:7px 0 0; color:#244b37; font-size:10px; line-height:1.6; }
+.complaint-awaiting-reply { margin-top:12px; display:flex; align-items:center; gap:6px; color:#7b8998; font-size:8px; }.complaint-awaiting-reply svg { width:13px; }
+.complaint-resolution { margin-top:14px; padding-top:14px; display:grid; grid-template-columns:180px minmax(0,1fr) auto; align-items:end; gap:11px; border-top:1px solid var(--line); }.complaint-resolution label { display:grid; gap:5px; }.complaint-resolution label > span { color:var(--muted); font-size:8px; font-weight:800; }.complaint-resolution textarea { min-height:67px; resize:vertical; }.complaint-resolution .primary-button { min-height:38px; white-space:nowrap; }
+.complaint-empty { min-height:210px; }
+@media (max-width:900px) { .complaint-form-grid { grid-template-columns:1fr 1fr; }.complaint-title-field,.complaint-details-field,.complaint-attachment-field,.complaint-anonymous-option { grid-column:1/-1; }.complaint-resolution { grid-template-columns:1fr; }.complaint-resolution .primary-button { width:100%; }.complaint-summary { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (max-width:620px) { .complaint-page-heading { padding:15px; align-items:flex-start; }.complaint-heading-icon { width:43px; height:43px; }.complaint-form { padding:15px; }.complaint-form-title,.complaint-list-heading { align-items:flex-start; flex-direction:column; }.complaint-form-grid { grid-template-columns:1fr; }.complaint-title-field,.complaint-details-field,.complaint-attachment-field,.complaint-anonymous-option { grid-column:1; }.complaint-attachment-field { align-items:flex-start; flex-direction:column; }.complaint-submit-button { width:100%; }.complaint-admin-filters { width:100%; flex-direction:column; align-items:stretch; }.complaint-admin-filters select { width:100%; }.complaint-summary { padding:12px; }.complaint-list { padding:12px; }.complaint-card-head { flex-direction:column; }.complaint-resolution { grid-template-columns:1fr; } }

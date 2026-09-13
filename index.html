@@ -76,6 +76,7 @@
               <summary title="Communication"><span class="nav-symbol"><i data-lucide="messages-square"></i></span><span>Communication</span><i class="nav-group-chevron" data-lucide="chevron-down"></i></summary>
               <div class="admin-nav-group-items">
                 <button class="nav-item requests-nav-item" data-view="requests" title="Requests"><span class="nav-symbol"><i data-lucide="inbox"></i></span><span>Requests</span><span class="request-notification-badge" data-request-notification-badge hidden>0</span></button>
+                <button class="nav-item complaints-nav-item" data-view="complaints" title="Complaints"><span class="nav-symbol"><i data-lucide="message-square-warning"></i></span><span>Complaints</span><span class="complaint-notification-badge" data-complaint-notification-badge hidden>0</span></button>
               </div>
             </details>
           </div>
@@ -87,6 +88,7 @@
             <button class="nav-item" data-view="workreports"><span class="nav-symbol"><i data-lucide="clipboard-list"></i></span><span>Work Reports</span></button>
             <button class="nav-item" data-view="subscriptions"><span class="nav-symbol"><i data-lucide="key-round"></i></span><span>Subscription Access</span></button>
             <button class="nav-item requests-nav-item" data-view="requests"><span class="nav-symbol"><i data-lucide="inbox"></i></span><span>Requests</span><span class="request-notification-badge" data-request-notification-badge hidden>0</span></button>
+            <button class="nav-item complaints-nav-item" data-view="complaints"><span class="nav-symbol"><i data-lucide="message-square-warning"></i></span><span>Complaint Box</span><span class="complaint-notification-badge" data-complaint-notification-badge hidden>0</span></button>
             <button class="nav-item" data-view="worknotes"><span class="nav-symbol"><i data-lucide="notebook-pen"></i></span><span>My Work Notes</span></button>
             <button class="nav-item" data-view="account"><span class="nav-symbol"><i data-lucide="user-cog"></i></span><span>My Account</span></button>
           </div>
@@ -564,6 +566,30 @@
               </form>
             </div>
             <section class="panel request-list-panel"><div class="panel-heading"><div><h2 id="requestListTitle">Request History</h2><p>Pending and reviewed requests</p></div></div><div class="request-list" id="workflowRequestList"></div></section>
+          </section>
+
+          <section class="view" id="complaintsView">
+            <div class="complaint-page-heading">
+              <div class="complaint-heading-icon"><i data-lucide="message-square-warning"></i></div>
+              <div><p class="eyebrow">PRIVATE SUPPORT CHANNEL</p><h2 id="complaintPageTitle">Complaint Box</h2><p id="complaintPageIntro">Report a problem privately and follow its resolution.</p></div>
+            </div>
+            <form class="panel complaint-form employee-only" id="complaintForm">
+              <div class="complaint-form-title"><div><h3>Submit a complaint</h3><p>Explain the issue clearly so the office can resolve it quickly.</p></div><span><i data-lucide="shield-check"></i>Private</span></div>
+              <div class="complaint-form-grid">
+                <label class="field complaint-title-field"><span>Complaint title</span><input type="text" id="complaintTitle" maxlength="120" placeholder="Short summary of the problem" required /></label>
+                <label class="field"><span>Category</span><select id="complaintCategory"><option>App / Website</option><option>Attendance</option><option>Salary / Expense</option><option>Office</option><option>Subscription</option><option>Other</option></select></label>
+                <label class="field"><span>Priority</span><select id="complaintPriority"><option>Normal</option><option>Urgent</option></select></label>
+                <label class="field complaint-details-field"><span>Problem details</span><textarea id="complaintDetails" maxlength="2000" rows="5" placeholder="Describe what happened, when it happened, and what help you need" required></textarea></label>
+                <div class="complaint-attachment-field"><label class="secondary-button" for="complaintAttachment"><i data-lucide="paperclip"></i> Attach File</label><input type="file" id="complaintAttachment" accept="image/png,image/jpeg,image/webp,image/gif,text/plain,application/pdf" hidden /><span id="complaintAttachmentName">Optional · Image, PDF or text · Max 2 MB</span></div>
+                <label class="complaint-anonymous-option"><input type="checkbox" id="complaintAnonymous" /><span><strong>Submit anonymously</strong><small>Your name will be hidden in the admin complaint list.</small></span></label>
+              </div>
+              <button class="primary-button complaint-submit-button" type="submit"><i data-lucide="send"></i> Submit Complaint</button>
+            </form>
+            <section class="panel complaint-list-panel">
+              <div class="complaint-list-heading"><div><p class="eyebrow" id="complaintListEyebrow">MY COMPLAINTS</p><h2 id="complaintListTitle">Complaint History</h2><p id="complaintListIntro">Track review status and administrator replies.</p></div><div class="complaint-admin-filters admin-only"><label><span>Status</span><select id="complaintStatusFilter"><option value="">All statuses</option><option>Submitted</option><option>Reviewing</option><option>In Progress</option><option>Solved</option><option>Archived</option></select></label><label><span>Category</span><select id="complaintCategoryFilter"><option value="">All categories</option><option>App / Website</option><option>Attendance</option><option>Salary / Expense</option><option>Office</option><option>Subscription</option><option>Other</option></select></label></div></div>
+              <div class="complaint-summary" id="complaintSummary"></div>
+              <div class="complaint-list" id="complaintList"><div class="screenshot-loading"><i data-lucide="loader-circle"></i><span>Loading complaints…</span></div></div>
+            </section>
           </section>
 
         </div>

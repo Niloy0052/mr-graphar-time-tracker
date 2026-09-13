@@ -137,6 +137,12 @@ async function handleApi(request, env, url) {
   const workNoteMatch = url.pathname.match(/^\/api\/work-notes\/(\d+)$/);
   if (workNoteMatch && request.method === "PATCH") return updateWorkNote(request, env, auth, Number(workNoteMatch[1]));
   if (workNoteMatch && request.method === "DELETE") return deleteWorkNote(env, auth, Number(workNoteMatch[1]));
+  if (url.pathname === "/api/complaints" && request.method === "GET") return listComplaints(env, auth, url);
+  if (url.pathname === "/api/complaints" && request.method === "POST") return createComplaint(request, env, auth);
+  const complaintAttachmentMatch = url.pathname.match(/^\/api\/complaints\/(\d+)\/attachment$/);
+  if (complaintAttachmentMatch && request.method === "GET") return complaintAttachment(env, auth, Number(complaintAttachmentMatch[1]));
+  const complaintMatch = url.pathname.match(/^\/api\/admin\/complaints\/(\d+)$/);
+  if (complaintMatch && request.method === "PATCH") return updateComplaint(request, env, auth, Number(complaintMatch[1]));
   if (url.pathname === "/api/office/expenses" && request.method === "GET") return listExpenses(env, auth, url);
   if (url.pathname === "/api/office/expenses" && request.method === "POST") return createExpense(request, env, auth);
   if (url.pathname === "/api/office/budget" && request.method === "PUT") return saveExpenseBudget(request, env, auth);
@@ -241,6 +247,26 @@ async function ensureFeatureTables(env) {
       size_bytes INT UNSIGNED NOT NULL DEFAULT 0,
       created_at VARCHAR(40) NOT NULL,
       INDEX idx_report_screenshots_owner_date (employee_id, report_date)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS office_complaints (
+      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      employee_id VARCHAR(10) NOT NULL,
+      title VARCHAR(120) NOT NULL,
+      category VARCHAR(40) NOT NULL DEFAULT 'Other',
+      priority VARCHAR(20) NOT NULL DEFAULT 'Normal',
+      details TEXT NOT NULL,
+      is_anonymous TINYINT(1) NOT NULL DEFAULT 0,
+      attachment_key VARCHAR(500) NOT NULL DEFAULT '',
+      attachment_name VARCHAR(180) NOT NULL DEFAULT '',
+      attachment_type VARCHAR(100) NOT NULL DEFAULT '',
+      status VARCHAR(30) NOT NULL DEFAULT 'Submitted',
+      admin_reply TEXT NOT NULL,
+      created_at VARCHAR(40) NOT NULL,
+      updated_at VARCHAR(40) NOT NULL,
+      admin_updated_at VARCHAR(40) NOT NULL DEFAULT '',
+      INDEX idx_office_complaints_employee (employee_id),
+      INDEX idx_office_complaints_status (status),
+      INDEX idx_office_complaints_created (created_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS office_expenses (
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -1401,6 +1427,101 @@ async function deleteWorkNote(env, auth, noteId) {
   const result = await env.DB.prepare("DELETE FROM employee_work_notes WHERE id = ? AND employee_id = ?").bind(noteId, auth.employeeId).run();
   if (!Number(result.meta.changes || 0)) throw new HttpError(404, "Work note was not found.");
   return json({ ok: true });
+}
+
+const COMPLAINT_CATEGORIES = ["App / Website", "Attendance", "Salary / Expense", "Office", "Subscription", "Other"];
+const COMPLAINT_STATUSES = ["Submitted", "Reviewing", "In Progress", "Solved", "Archived"];
+
+async function listComplaints(env, auth, url) {
+  const status = COMPLAINT_STATUSES.includes(url.searchParams.get("status")) ? url.searchParams.get("status") : "";
+  const category = COMPLAINT_CATEGORIES.includes(url.searchParams.get("category")) ? url.searchParams.get("category") : "";
+  const conditions = [];
+  const values = [];
+  if (auth.role !== "admin") { requireEmployee(auth); conditions.push("c.employee_id = ?"); values.push(auth.employeeId); }
+  if (status) { conditions.push("c.status = ?"); values.push(status); }
+  if (category) { conditions.push("c.category = ?"); values.push(category); }
+  const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
+  const rows = await env.DB.prepare(`SELECT c.id, c.employee_id, c.title, c.category, c.priority, c.details, c.is_anonymous,
+      c.attachment_key, c.attachment_name, c.attachment_type, c.status, c.admin_reply, c.created_at, c.updated_at, c.admin_updated_at,
+      u.display_name AS employee_name
+    FROM office_complaints c LEFT JOIN users u ON u.employee_id = c.employee_id
+    ${where}
+    ORDER BY CASE c.status WHEN 'Submitted' THEN 1 WHEN 'Reviewing' THEN 2 WHEN 'In Progress' THEN 3 WHEN 'Solved' THEN 4 ELSE 5 END,
+      CASE c.priority WHEN 'Urgent' THEN 1 ELSE 2 END, c.created_at DESC LIMIT 500`).bind(...values).all();
+  const records = (rows.results || []).map((row) => ({
+    id: Number(row.id), employeeId: row.employee_id, employeeName: auth.role === "admin" && Number(row.is_anonymous) === 1 ? "Anonymous Employee" : (row.employee_name || row.employee_id),
+    title: row.title, category: row.category, priority: row.priority, details: row.details, anonymous: Number(row.is_anonymous) === 1,
+    attachmentName: row.attachment_name || "", attachmentType: row.attachment_type || "", hasAttachment: Boolean(row.attachment_key), status: row.status,
+    adminReply: row.admin_reply || "", createdAt: row.created_at, updatedAt: row.updated_at, adminUpdatedAt: row.admin_updated_at || "",
+  }));
+  return json({ records });
+}
+
+async function createComplaint(request, env, auth) {
+  requireEmployee(auth);
+  const form = await request.formData();
+  const title = cleanString(form.get("title"), 120);
+  const details = cleanString(form.get("details"), 2000);
+  const categoryValue = cleanString(form.get("category"), 40);
+  const priorityValue = cleanString(form.get("priority"), 20);
+  const category = COMPLAINT_CATEGORIES.includes(categoryValue) ? categoryValue : "Other";
+  const priority = priorityValue === "Urgent" ? "Urgent" : "Normal";
+  const anonymous = String(form.get("anonymous")) === "true";
+  if (!title) throw new HttpError(400, "Add a complaint title.");
+  if (!details) throw new HttpError(400, "Describe the problem.");
+  const file = form.get("attachment");
+  let attachmentKey = "";
+  let attachmentName = "";
+  let attachmentType = "";
+  if (file instanceof File && file.size) {
+    if (!env.WORK_CAPTURES) throw new HttpError(503, "Private attachment storage is not connected.");
+    const allowed = new Set(["image/png", "image/jpeg", "image/webp", "image/gif", "text/plain", "application/pdf"]);
+    if (!allowed.has(file.type)) throw new HttpError(400, "Attach a PNG, JPG, WebP, GIF, PDF or text file.");
+    if (file.size > 2_000_000) throw new HttpError(400, "Complaint attachment must be 2 MB or smaller.");
+    const extension = ({ "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif", "text/plain": "txt", "application/pdf": "pdf" })[file.type] || "file";
+    attachmentKey = `complaints/${auth.employeeId}/${Date.now()}-${randomToken(12)}.${extension}`;
+    attachmentName = cleanString(file.name, 180) || `complaint-attachment.${extension}`;
+    attachmentType = file.type;
+    await env.WORK_CAPTURES.put(attachmentKey, await file.arrayBuffer(), { httpMetadata: { contentType: file.type }, customMetadata: { employeeId: auth.employeeId, kind: "complaint" } });
+  }
+  const now = new Date().toISOString();
+  try {
+    const result = await env.DB.prepare(`INSERT INTO office_complaints
+      (employee_id, title, category, priority, details, is_anonymous, attachment_key, attachment_name, attachment_type, status, admin_reply, created_at, updated_at, admin_updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Submitted', '', ?, ?, '')`)
+      .bind(auth.employeeId, title, category, priority, details, anonymous ? 1 : 0, attachmentKey, attachmentName, attachmentType, now, now).run();
+    await env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'submit_complaint', ?, ?)").bind(auth.userId, String(result.meta.last_row_id), now).run();
+    return json({ ok: true, id: Number(result.meta.last_row_id) });
+  } catch (error) {
+    if (attachmentKey) await env.WORK_CAPTURES.delete(attachmentKey).catch(() => {});
+    throw error;
+  }
+}
+
+async function updateComplaint(request, env, auth, complaintId) {
+  requireAdmin(auth);
+  const body = await readJson(request);
+  const status = COMPLAINT_STATUSES.includes(body.status) ? body.status : "Reviewing";
+  const reply = cleanString(body.reply, 2000);
+  if (status === "Solved" && !reply) throw new HttpError(400, "Add a resolution reply before marking the complaint as solved.");
+  const existing = await env.DB.prepare("SELECT id FROM office_complaints WHERE id = ?").bind(complaintId).first();
+  if (!existing) throw new HttpError(404, "Complaint was not found.");
+  const now = new Date().toISOString();
+  await env.DB.prepare("UPDATE office_complaints SET status = ?, admin_reply = ?, updated_at = ?, admin_updated_at = ? WHERE id = ?")
+    .bind(status, reply, now, now, complaintId).run();
+  await env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'review_complaint', ?, ?)").bind(auth.userId, `${complaintId}:${status}`, now).run();
+  return json({ ok: true });
+}
+
+async function complaintAttachment(env, auth, complaintId) {
+  const row = await env.DB.prepare("SELECT employee_id, attachment_key, attachment_name, attachment_type FROM office_complaints WHERE id = ?").bind(complaintId).first();
+  if (!row?.attachment_key) throw new HttpError(404, "Complaint attachment was not found.");
+  if (auth.role !== "admin" && row.employee_id !== auth.employeeId) throw new HttpError(403, "You cannot open this complaint attachment.");
+  if (!env.WORK_CAPTURES) throw new HttpError(503, "Private attachment storage is not connected.");
+  const object = await env.WORK_CAPTURES.get(row.attachment_key);
+  if (!object) throw new HttpError(404, "Complaint attachment file is unavailable.");
+  const safeName = String(row.attachment_name || `complaint-${complaintId}`).replace(/[\r\n"\\]/g, "-");
+  return new Response(object.body, { headers: securityHeaders({ "Content-Type": row.attachment_type || object.httpMetadata?.contentType || "application/octet-stream", "Cache-Control": "private, no-store", "Content-Disposition": `inline; filename="${safeName}"` }) });
 }
 
 async function listExpenses(env, auth, url) {
