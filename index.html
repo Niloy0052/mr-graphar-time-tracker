@@ -9,7 +9,7 @@
     <meta http-equiv="Expires" content="0" />
     <title>MR GRAPHAR | Employee Time Tracker</title>
     <link rel="icon" type="image/png" href="assets/mr-graphar-logo.png" />
-    <link rel="stylesheet" href="styles.css?v=20260913-30" />
+    <link rel="stylesheet" href="styles.css?v=20260914-31" />
   </head>
   <body class="booting">
     <div class="app-loading" id="appLoading" role="status" aria-live="polite">
@@ -89,7 +89,6 @@
             <button class="nav-item" data-view="subscriptions"><span class="nav-symbol"><i data-lucide="key-round"></i></span><span>Subscription Access</span></button>
             <button class="nav-item requests-nav-item" data-view="requests"><span class="nav-symbol"><i data-lucide="inbox"></i></span><span>Requests</span><span class="request-notification-badge" data-request-notification-badge hidden>0</span></button>
             <button class="nav-item complaints-nav-item" data-view="complaints"><span class="nav-symbol"><i data-lucide="message-square-warning"></i></span><span>Complaint Box</span><span class="complaint-notification-badge" data-complaint-notification-badge hidden>0</span></button>
-            <button class="nav-item" data-view="worknotes"><span class="nav-symbol"><i data-lucide="notebook-pen"></i></span><span>My Work Notes</span></button>
             <button class="nav-item" data-view="account"><span class="nav-symbol"><i data-lucide="user-cog"></i></span><span>My Account</span></button>
           </div>
         </nav>
@@ -494,29 +493,6 @@
             <section class="panel employee-notice-panel" id="employeeNoticePanel"></section>
           </section>
 
-          <section class="view" id="worknotesView">
-            <div class="work-notes-heading">
-              <div class="work-notes-title-icon"><i data-lucide="notebook-tabs"></i></div>
-              <div class="work-notes-title-copy"><p class="eyebrow">PERSONAL WORKSPACE</p><h2>Plan today. Finish with clarity.</h2><p>Capture every task, follow its progress, and keep your workday organized.</p></div>
-              <div class="work-notes-private-badge"><i data-lucide="lock-keyhole"></i><span>Private to you</span></div>
-            </div>
-            <form class="panel work-note-form" id="workNoteForm">
-              <div class="work-note-composer-heading"><span class="work-note-composer-icon"><i data-lucide="square-pen"></i></span><div><h3>Add a work note</h3><p>What needs your attention?</p></div></div>
-              <label class="field work-note-text-field"><span>Task / Note</span><textarea id="workNoteText" maxlength="1000" rows="3" placeholder="For example: Finish the client design and send it for review…" required></textarea></label>
-              <div class="work-note-form-side">
-                <label class="field"><span><i data-lucide="calendar-days"></i>Date</span><input type="date" id="workNoteDate" required /></label>
-                <label class="field"><span><i data-lucide="calendar-clock"></i>Deadline</span><input type="date" id="workNoteDeadline" /></label>
-                <div class="work-note-default-state"><i data-lucide="circle-dot"></i><div><strong>Starts as To Do</strong><span>Move it to In Progress when you begin working.</span></div></div>
-                <div class="work-note-form-actions"><button class="secondary-button" id="cancelWorkNoteEdit" type="button" hidden>Cancel</button><button class="primary-button" id="saveWorkNoteButton" type="submit"><i data-lucide="plus"></i> Add Note</button></div>
-              </div>
-            </form>
-            <div class="work-note-summary" id="workNoteSummary"></div>
-            <section class="panel work-note-list-panel">
-              <div class="panel-heading compact work-note-list-heading"><div><p class="eyebrow">YOUR TASKS</p><h2>Saved Notes</h2><p>Pending work appears first. Update each note as your work progresses.</p></div><span class="work-note-list-decoration"><i data-lucide="list-checks"></i></span></div>
-              <div class="work-note-list" id="workNoteList"><div class="screenshot-loading"><i data-lucide="loader-circle"></i><span>Loading your notes…</span></div></div>
-            </section>
-          </section>
-
           <section class="view" id="accountView">
             <div class="account-heading"><p class="eyebrow">MY PROFILE</p><h2>Account Settings</h2><p>View your office joining history and manage your profile details.</p></div>
             <div class="panel account-photo-card">
@@ -665,6 +641,6 @@
     </div>
     <div class="toast" id="toast" role="status"></div>
     <script src="lucide.min.js?v=20260720-25"></script>
-    <script src="app.js?v=20260913-34"></script>
+    <script src="app.js?v=20260914-35"></script>
   </body>
 </html>

@@ -196,7 +196,7 @@ function markOfficeNoticeSeen() {
   renderNoticeNotification();
 }
 
-const pageTitles = { checkin: "Time Clock", notices: "Office Notice", reports: "Monthly Timesheet", lateoverview: "Late Overview", workreports: "Daily Work Reports", worknotes: "My Work Notes", captures: "Work Screenshots", inputactivity: "Keyboard & Mouse Activity", leave: "Leave Register", schedule: "Office Schedule", account: "My Account", requests: "Requests", complaints: "Complaint Box", overview: "Today's Office", attendance: "Daily Report", expenses: "Expenses", subscriptions: "Subscription Access" };
+const pageTitles = { checkin: "Time Clock", notices: "Office Notice", reports: "Monthly Timesheet", lateoverview: "Late Overview", workreports: "Daily Work Reports", captures: "Work Screenshots", inputactivity: "Keyboard & Mouse Activity", leave: "Leave Register", schedule: "Office Schedule", account: "My Account", requests: "Requests", complaints: "Complaint Box", overview: "Today's Office", attendance: "Daily Report", expenses: "Expenses", subscriptions: "Subscription Access" };
 let selectedSelfMemberId = null;
 let punchActionBusy = false;
 let pendingReportScreenshots = [];
@@ -2334,7 +2334,7 @@ function populateMemberSelect() { el("entryMember").innerHTML = state.members.ma
 function renderAll() { renderSelfCheckin(); renderStats(); renderBirthdays(); renderOverviewMembers(); renderCoverage(); renderActivities(); renderAttendance(); renderReports(); renderLateOverview(); renderOverall(); renderWorkReports(); renderLeave(); renderSchedule(); renderTeam(); renderAccount(); renderNotices(); renderNoticeNotification(); renderRequests(); renderRequestNotification(); renderComplaints(); renderComplaintNotification(); renderExpenses(); renderSubscriptions(); populateMemberSelect(); populateCaptureMembers(); populateActivityMembers(); refreshIcons(); }
 
 function switchView(view) {
-  if (isAdmin() && view === "worknotes") view = "overview";
+  if (view === "worknotes") view = isAdmin() ? "overview" : "checkin";
   if (isAdmin() && view === "checkin") view = "overview";
   if (isAdmin() && view === "account") view = "overview";
   if (!isAdmin() && ["overview", "attendance", "lateoverview", "overall", "captures", "inputactivity", "leave", "schedule", "team", "expenses"].includes(view)) view = "checkin";
@@ -2355,7 +2355,6 @@ function switchView(view) {
   if (view === "lateoverview") renderLateOverview();
   if (view === "overall") renderOverall();
   if (view === "workreports") renderWorkReports();
-  if (view === "worknotes") loadWorkNotes();
   if (view === "leave") renderLeave();
   if (view === "schedule") renderSchedule();
   if (view === "attendance") renderAttendance();
@@ -2443,7 +2442,6 @@ function applySession() {
   renderAll();
   switchView(isAdmin() ? "overview" : "checkin");
   if (!isAdmin()) setTimeout(pollAttendanceAutomation, 0);
-  if (!isAdmin()) { resetWorkNoteForm(); loadWorkNotes(); }
 }
 
 function bindEvents() {
@@ -2556,7 +2554,7 @@ function bindEvents() {
   el("refreshCaptures").addEventListener("click", renderCaptures);
   ["activityMonth", "activityMember"].forEach((id) => el(id).addEventListener("change", renderInputActivity));
   el("refreshActivity").addEventListener("click", renderInputActivity);
-  el("workNoteForm").addEventListener("submit", async (event) => {
+  el("workNoteForm")?.addEventListener("submit", async (event) => {
     event.preventDefault();
     const payload = { note: el("workNoteText").value.trim(), date: el("workNoteDate").value, deadline: el("workNoteDeadline").value };
     if (!payload.note) { showToast("Please write a work note"); return; }
@@ -2580,7 +2578,7 @@ function bindEvents() {
     } catch (error) { showToast(error.message); }
     finally { button.disabled = false; }
   });
-  el("cancelWorkNoteEdit").addEventListener("click", resetWorkNoteForm);
+  el("cancelWorkNoteEdit")?.addEventListener("click", resetWorkNoteForm);
   el("reportMonth").addEventListener("change", renderReports);
   el("lateOverviewMonth").addEventListener("change", renderLateOverview);
   ["workReportDay", "workReportDate", "workReportMember", "workReportStatus"].forEach((id) => el(id).addEventListener("change", renderWorkReports));
