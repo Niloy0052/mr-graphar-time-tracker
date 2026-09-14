@@ -235,7 +235,7 @@ button { cursor: pointer; }
 .punctuality-metric.on-time strong { color: var(--green-ink); }.punctuality-metric.late strong, .punctuality-metric.morning-late strong { color: var(--amber); }.punctuality-metric.lunch-late strong { color: var(--blue); }.punctuality-metric.combined-late strong, .punctuality-metric.remaining-late strong { color: var(--red); }.punctuality-metric.total-late strong { color: #6d4aff; }.punctuality-metric.cutoff strong { color: var(--red); }.punctuality-metric.late-time-average strong { color: var(--blue); }
 .punctuality-metric.overtime-time strong, .daily-overtime-value { color: #6541c5; }
 .daily-late-value { display: block; color: var(--red); }
-.daily-time-statuses { max-width: 760px; margin: 12px auto 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.daily-time-statuses { max-width: 760px; margin: 12px auto 0; display: grid; grid-template-columns: 1fr; gap: 10px; }
 .daily-time-statuses article { padding: 10px 14px; display: grid; grid-template-columns: 1fr auto; gap: 3px 12px; align-items: center; border: 1px solid #e0e9f5; border-radius: 11px; background: #fff; }
 .daily-time-statuses span { display: flex; align-items: center; gap: 7px; color: #516986; font-size: 10px; font-weight: 800; }
 .daily-time-statuses svg { width: 15px; height: 15px; }

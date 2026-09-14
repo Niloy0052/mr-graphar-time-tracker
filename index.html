@@ -9,7 +9,7 @@
     <meta http-equiv="Expires" content="0" />
     <title>MR GRAPHAR | Employee Time Tracker</title>
     <link rel="icon" type="image/png" href="assets/mr-graphar-logo.png" />
-    <link rel="stylesheet" href="styles.css?v=20260914-31" />
+    <link rel="stylesheet" href="styles.css?v=20260914-32" />
   </head>
   <body class="booting">
     <div class="app-loading" id="appLoading" role="status" aria-live="polite">
@@ -52,7 +52,6 @@
               <div class="admin-nav-group-items">
                 <button class="nav-item" data-view="attendance" title="Daily Attendance"><span class="nav-symbol"><i data-lucide="calendar-check-2"></i></span><span>Daily Attendance</span></button>
                 <button class="nav-item" data-view="reports" title="Monthly Timesheet"><span class="nav-symbol"><i data-lucide="calendar-days"></i></span><span>Monthly Timesheet</span></button>
-                <button class="nav-item" data-view="lateoverview" title="Late Overview"><span class="nav-symbol"><i data-lucide="alarm-clock"></i></span><span>Late Overview</span></button>
               </div>
             </details>
             <details class="admin-nav-group" data-nav-group="work">
@@ -202,7 +201,7 @@
             <section class="panel data-panel">
               <div class="table-scroll">
                 <table class="data-table">
-                  <thead><tr><th>Employee</th><th>Check In</th><th>Check Out</th><th>Office Time</th><th>Lunch</th><th>Personal Out</th><th>Effective Work</th><th>Daily Late</th><th>Daily Overtime</th><th>Live Status</th><th>Report</th><th></th></tr></thead>
+                  <thead><tr><th>Employee</th><th>Check In</th><th>Check Out</th><th>Office Time</th><th>Lunch</th><th>Personal Out</th><th>Effective Work</th><th>Daily Overtime</th><th>Live Status</th><th>Report</th><th></th></tr></thead>
                   <tbody id="attendanceTableBody"></tbody>
                 </table>
               </div>
@@ -223,22 +222,10 @@
               <div class="panel-heading"><div><h2>Monthly Timesheet</h2><p>Regular hours, overtime and attendance by member</p></div></div>
               <div class="table-scroll">
                 <table class="data-table report-table">
-                  <thead><tr><th>Employee</th><th>Working Days</th><th>Leave</th><th>Work Hours</th><th>Lunch</th><th>Personal Out</th><th>Late Entry</th><th>Late Return</th><th>Early Leave</th><th>Overtime</th><th>Reports</th></tr></thead>
+                  <thead><tr><th>Employee</th><th>Working Days</th><th>Leave</th><th>Work Hours</th><th>Lunch</th><th>Personal Out</th><th>Overtime</th><th>Reports</th></tr></thead>
                   <tbody id="reportTableBody"></tbody>
                 </table>
               </div>
-            </section>
-          </section>
-
-          <section class="view" id="lateoverviewView">
-            <div class="overall-heading late-report-heading">
-              <div><p class="eyebrow">MONTHLY ATTENDANCE DISCIPLINE</p><h2>Late Attendance Overview</h2><p>See each employee's total late arrival time for the selected month.</p></div>
-              <div class="late-report-actions"><label class="field compact-field"><span>Report month</span><input type="month" id="lateOverviewMonth" /></label><button class="secondary-button" id="exportLateOverview"><i data-lucide="download"></i> Export Late Report</button></div>
-            </div>
-            <div class="report-stats" id="lateOverviewStats"></div>
-            <section class="panel monthly-punctuality-panel">
-              <div class="panel-heading"><div><h2>Employee Punctuality</h2><p>Highest total late time appears first</p></div></div>
-              <div class="monthly-punctuality-list" id="monthlyPunctualityList"></div>
             </section>
           </section>
 
@@ -252,7 +239,7 @@
               <div class="panel-heading"><div><h2>Member Overall Summary</h2><p>All recorded attendance, hours and completed work</p></div></div>
               <div class="table-scroll">
                 <table class="data-table report-table">
-                  <thead><tr><th>Member</th><th>Present</th><th>Absent</th><th>Leave</th><th>Late Entry</th><th>Late Return</th><th>Regular Hours</th><th>Away Hours</th><th>Overtime</th><th>Total Hours</th><th>Completed</th></tr></thead>
+                  <thead><tr><th>Member</th><th>Present</th><th>Absent</th><th>Leave</th><th>Regular Hours</th><th>Away Hours</th><th>Overtime</th><th>Total Hours</th><th>Completed</th></tr></thead>
                   <tbody id="overallTableBody"></tbody>
                 </table>
               </div>
@@ -376,7 +363,7 @@
               <div><h2>Office Team & Accounts</h2><p>Manage employee names, joining dates, birth dates, profile photos and individual passwords.</p></div>
               <div class="settings-row"><div class="normal-hours"><span>Normal daily hours</span><input type="number" id="normalHours" min="1" max="24" step="0.5" /><b>hours</b></div><div class="normal-hours"><span>Office start</span><input type="time" id="officeStart" /></div><div class="normal-hours"><span>Office end</span><input type="time" id="officeEnd" /></div></div>
             </div>
-            <section class="panel attendance-policy"><i data-lucide="clock-alert"></i><div><strong>Attendance timing rules</strong><p>Office hours are 9:00 AM to 7:00 PM. Check In after 9:00 AM is Late; employee Check In closes at 9:20 AM. Work time starts from the employee's actual Check In time. Lunch break is 1 hour 20 minutes; additional time counts as Late Return, but no approval is required.</p></div></section>
+            <section class="panel attendance-policy"><i data-lucide="clock-alert"></i><div><strong>Attendance timing rules</strong><p>Office hours are 9:00 AM to 7:00 PM, and employee Check In closes at 9:20 AM. Work time starts from the employee's actual Check In time. Lunch break is 1 hour 20 minutes and work time remains paused during the break.</p></div></section>
             <section class="panel admin-security-panel">
               <div><p class="eyebrow">ADMIN SECURITY</p><h3>Change Admin Password</h3><p>Use at least 8 characters and keep it private.</p></div>
               <label class="field"><span>Admin password</span><input type="password" id="adminPasswordInput" minlength="8" autocomplete="new-password" /></label>
@@ -641,6 +628,6 @@
     </div>
     <div class="toast" id="toast" role="status"></div>
     <script src="lucide.min.js?v=20260720-25"></script>
-    <script src="app.js?v=20260914-35"></script>
+    <script src="app.js?v=20260914-36"></script>
   </body>
 </html>
