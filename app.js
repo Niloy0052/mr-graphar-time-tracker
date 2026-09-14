@@ -445,8 +445,10 @@ function balancedOvertimeThroughEntry(entry, includeActive = false) {
   const earlierEffective = earlier.reduce((sum, item) => sum + entryHours(item, false), 0);
   const earlierRequired = earlier.reduce((sum, item) => sum + requiredEntryHours(item), 0);
   if (!includeActive || entry.finalOut || entry.attendance !== "Present") return Math.max(0, earlierEffective + entryHours(entry, false) - earlierRequired - requiredEntryHours(entry));
-  const currentExtra = Math.max(0, entryHours(entry, true) - requiredEntryHours(entry));
-  return Math.max(0, earlierEffective - earlierRequired + currentExtra);
+  const currentEffective = entryHours(entry, true);
+  const currentRequired = requiredEntryHours(entry);
+  if (currentEffective <= currentRequired) return 0;
+  return Math.max(0, earlierEffective - earlierRequired + currentEffective - currentRequired);
 }
 
 function netLateMinutes(entry, includeActive = false) {

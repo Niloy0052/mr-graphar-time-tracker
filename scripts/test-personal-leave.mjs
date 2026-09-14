@@ -54,9 +54,10 @@ const balancedContext = vm.createContext({
   entryHours: entry => entry.hours,
   officeDay: () => ({closed:false}),
   leaveDuration: entry => entry.leaveDuration,
-  Math, Map,
+  state: {entries:{}},
+  Math, Map, Object,
 });
-for (const name of ['requiredEntryHours', 'balancedOvertimeForEntries']) {
+for (const name of ['requiredEntryHours', 'balancedOvertimeForEntries', 'balancedOvertimeThroughEntry']) {
   const start = source.indexOf(`function ${name}(`);
   const end = source.indexOf('\n}', start) + 2;
   vm.runInContext(source.slice(start, end), balancedContext);
@@ -65,4 +66,8 @@ const presentDay = (date, hours) => ({date, hours, morningIn:'09:00', finalOut:'
 assert.equal(balancedContext.balancedOvertimeForEntries([presentDay('2026-09-01', 7), presentDay('2026-09-02', 10)]), 1, 'a short day offsets a longer day in the same month');
 assert.equal(balancedContext.balancedOvertimeForEntries([presentDay('2026-09-01', 7), presentDay('2026-09-02', 9)]), 0, 'hours must exceed the monthly required total');
 assert.equal(balancedContext.balancedOvertimeForEntries([presentDay('2026-08-31', 10), presentDay('2026-09-01', 7)]), 2, 'overtime balance resets for each month');
+balancedContext.state.entries = {previous: {...presentDay('2026-09-01', 12.67), memberId:'003'}};
+assert.equal(balancedContext.balancedOvertimeThroughEntry({...presentDay('2026-09-02', 3), finalOut:'', memberId:'003'}, true), 0, 'live overtime stays hidden before today reaches eight hours');
+balancedContext.state.entries = {previous: {...presentDay('2026-09-01', 7), memberId:'003'}};
+assert.equal(balancedContext.balancedOvertimeThroughEntry({...presentDay('2026-09-02', 10), finalOut:'', memberId:'003'}, true), 1, 'live overtime applies the earlier shortfall after eight hours');
 console.log('Personal Out protection and half-day work calculations passed');
