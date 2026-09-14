@@ -1,7 +1,10 @@
 import { applyAttendanceAutomationResponse, applyDueAttendanceAutomation, getAttendanceAutomationPrompt, isActivelyWorking, sanitizeAutomation } from "./attendance-automation.js";
 
 const COOKIE_NAME = "mr_graphar_session";
-const SESSION_SECONDS = 60 * 60 * 12;
+// Keep the office web dashboard signed in on trusted devices. The previous
+// 12-hour session made the admin appear to be "randomly" logged out whenever
+// the next workday started.
+const SESSION_SECONDS = 60 * 60 * 24 * 30;
 const DESKTOP_SESSION_SECONDS = 60 * 60 * 24 * 30;
 const PASSWORD_ITERATIONS = 100000;
 const CHECK_IN_CUTOFF = "09:20";
