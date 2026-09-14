@@ -226,6 +226,8 @@ button { cursor: pointer; }
 .late-report-heading { align-items: flex-end; }
 .late-report-actions { display: flex; align-items: flex-end; gap: 10px; }
 .late-report-actions .secondary-button { min-height: 40px; }
+.late-balance-guide { margin-bottom: 16px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }.late-balance-guide article { min-height: 78px; padding: 15px 17px; display: flex; align-items: center; gap: 12px; border: 1px solid #d7e4f2; border-radius: 14px; background: linear-gradient(135deg, #fff, #f5faff); }.late-balance-guide article > svg { width: 38px; height: 38px; flex: 0 0 auto; padding: 9px; border-radius: 11px; color: #d17a00; background: #fff1d9; }.late-balance-guide article:last-child > svg { color: #6541c5; background: #eee9ff; }.late-balance-guide strong,.late-balance-guide span { display: block; }.late-balance-guide strong { font-size: 12px; }.late-balance-guide span { margin-top: 4px; color: var(--muted); font-size: 9px; line-height: 1.45; }
+.late-balance-panel { overflow: hidden; }.late-balance-row { min-height: 84px; padding: 13px 18px; display: grid; grid-template-columns: minmax(210px, 1fr) minmax(150px, .45fr) minmax(240px, .7fr); align-items: center; gap: 14px; border-bottom: 1px solid #edf1f2; background: #fff; }.late-balance-row:last-child { border-bottom: 0; }.late-balance-metric { min-height: 58px; padding: 10px 12px; border: 1px solid #e1e9f1; border-radius: 10px; background: #f9fbfd; }.late-balance-metric span,.late-balance-metric strong,.late-balance-metric small { display: block; }.late-balance-metric span { color: var(--muted); font-size: 8px; font-weight: 800; text-transform: uppercase; }.late-balance-metric strong { margin-top: 3px; font-size: 16px; }.late-balance-metric small { margin-top: 3px; color: var(--muted); font-size: 8px; }.late-balance-metric.late-total strong { color: #c15d00; }.late-balance-metric.overtime-total strong { color: #6541c5; }
 .monthly-punctuality-list { padding: 6px 18px 12px; }
 .punctuality-overview-row { min-height: 64px; display: grid; grid-template-columns: minmax(170px, 1fr) repeat(3, minmax(86px, auto)); align-items: center; gap: 14px; border-bottom: 1px solid #edf1f2; }
 .punctuality-overview-row.late-time-row { grid-template-columns: minmax(210px, 1fr) repeat(4, minmax(96px, auto)); }
@@ -463,6 +465,7 @@ button { cursor: pointer; }
 }
 
 @media (max-width: 760px) {
+  .late-balance-guide { grid-template-columns: 1fr; }.late-balance-row { grid-template-columns: 1fr; }.late-balance-row .punctuality-person { margin-bottom: 2px; }
   .subscription-finder { grid-template-columns: 1fr; }.subscription-card-head { grid-template-columns: 54px minmax(0, 1fr); }.subscription-card-head > .status-badge { grid-column: 1 / -1; justify-self: start; }.service-logo { width: 54px; height: 54px; }
   .workflow-form-grid { grid-template-columns: 1fr; }
   .request-card { align-items: stretch; flex-direction: column; }.request-actions { width: 100%; }.request-actions button { flex: 1; }

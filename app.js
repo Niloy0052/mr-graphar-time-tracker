@@ -196,7 +196,7 @@ function markOfficeNoticeSeen() {
   renderNoticeNotification();
 }
 
-const pageTitles = { checkin: "Time Clock", notices: "Office Notice", reports: "Monthly Timesheet", workreports: "Daily Work Reports", captures: "Work Screenshots", inputactivity: "Keyboard & Mouse Activity", leave: "Leave Register", schedule: "Office Schedule", account: "My Account", requests: "Requests", complaints: "Complaint Box", overview: "Today's Office", attendance: "Daily Report", expenses: "Expenses", subscriptions: "Subscription Access" };
+const pageTitles = { checkin: "Time Clock", notices: "Office Notice", reports: "Monthly Timesheet", lateoverview: "Late & Overtime", workreports: "Daily Work Reports", captures: "Work Screenshots", inputactivity: "Keyboard & Mouse Activity", leave: "Leave Register", schedule: "Office Schedule", account: "My Account", requests: "Requests", complaints: "Complaint Box", overview: "Today's Office", attendance: "Daily Report", expenses: "Expenses", subscriptions: "Subscription Access" };
 let selectedSelfMemberId = null;
 let punchActionBusy = false;
 let pendingReportScreenshots = [];
@@ -1306,6 +1306,7 @@ function reportRows(period) {
       away: lunch + personal,
       regular: Math.max(0, total - overtime),
       overtime,
+      required: finalized.reduce((sum, entry) => sum + requiredEntryHours(entry), 0),
       grossLateMinutes,
       late: attendanceEntries.filter((entry) => entry.attendance === "Present" && entry.morningIn && minutesAt(entry.morningIn) > minutesAt(scheduledStart(entry.date)) && minutesAt(entry.morningIn) <= minutesAt(scheduledCutoff(entry.date))).length,
       onTime: attendanceEntries.filter((entry) => entry.attendance === "Present" && entry.morningIn && minutesAt(entry.morningIn) <= minutesAt(scheduledStart(entry.date))).length,
@@ -1351,6 +1352,28 @@ function renderReports() {
     return `<div class="month-cell"><span>${title}</span><strong>${formatHours(hours)}</strong><small>${present} present</small></div>`;
   }).join("");
   el("reportTableBody").innerHTML = rows.map((r) => `<tr><td><div class="table-member">${avatar(r.member)}<div><strong>${r.member.name}</strong><small>${accountCode(r.member)}</small></div></div></td><td>${r.present}</td><td>${r.leave}</td><td><strong>${formatHours(r.total)}</strong></td><td>${formatHours(r.lunch)}</td><td>${formatHours(r.personal)}</td><td>${formatHours(r.overtime)}</td><td>${r.completed}</td></tr>`).join("");
+}
+
+function renderLateOverview() {
+  if (!el("lateOverviewMonth") || !el("monthlyPunctualityList")) return;
+  const month = el("lateOverviewMonth").value || currentMonth();
+  const rows = reportRows(month).sort((a, b) => b.grossLateMinutes - a.grossLateMinutes || b.overtime - a.overtime || a.member.name.localeCompare(b.member.name));
+  const totalLateMinutes = rows.reduce((sum, row) => sum + row.grossLateMinutes, 0);
+  const totalOvertime = rows.reduce((sum, row) => sum + row.overtime, 0);
+  const employeesLate = rows.filter((row) => row.grossLateMinutes > 0).length;
+  const employeesOvertime = rows.filter((row) => row.overtime > 0).length;
+  const cards = [
+    ["Total late time", formatHours(totalLateMinutes / 60), "Combined monthly late"],
+    ["Overtime balance", formatHours(totalOvertime), "After short hours adjusted"],
+    ["Employees with late", employeesLate, `of ${rows.length} employees`],
+    ["Employees with overtime", employeesOvertime, `of ${rows.length} employees`],
+  ];
+  el("lateOverviewStats").innerHTML = cards.map(([label, value, note]) => `<article class="stat-card"><div><p>${label}</p><strong>${value}</strong><small>${escapeHtml(note)}</small></div></article>`).join("");
+  el("monthlyPunctualityList").innerHTML = rows.length ? rows.map((row) => `<article class="late-balance-row">
+    <div class="punctuality-person">${avatar(row.member)}<div><strong>${escapeHtml(row.member.name)}</strong><small>${accountCode(row.member)} · ${row.present} working day${row.present === 1 ? "" : "s"}</small></div></div>
+    <div class="late-balance-metric late-total"><span>Total Late</span><strong>${formatHours(row.grossLateMinutes / 60)}</strong><small>Monthly combined time</small></div>
+    <div class="late-balance-metric overtime-total"><span>Overtime</span><strong>${formatHours(row.overtime)}</strong><small>${formatHours(row.total)} worked − ${formatHours(row.required)} required</small></div>
+  </article>`).join("") : `<div class="empty-business-state compact"><i data-lucide="calendar-x-2"></i><strong>No records for this month</strong><span>Attendance records will appear here automatically.</span></div>`;
 }
 
 function renderOverall() {
@@ -2334,11 +2357,10 @@ async function loadWorkNotes() {
 
 function populateMemberSelect() { el("entryMember").innerHTML = state.members.map((m) => `<option value="${m.id}">${memberCodePrefix(m)}${m.name}</option>`).join(""); }
 
-function renderAll() { renderSelfCheckin(); renderStats(); renderBirthdays(); renderOverviewMembers(); renderCoverage(); renderActivities(); renderAttendance(); renderReports(); renderOverall(); renderWorkReports(); renderLeave(); renderSchedule(); renderTeam(); renderAccount(); renderNotices(); renderNoticeNotification(); renderRequests(); renderRequestNotification(); renderComplaints(); renderComplaintNotification(); renderExpenses(); renderSubscriptions(); populateMemberSelect(); populateCaptureMembers(); populateActivityMembers(); refreshIcons(); }
+function renderAll() { renderSelfCheckin(); renderStats(); renderBirthdays(); renderOverviewMembers(); renderCoverage(); renderActivities(); renderAttendance(); renderReports(); renderLateOverview(); renderOverall(); renderWorkReports(); renderLeave(); renderSchedule(); renderTeam(); renderAccount(); renderNotices(); renderNoticeNotification(); renderRequests(); renderRequestNotification(); renderComplaints(); renderComplaintNotification(); renderExpenses(); renderSubscriptions(); populateMemberSelect(); populateCaptureMembers(); populateActivityMembers(); refreshIcons(); }
 
 function switchView(view) {
   if (view === "worknotes") view = isAdmin() ? "overview" : "checkin";
-  if (view === "lateoverview") view = isAdmin() ? "reports" : "checkin";
   if (isAdmin() && view === "checkin") view = "overview";
   if (isAdmin() && view === "account") view = "overview";
   if (!isAdmin() && ["overview", "attendance", "lateoverview", "overall", "captures", "inputactivity", "leave", "schedule", "team", "expenses"].includes(view)) view = "checkin";
@@ -2355,6 +2377,7 @@ function switchView(view) {
   el("addEntryButton").hidden = !isAdmin() || view === "checkin";
   closeDrawer();
   if (view === "reports") renderReports();
+  if (view === "lateoverview") renderLateOverview();
   if (view === "notices") { renderNotices(); markOfficeNoticeSeen(); }
   if (view === "overall") renderOverall();
   if (view === "workreports") renderWorkReports();
@@ -2583,6 +2606,7 @@ function bindEvents() {
   });
   el("cancelWorkNoteEdit")?.addEventListener("click", resetWorkNoteForm);
   el("reportMonth").addEventListener("change", renderReports);
+  el("lateOverviewMonth").addEventListener("change", renderLateOverview);
   ["workReportDay", "workReportDate", "workReportMember", "workReportStatus"].forEach((id) => el(id).addEventListener("change", renderWorkReports));
   el("correctionRequestForm").addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -3251,6 +3275,7 @@ function bindEvents() {
     } catch (error) { showToast(error.message); }
   });
   el("exportButton").addEventListener("click", exportCsv);
+  el("exportLateOverview").addEventListener("click", exportLateOverviewCsv);
   el("exportOverallButton").addEventListener("click", exportOverallCsv);
 }
 
@@ -3275,6 +3300,17 @@ function exportCsv() {
   link.href = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
   link.download = `office-month-report-${month}.csv`;
   link.click(); URL.revokeObjectURL(link.href); showToast("Monthly CSV report created");
+}
+
+function exportLateOverviewCsv() {
+  const month = el("lateOverviewMonth").value || currentMonth();
+  const header = ["Account Code", "Employee Name", "Working Days", "Total Late Hours", "Total Late Minutes", "Effective Work Hours", "Required Hours", "Balanced Overtime Hours"];
+  const rows = reportRows(month).map((row) => [accountCode(row.member), row.member.name, row.present, (row.grossLateMinutes / 60).toFixed(2), row.grossLateMinutes, row.total.toFixed(2), row.required.toFixed(2), row.overtime.toFixed(2)]);
+  const csv = [header, ...rows].map((row) => row.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(",")).join("\n");
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
+  link.download = `late-overtime-overview-${month}.csv`;
+  link.click(); URL.revokeObjectURL(link.href); showToast("Late and overtime report created");
 }
 
 function exportOverallCsv() {
@@ -3335,6 +3371,7 @@ async function refreshServerData() {
     else if (activeView === "leaveView") renderLeave();
     else if (activeView === "scheduleView") renderSchedule();
     else if (activeView === "reportsView") renderReports();
+    else if (activeView === "lateoverviewView") renderLateOverview();
     else if (activeView === "overallView") renderOverall();
     else if (activeView === "requestsView") renderRequests();
     else if (activeView === "complaintsView") { renderComplaints(); markComplaintsSeen(); }
@@ -3390,6 +3427,7 @@ function updateClock() {
 async function initializeApp() {
   el("attendanceDate").value = localDate();
   el("reportMonth").value = currentMonth();
+  el("lateOverviewMonth").value = currentMonth();
   el("workReportDay").value = localDate();
   el("workReportDate").value = currentMonth();
   el("captureDate").value = localDate();
