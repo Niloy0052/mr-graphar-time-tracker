@@ -419,6 +419,36 @@ function overtimeEntryHours(entry, includeActive = false) {
   return rawOvertimeEntryHours(entry, includeActive);
 }
 
+function requiredEntryHours(entry) {
+  if (!entry?.morningIn || officeDay(entry.date).closed || entry.attendance === "Absent") return 0;
+  if (entry.attendance === "Leave") return leaveDuration(entry) === "half" ? DAILY_OVERTIME_THRESHOLD_HOURS / 2 : 0;
+  return entry.attendance === "Present" ? DAILY_OVERTIME_THRESHOLD_HOURS : 0;
+}
+
+function balancedOvertimeForEntries(entries = []) {
+  const monthBalances = new Map();
+  entries.forEach((entry) => {
+    const month = String(entry.date || "").slice(0, 7);
+    if (!month || !requiredEntryHours(entry)) return;
+    const balance = monthBalances.get(month) || { effective: 0, required: 0 };
+    balance.effective += entryHours(entry, false);
+    balance.required += requiredEntryHours(entry);
+    monthBalances.set(month, balance);
+  });
+  return [...monthBalances.values()].reduce((total, balance) => total + Math.max(0, balance.effective - balance.required), 0);
+}
+
+function balancedOvertimeThroughEntry(entry, includeActive = false) {
+  if (!entry?.memberId || !entry.date) return 0;
+  const month = entry.date.slice(0, 7);
+  const earlier = Object.values(state.entries).filter((item) => item.memberId === entry.memberId && item.date.startsWith(month) && item.date < entry.date && (item.finalOut || item.attendance !== "Present"));
+  const earlierEffective = earlier.reduce((sum, item) => sum + entryHours(item, false), 0);
+  const earlierRequired = earlier.reduce((sum, item) => sum + requiredEntryHours(item), 0);
+  if (!includeActive || entry.finalOut || entry.attendance !== "Present") return Math.max(0, earlierEffective + entryHours(entry, false) - earlierRequired - requiredEntryHours(entry));
+  const currentExtra = Math.max(0, entryHours(entry, true) - requiredEntryHours(entry));
+  return Math.max(0, earlierEffective - earlierRequired + currentExtra);
+}
+
 function netLateMinutes(entry, includeActive = false) {
   return combinedLateMinutes(entry);
 }
@@ -798,7 +828,7 @@ function workHeroMetrics(entry) {
   const effective = liveEntryHours(entry);
   const required = DAILY_OVERTIME_THRESHOLD_HOURS;
   const remaining = Math.max(0, required - effective);
-  const overtime = overtimeEntryHours(entry, true);
+  const overtime = balancedOvertimeThroughEntry(entry, true);
   const progress = Math.min(100, Math.max(0, (effective / required) * 100));
   const lunch = lunchSession(entry);
   const lunchActive = Boolean(lunch?.start && !lunch.end);
@@ -905,7 +935,7 @@ function renderWorkHero(entry, action, schedule, controls = {}) {
     <div class="clock-secondary-actions">${controls.undoControl || ""}</div>
     ${controls.lateRequest || ""}${controls.lateLunchReturnRequest || ""}${controls.personalControls || ""}
     <div class="daily-time-statuses">
-      <article class="daily-overtime-status"><span><i data-lucide="timer-reset"></i>Today's Overtime</span><strong id="dailyOvertimeLive">${formatHeroDuration(metrics.overtime)}</strong><small>After 8 effective hours</small></article>
+      <article class="daily-overtime-status"><span><i data-lucide="timer-reset"></i>Overtime Balance</span><strong id="dailyOvertimeLive">${formatHeroDuration(metrics.overtime)}</strong><small>Monthly short and extra hours adjusted</small></article>
     </div>
     <div class="employee-header-metrics session-breakdown-metrics hero-session-breakdown">
       <div><i data-lucide="sunrise"></i><span>Check In → Lunch</span><strong id="morningWorkLive">${formatHeroDuration(sessions.morning)}</strong><small>In ${formatPunchTime(entry.morningIn)}<br>Lunch ${formatPunchTime(entry.lunchOut)}</small></div>
@@ -1245,7 +1275,7 @@ function renderAttendance() {
     <td><div class="table-member">${avatar(member)}<div><strong>${member.name}</strong><small>${accountCode(member)}</small></div></div></td>
     <td>${entry.morningIn ? formatPunchTime(entry.morningIn) : '<span class="empty-dash">--:--</span>'}</td><td>${entry.finalOut ? formatPunchTime(entry.finalOut) : '<span class="empty-dash">--:--</span>'}</td>
     <td>${formatHours(officeHours(entry, date === localDate()))}</td><td>${formatHours(lunchHours(entry, date === localDate()))}</td><td>${formatHours(personalHours(entry, date === localDate()))}<small class="personal-time-details">${escapeHtml(personalTimeDetails(entry))}</small></td><td><strong>${formatHours(reportableHours(entry))}</strong></td>
-    <td>${overtimeEntryHours(entry, date === localDate()) ? `<strong class="daily-overtime-value">${formatHours(overtimeEntryHours(entry, date === localDate()))}</strong>` : '<span class="empty-dash">—</span>'}</td><td>${statusBadge(liveStatus(entry))}</td><td>${reportSubmitted(entry) ? statusBadge("Submitted") : statusBadge("Pending")}</td>
+    <td>${balancedOvertimeThroughEntry(entry, date === localDate()) ? `<strong class="daily-overtime-value">${formatHours(balancedOvertimeThroughEntry(entry, date === localDate()))}</strong>` : '<span class="empty-dash">—</span>'}</td><td>${statusBadge(liveStatus(entry))}</td><td>${reportSubmitted(entry) ? statusBadge("Submitted") : statusBadge("Pending")}</td>
     <td>${isAdmin() ? `<div class="row-action-group">${entry.morningIn && !entry.finalOut && !["Absent", "Leave"].includes(entry.attendance) ? `${offlineSessions(entry).some((item) => item.start && !item.end && item.reason === "Admin Pause") ? `<button class="icon-button row-action admin-pause-action is-resume" data-admin-resume="${member.id}" data-date="${date}" title="Resume Timer" aria-label="Resume ${member.name} timer"><i data-lucide="play"></i></button>` : `<button class="icon-button row-action admin-pause-action" data-admin-pause="${member.id}" data-date="${date}" title="Pause Timer" aria-label="Pause ${member.name} timer"><i data-lucide="pause"></i></button>`}<button class="icon-button row-action quick-checkout-action" data-admin-checkout="${member.id}" data-date="${date}" title="Admin Check Out Now" aria-label="Check out ${member.name} now"><i data-lucide="log-out"></i></button>` : ""}<button class="icon-button row-action" data-edit="${member.id}" data-date="${date}" title="Edit" aria-label="Edit ${member.name}"><i data-lucide="pencil"></i></button></div>` : ""}</td>
   </tr>`).join("") || `<tr><td colspan="11">No employees found.</td></tr>`;
 }
@@ -1262,8 +1292,7 @@ function reportRows(period) {
     const personal = finalized.reduce((sum, entry) => sum + personalHours(entry, false), 0);
     const present = attendanceEntries.filter((entry) => entry.attendance === "Present").length;
     const grossLateMinutes = attendanceEntries.reduce((sum, entry) => sum + combinedLateMinutes(entry), 0);
-    const rawOvertimeMinutes = Math.round(finalized.reduce((sum, entry) => sum + rawOvertimeEntryHours(entry, false), 0) * 60);
-    const overtime = rawOvertimeMinutes / 60;
+    const overtime = balancedOvertimeForEntries(finalized);
     return {
       member,
       present,
@@ -1297,7 +1326,7 @@ function renderReports() {
   const totals = rows.reduce((a, r) => ({ present: a.present + r.present, hours: a.hours + r.total, away: a.away + r.away, overtime: a.overtime + r.overtime }), { present: 0, hours: 0, away: 0, overtime: 0 });
   const ownRow = !isAdmin() ? rows.find((row) => row.member.id === session?.memberId) : null;
   const cards = ownRow
-    ? [["My working days", ownRow.present, "days"], ["My work hours", formatHours(ownRow.total), month], ["My personal out", formatHours(ownRow.personal), "Paused time"], ["My overtime", formatHours(ownRow.overtime), "After 8 effective hours"]]
+    ? [["My working days", ownRow.present, "days"], ["My work hours", formatHours(ownRow.total), month], ["My personal out", formatHours(ownRow.personal), "Paused time"], ["My overtime", formatHours(ownRow.overtime), "Monthly hours balance"]]
     : [["Total present days", totals.present, "days"], ["Total work hours", formatHours(totals.hours), ""], ["Total away time", formatHours(totals.away), ""], ["Total overtime", formatHours(totals.overtime), ""]];
   el("reportStats").innerHTML = cards.map(([label, value, unit]) => `<article class="stat-card"><div><p>${label}</p><strong>${value}</strong><small>${unit}</small></div></article>`).join("");
   const [yearNumber, monthNumber] = month.split("-").map(Number);

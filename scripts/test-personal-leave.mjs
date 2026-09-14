@@ -48,4 +48,21 @@ for (const name of ['rawOvertimeEntryHours', 'combinedLateMinutes', 'overtimeEnt
 }
 assert.equal(overtimeContext.overtimeEntryHours({}, false), 2, 'overtime remains after 8 effective hours');
 assert.equal(overtimeContext.netLateMinutes({}, false), 120, 'late remains separate from overtime');
+
+const balancedContext = vm.createContext({
+  DAILY_OVERTIME_THRESHOLD_HOURS: 8,
+  entryHours: entry => entry.hours,
+  officeDay: () => ({closed:false}),
+  leaveDuration: entry => entry.leaveDuration,
+  Math, Map,
+});
+for (const name of ['requiredEntryHours', 'balancedOvertimeForEntries']) {
+  const start = source.indexOf(`function ${name}(`);
+  const end = source.indexOf('\n}', start) + 2;
+  vm.runInContext(source.slice(start, end), balancedContext);
+}
+const presentDay = (date, hours) => ({date, hours, morningIn:'09:00', finalOut:'19:00', attendance:'Present'});
+assert.equal(balancedContext.balancedOvertimeForEntries([presentDay('2026-09-01', 7), presentDay('2026-09-02', 10)]), 1, 'a short day offsets a longer day in the same month');
+assert.equal(balancedContext.balancedOvertimeForEntries([presentDay('2026-09-01', 7), presentDay('2026-09-02', 9)]), 0, 'hours must exceed the monthly required total');
+assert.equal(balancedContext.balancedOvertimeForEntries([presentDay('2026-08-31', 10), presentDay('2026-09-01', 7)]), 2, 'overtime balance resets for each month');
 console.log('Personal Out protection and half-day work calculations passed');
