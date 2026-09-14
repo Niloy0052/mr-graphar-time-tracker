@@ -2349,6 +2349,13 @@ async function refreshComplaintData() {
 }
 function renderComplaints() {
   if (!el("complaintList")) return;
+  const replyDrafts = new Map([...document.querySelectorAll("[data-complaint-reply]")].map((field) => [String(field.dataset.complaintReply), field.value]));
+  const statusDrafts = new Map([...document.querySelectorAll("[data-complaint-status]")].map((field) => [String(field.dataset.complaintStatus), field.value]));
+  const activeReply = document.activeElement?.dataset?.complaintReply ? {
+    id: String(document.activeElement.dataset.complaintReply),
+    start: document.activeElement.selectionStart,
+    end: document.activeElement.selectionEnd,
+  } : null;
   el("complaintPageTitle").textContent = isAdmin() ? "Employee Complaints" : "Complaint Box";
   el("complaintPageIntro").textContent = isAdmin() ? "Review employee concerns, reply, and track every resolution." : "Report a problem privately and follow its resolution.";
   el("complaintListEyebrow").textContent = isAdmin() ? "ADMIN RESOLUTION DESK" : "MY COMPLAINTS";
@@ -2370,6 +2377,22 @@ function renderComplaints() {
     const adminControls = isAdmin() ? `<div class="complaint-resolution"><label class="complaint-resolution-status"><span>Update status</span><select data-complaint-status="${item.id}">${["Submitted", "Reviewing", "In Progress", "Solved", "Archived"].map((status) => `<option${status === item.status ? " selected" : ""}>${status}</option>`).join("")}</select></label><label class="complaint-resolution-reply"><span>Reply to employee</span><textarea rows="2" maxlength="2000" data-complaint-reply="${item.id}" placeholder="Write an update or explain how this was resolved…">${escapeHtml(item.adminReply || "")}</textarea></label><button type="button" class="primary-button" data-save-complaint="${item.id}"><i data-lucide="send"></i> Send Update</button></div>` : "";
     return `<article class="complaint-card status-${complaintStatusClass(item.status)}"><div class="complaint-card-head"><div class="complaint-person">${avatar(member)}<span><strong>${escapeHtml(personName)}</strong><small>${escapeHtml(personCode)} · ${escapeHtml(complaintDate(item.createdAt))}</small></span></div><div class="complaint-card-state"><span class="complaint-ticket">#CMP-${String(item.id).padStart(4, "0")}</span><span class="complaint-status status-${complaintStatusClass(item.status)}">${escapeHtml(item.status)}</span><button type="button" class="complaint-delete-button" data-delete-complaint="${item.id}" title="Delete complaint" aria-label="Delete complaint"><i data-lucide="trash-2"></i></button></div></div><div class="complaint-meta"><span><i data-lucide="folder"></i>${escapeHtml(item.category)}</span><span class="priority-${String(item.priority).toLowerCase()}"><i data-lucide="${item.priority === "Urgent" ? "triangle-alert" : "circle"}"></i>${escapeHtml(item.priority)}</span></div><div class="complaint-message"><span>Complaint</span><p>${escapeHtml(item.details).replace(/\n/g, "<br>")}</p></div>${attachment}${reply}${adminControls}</article>`;
   }).join("") : `<div class="employee-notice-empty complaint-empty"><span><i data-lucide="message-square-dashed"></i></span><strong>No complaints found</strong><p>${isAdmin() ? "New employee complaints will appear here." : "You have not submitted any complaints."}</p></div>`;
+  replyDrafts.forEach((value, id) => {
+    const field = document.querySelector(`[data-complaint-reply="${CSS.escape(id)}"]`);
+    if (field) field.value = value;
+  });
+  statusDrafts.forEach((value, id) => {
+    const field = document.querySelector(`[data-complaint-status="${CSS.escape(id)}"]`);
+    if (field) field.value = value;
+  });
+  if (activeReply) {
+    const field = document.querySelector(`[data-complaint-reply="${CSS.escape(activeReply.id)}"]`);
+    if (field) {
+      field.focus({ preventScroll: true });
+      const length = field.value.length;
+      field.setSelectionRange(Math.min(activeReply.start ?? length, length), Math.min(activeReply.end ?? length, length));
+    }
+  }
   refreshIcons();
 }
 
