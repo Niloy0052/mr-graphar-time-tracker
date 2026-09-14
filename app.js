@@ -146,6 +146,22 @@ function captureTypingFocus() {
 function refreshIcons() {
   if (window.lucide?.createIcons) window.lucide.createIcons();
 }
+function pendingRequestNotificationCount() {
+  return (workflow.requests || []).filter((item) => item.status === "Pending").length;
+}
+function complaintNotificationCount() {
+  return isAdmin()
+    ? complaintData.filter((item) => item.status === "Submitted").length
+    : complaintData.filter((item) => item.adminUpdatedAt && item.adminUpdatedAt > (localStorage.getItem(complaintSeenKey()) || "")).length;
+}
+function renderCommunicationNotification() {
+  const count = pendingRequestNotificationCount() + complaintNotificationCount();
+  document.querySelectorAll("[data-communication-notification-badge]").forEach((badge) => {
+    badge.textContent = count > 99 ? "99+" : String(count);
+    badge.hidden = count === 0;
+    badge.setAttribute("aria-label", `${count} communication notification${count === 1 ? "" : "s"}`);
+  });
+}
 function renderRequestNotification(announce = false) {
   const pending = (workflow.requests || []).filter((item) => item.status === "Pending");
   const currentIds = new Set(pending.map((item) => String(item.id)));
@@ -168,6 +184,7 @@ function renderRequestNotification(announce = false) {
   }
   knownPendingRequestIds = currentIds;
   requestNotificationsReady = true;
+  renderCommunicationNotification();
 }
 
 function officeNoticeIdentity() {
@@ -2308,10 +2325,9 @@ function complaintDate(value = "") {
 }
 function renderComplaintNotification() {
   const badges = document.querySelectorAll("[data-complaint-notification-badge]");
-  const count = isAdmin()
-    ? complaintData.filter((item) => item.status === "Submitted").length
-    : complaintData.filter((item) => item.adminUpdatedAt && item.adminUpdatedAt > (localStorage.getItem(complaintSeenKey()) || "")).length;
+  const count = complaintNotificationCount();
   badges.forEach((badge) => { badge.textContent = count > 99 ? "99+" : String(count); badge.hidden = count === 0; badge.setAttribute("aria-label", `${count} complaint notification${count === 1 ? "" : "s"}`); });
+  renderCommunicationNotification();
 }
 function markComplaintsSeen() {
   if (!isAdmin()) {
