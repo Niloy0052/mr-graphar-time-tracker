@@ -9,7 +9,7 @@
     <meta http-equiv="Expires" content="0" />
     <title>MR GRAPHAR | Employee Time Tracker</title>
     <link rel="icon" type="image/png" href="assets/mr-graphar-logo.png" />
-    <link rel="stylesheet" href="styles.css?v=20260914-34" />
+    <link rel="stylesheet" href="styles.css?v=20260914-35" />
   </head>
   <body class="booting">
     <div class="app-loading" id="appLoading" role="status" aria-live="polite">
@@ -236,7 +236,7 @@
               <div class="late-report-actions"><label class="field compact-field"><span>Report month</span><input type="month" id="lateOverviewMonth" /></label><button class="secondary-button" id="exportLateOverview"><i data-lucide="download"></i> Export Report</button></div>
             </div>
             <div class="late-balance-guide">
-              <article><i data-lucide="clock-alert"></i><div><strong>Total Late Hours</strong><span>Check-in delay and extra lunch-break time are combined into one total.</span></div></article>
+              <button type="button" id="showLateBreakdown"><i data-lucide="clock-alert"></i><div><strong>Total Late Hours</strong><span>Click to see the date-wise late-time breakdown.</span></div><i class="late-guide-arrow" data-lucide="arrow-right"></i></button>
               <article><i data-lucide="timer-reset"></i><div><strong>Balanced Overtime</strong><span>Total effective work − required hours. Example: 7h + 10h − 16h = 1h overtime.</span></div></article>
             </div>
             <div class="report-stats" id="lateOverviewStats"></div>
@@ -244,6 +244,12 @@
               <div class="panel-heading"><div><h2>Employee Time Summary</h2><p>Highest late time appears first; overtime is balanced across the selected month.</p></div></div>
               <div class="monthly-punctuality-list" id="monthlyPunctualityList"></div>
             </section>
+            <dialog class="business-dialog late-breakdown-dialog" id="lateBreakdownDialog">
+              <div class="dialog-header"><div><p class="eyebrow">DATE-WISE DETAILS</p><h2>Late Time Breakdown</h2><p id="lateBreakdownSubtitle"></p></div><button type="button" class="icon-button" id="closeLateBreakdown"><i data-lucide="x"></i></button></div>
+              <div class="late-breakdown-summary" id="lateBreakdownSummary"></div>
+              <div class="late-breakdown-list" id="lateBreakdownList"></div>
+              <div class="dialog-actions"><button type="button" class="secondary-button" id="doneLateBreakdown">Done</button></div>
+            </dialog>
           </section>
 
           <section class="view" id="overallView">
@@ -645,6 +651,6 @@
     </div>
     <div class="toast" id="toast" role="status"></div>
     <script src="lucide.min.js?v=20260720-25"></script>
-    <script src="app.js?v=20260914-39"></script>
+    <script src="app.js?v=20260914-40"></script>
   </body>
 </html>

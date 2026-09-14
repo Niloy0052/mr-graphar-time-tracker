@@ -1376,6 +1376,21 @@ function renderLateOverview() {
   </article>`).join("") : `<div class="empty-business-state compact"><i data-lucide="calendar-x-2"></i><strong>No records for this month</strong><span>Attendance records will appear here automatically.</span></div>`;
 }
 
+function openLateBreakdown() {
+  const month = el("lateOverviewMonth").value || currentMonth();
+  const records = Object.values(state.entries).filter((entry) => entry.date.startsWith(month) && !officeDay(entry.date).closed && visibleMembers().some((member) => member.id === entry.memberId)).map((entry) => {
+    const checkIn = lateArrivalMinutes(entry);
+    const lunch = lunchLateMinutes(entry);
+    return { entry, member: memberById(entry.memberId), checkIn, lunch, total: checkIn + lunch };
+  }).filter((record) => record.member && record.total > 0).sort((a, b) => b.entry.date.localeCompare(a.entry.date) || b.total - a.total || a.member.name.localeCompare(b.member.name));
+  const totalMinutes = records.reduce((sum, record) => sum + record.total, 0);
+  el("lateBreakdownSubtitle").textContent = `${formatMonthName(month)} · Check-in delay and extra lunch time`;
+  el("lateBreakdownSummary").innerHTML = `<div><span>Total late</span><strong>${formatHours(totalMinutes / 60)}</strong></div><div><span>Late records</span><strong>${records.length}</strong></div>`;
+  el("lateBreakdownList").innerHTML = records.length ? records.map((record) => `<article class="late-breakdown-row"><div class="late-breakdown-person">${avatar(record.member)}<span><strong>${escapeHtml(record.member.name)}</strong><small>${accountCode(record.member)} · ${formatStoredDate(record.entry.date)}</small></span></div><div><span>Check-in delay</span><strong>${record.checkIn ? formatHours(record.checkIn / 60) : "0m"}</strong></div><div><span>Extra lunch</span><strong>${record.lunch ? formatHours(record.lunch / 60) : "0m"}</strong></div><div class="late-breakdown-total"><span>Total late</span><strong>${formatHours(record.total / 60)}</strong></div></article>`).join("") : `<div class="empty-business-state compact"><i data-lucide="circle-check-big"></i><strong>No late time this month</strong><span>No check-in delay or extra lunch time was recorded.</span></div>`;
+  el("lateBreakdownDialog").showModal();
+  refreshIcons();
+}
+
 function renderOverall() {
   const rows = reportRows("");
   const totals = rows.reduce((acc, row) => ({ present: acc.present + row.present, hours: acc.hours + row.total, away: acc.away + row.away, overtime: acc.overtime + row.overtime }), { present: 0, hours: 0, away: 0, overtime: 0 });
@@ -2607,6 +2622,9 @@ function bindEvents() {
   el("cancelWorkNoteEdit")?.addEventListener("click", resetWorkNoteForm);
   el("reportMonth").addEventListener("change", renderReports);
   el("lateOverviewMonth").addEventListener("change", renderLateOverview);
+  el("showLateBreakdown").addEventListener("click", openLateBreakdown);
+  el("closeLateBreakdown").addEventListener("click", () => el("lateBreakdownDialog").close());
+  el("doneLateBreakdown").addEventListener("click", () => el("lateBreakdownDialog").close());
   ["workReportDay", "workReportDate", "workReportMember", "workReportStatus"].forEach((id) => el(id).addEventListener("change", renderWorkReports));
   el("correctionRequestForm").addEventListener("submit", async (event) => {
     event.preventDefault();
