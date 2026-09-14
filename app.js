@@ -123,6 +123,7 @@ let activeWorkReportMode = "daily";
 let activeLeaveMode = "overview";
 let selectedLeaveMemberId = null;
 let activeExpenseTab = "daily";
+let activeSubscriptionServiceKey = "";
 const checkinDrafts = { work: {}, personalReason: "", lateReason: "", lunchReturnReason: "" };
 const TYPING_FOCUS_IDS = new Set(["personalReason", "lateCheckInReason", "lateLunchReturnReason", "selfWorkReport"]);
 
@@ -1598,6 +1599,21 @@ function editExpense(id) {
 
 function subscriptionServiceClass(name) { return `brand-${String(name || "other").toLowerCase().replace(/[^a-z0-9]+/g, "-")}`; }
 function subscriptionInitial(name) { return String(name || "S").slice(0, 2).toUpperCase(); }
+function subscriptionServiceIdentity(name) {
+  const value = String(name || "Subscription").trim();
+  const normalized = value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const knownServices = [
+    [/\b(chatgpt|openai)\b/, "chatgpt", "ChatGPT"],
+    [/\badobe\b/, "adobe", "Adobe"],
+    [/\bmagnific\b/, "magnific", "Magnific"],
+    [/\bgrammarly\b/, "grammarly", "Grammarly"],
+    [/\bflaticon\b/, "flaticon", "Flaticon"],
+    [/\bfreepik\b/, "freepik", "Freepik"],
+    [/\bcanva\b/, "canva", "Canva"],
+  ];
+  const known = knownServices.find(([pattern]) => pattern.test(normalized));
+  return known ? { key: known[1], label: known[2] } : { key: normalized || "subscription", label: value };
+}
 function subscriptionExpiryInfo(expiry = "") {
   const normalized = normalizedRecordDate(expiry);
   if (!normalized) return { label: "No expiry date", tone: "neutral" };
@@ -1673,17 +1689,37 @@ function resizeSubscriptionLogo(file) {
   });
 }
 function renderSubscriptions() {
-  if (!el("activeSubscriptionGrid") || !el("expiredSubscriptionGrid")) return;
+  if (!el("subscriptionServiceGrid") || !el("activeSubscriptionGrid") || !el("expiredSubscriptionGrid")) return;
   const newestSubscriptionFirst = (left, right) => {
     const leftDate = normalizedRecordDate(left.purchaseDate) || "0000-00-00";
     const rightDate = normalizedRecordDate(right.purchaseDate) || "0000-00-00";
     return rightDate.localeCompare(leftDate) || Number(right.id || 0) - Number(left.id || 0);
   };
-  const allRecords = [...(businessData.subscriptions || [])].sort(newestSubscriptionFirst);
+  const allSubscriptionRecords = [...(businessData.subscriptions || [])].sort(newestSubscriptionFirst);
   const isExpired = (record) => record.status === "Expired" || subscriptionExpiryInfo(record.expiry).tone === "expired";
+  const serviceGroups = [...allSubscriptionRecords.reduce((groups, record) => {
+    const identity = subscriptionServiceIdentity(record.name);
+    if (!groups.has(identity.key)) groups.set(identity.key, { ...identity, records: [] });
+    groups.get(identity.key).records.push(record);
+    return groups;
+  }, new Map()).values()].sort((left, right) => left.label.localeCompare(right.label));
+  if (activeSubscriptionServiceKey && !serviceGroups.some((group) => group.key === activeSubscriptionServiceKey)) activeSubscriptionServiceKey = "";
+  el("subscriptionServiceBrowser").hidden = Boolean(activeSubscriptionServiceKey);
+  el("subscriptionAccountBrowser").hidden = !activeSubscriptionServiceKey;
+  el("subscriptionServiceCount").textContent = `${serviceGroups.length} service${serviceGroups.length === 1 ? "" : "s"}`;
+  el("subscriptionServiceGrid").innerHTML = serviceGroups.length ? serviceGroups.map((group) => {
+    const logoRecord = group.records.find((record) => record.logo) || group.records[0];
+    const available = group.records.filter((record) => !isExpired(record)).length;
+    const expired = group.records.length - available;
+    return `<button class="subscription-service-tile" type="button" data-open-subscription-service="${escapeHtml(group.key)}"><span class="subscription-service-tile-logo service-logo ${subscriptionServiceClass(group.label)}">${logoRecord.logo ? `<img src="${escapeHtml(logoRecord.logo)}" alt="${escapeHtml(group.label)} logo" />` : subscriptionInitial(group.label)}</span><span class="subscription-service-tile-copy"><strong>${escapeHtml(group.label)}</strong><small>${group.records.length} account${group.records.length === 1 ? "" : "s"}</small></span><span class="subscription-service-tile-status"><b>${available} active</b>${expired ? `<small>${expired} expired</small>` : ""}</span><i data-lucide="chevron-right"></i></button>`;
+  }).join("") : `<div class="empty-business-state compact"><i data-lucide="key-round"></i><strong>No subscriptions yet</strong><span>Saved services will appear here as logo cards.</span>${isAdmin() ? `<button class="primary-button" type="button" data-open-subscription><i data-lucide="plus"></i> Add Subscription</button>` : ""}</div>`;
+  if (!activeSubscriptionServiceKey) { refreshIcons(); return; }
+  const selectedGroup = serviceGroups.find((group) => group.key === activeSubscriptionServiceKey);
+  el("selectedSubscriptionService").textContent = `${selectedGroup.label} Accounts`;
+  const allRecords = allSubscriptionRecords.filter((record) => subscriptionServiceIdentity(record.name).key === activeSubscriptionServiceKey);
   const query = String(el("subscriptionSearch")?.value || "").trim().toLowerCase();
   const viewFilter = el("subscriptionViewFilter")?.value || "all";
-  const serviceKey = (record) => String(record.name || "").trim().toLowerCase();
+  const serviceKey = (record) => subscriptionServiceIdentity(record.name).key;
   const serviceCounts = allRecords.reduce((counts, record) => {
     const key = serviceKey(record);
     counts[key] = (counts[key] || 0) + 1;
@@ -2911,6 +2947,15 @@ function bindEvents() {
       };
       remove().catch((error) => showToast(error.message));
     }
+    const openSubscriptionService = event.target.closest("[data-open-subscription-service]");
+    if (openSubscriptionService) {
+      activeSubscriptionServiceKey = openSubscriptionService.dataset.openSubscriptionService;
+      el("subscriptionSearch").value = "";
+      el("subscriptionViewFilter").value = "all";
+      renderSubscriptions();
+      refreshIcons();
+      return;
+    }
     const copySubscriptionLink = event.target.closest("[data-copy-subscription-link]");
     if (copySubscriptionLink) {
       copyText(copySubscriptionLink.dataset.copySubscriptionLink || "").then(() => showToast("Complete link copied")).catch(() => showToast("Copy was not available"));
@@ -3270,6 +3315,13 @@ function bindEvents() {
   });
   el("exportExpenses").addEventListener("click", exportExpensesCsv);
   el("addSubscription").addEventListener("click", () => openSubscriptionDialog());
+  el("backToSubscriptionServices").addEventListener("click", () => {
+    activeSubscriptionServiceKey = "";
+    el("subscriptionSearch").value = "";
+    el("subscriptionViewFilter").value = "all";
+    renderSubscriptions();
+    refreshIcons();
+  });
   el("subscriptionSearch").addEventListener("input", () => { renderSubscriptions(); refreshIcons(); });
   el("subscriptionViewFilter").addEventListener("change", () => { renderSubscriptions(); refreshIcons(); });
   el("closeSubscriptionDialog").addEventListener("click", () => el("subscriptionDialog").close());

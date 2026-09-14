@@ -9,7 +9,7 @@
     <meta http-equiv="Expires" content="0" />
     <title>MR GRAPHAR | Employee Time Tracker</title>
     <link rel="icon" type="image/png" href="assets/mr-graphar-logo.png" />
-    <link rel="stylesheet" href="styles.css?v=20260914-37" />
+    <link rel="stylesheet" href="styles.css?v=20260914-38" />
   </head>
   <body class="booting">
     <div class="app-loading" id="appLoading" role="status" aria-live="polite">
@@ -454,20 +454,27 @@
               <div><p class="eyebrow">SHARED OFFICE TOOLS</p><h2>Subscription Access</h2><p>Approved login access for Adobe, ChatGPT, Magnific and other office services.</p></div>
               <button class="primary-button admin-only" id="addSubscription" type="button"><i data-lucide="plus"></i> Add Subscription</button>
             </div>
-            <div class="subscription-summary" id="subscriptionSummary"></div>
             <div class="subscription-admin-note admin-only"><i data-lucide="shield-check"></i><div><strong>Administrator controls</strong><span>Use “Add Subscription” to save a service, login instructions and employee access.</span></div><button class="secondary-button" type="button" data-open-subscription><i data-lucide="plus"></i> Add New</button></div>
-            <div class="subscription-finder">
-              <label class="subscription-search"><i data-lucide="search"></i><input type="search" id="subscriptionSearch" placeholder="Search service or login account…" autocomplete="off" /></label>
-              <label class="subscription-view-filter"><span>Show</span><select id="subscriptionViewFilter"><option value="all">All subscriptions</option><option value="active">Active only</option><option value="expiring">Expiring soon</option><option value="expired">Expired only</option></select></label>
+            <section class="subscription-service-browser" id="subscriptionServiceBrowser">
+              <div class="subscription-service-browser-heading"><div><p class="eyebrow">CHOOSE A SERVICE</p><h3>Office Subscription Library</h3><p>Select a service logo to see its available accounts and login details.</p></div><span id="subscriptionServiceCount">0 services</span></div>
+              <div class="subscription-service-grid" id="subscriptionServiceGrid"></div>
+            </section>
+            <div id="subscriptionAccountBrowser" hidden>
+              <div class="subscription-account-browser-heading"><button class="secondary-button" type="button" id="backToSubscriptionServices"><i data-lucide="arrow-left"></i> All Services</button><div><p class="eyebrow">SERVICE ACCOUNTS</p><h3 id="selectedSubscriptionService">Subscription</h3></div></div>
+              <div class="subscription-summary" id="subscriptionSummary"></div>
+              <div class="subscription-finder">
+                <label class="subscription-search"><i data-lucide="search"></i><input type="search" id="subscriptionSearch" placeholder="Search login account…" autocomplete="off" /></label>
+                <label class="subscription-view-filter"><span>Show</span><select id="subscriptionViewFilter"><option value="all">All subscriptions</option><option value="active">Active only</option><option value="expiring">Expiring soon</option><option value="expired">Expired only</option></select></label>
+              </div>
+              <section class="subscription-access-section subscription-active-section">
+                <div class="subscription-section-heading"><div class="subscription-section-icon"><i data-lucide="circle-check-big"></i></div><div><h3>Active Subscriptions</h3><p>Available and expiring office accounts that can still be used.</p></div><span class="subscription-section-count" id="activeSubscriptionCount">0</span></div>
+                <div class="subscription-grid" id="activeSubscriptionGrid"></div>
+              </section>
+              <section class="subscription-access-section subscription-expired-section">
+                <div class="subscription-section-heading"><div class="subscription-section-icon"><i data-lucide="archive"></i></div><div><h3>Expired Subscriptions</h3><p>Expired accounts are kept here as a permanent purchase record.</p></div><span class="subscription-section-count" id="expiredSubscriptionCount">0</span></div>
+                <div class="subscription-grid" id="expiredSubscriptionGrid"></div>
+              </section>
             </div>
-            <section class="subscription-access-section subscription-active-section">
-              <div class="subscription-section-heading"><div class="subscription-section-icon"><i data-lucide="circle-check-big"></i></div><div><h3>Active Subscriptions</h3><p>Available and expiring office accounts that can still be used.</p></div><span class="subscription-section-count" id="activeSubscriptionCount">0</span></div>
-              <div class="subscription-grid" id="activeSubscriptionGrid"></div>
-            </section>
-            <section class="subscription-access-section subscription-expired-section">
-              <div class="subscription-section-heading"><div class="subscription-section-icon"><i data-lucide="archive"></i></div><div><h3>Expired Subscriptions</h3><p>Expired accounts are kept here as a permanent purchase record.</p></div><span class="subscription-section-count" id="expiredSubscriptionCount">0</span></div>
-              <div class="subscription-grid" id="expiredSubscriptionGrid"></div>
-            </section>
             <dialog class="business-dialog" id="subscriptionDialog">
               <form method="dialog" id="subscriptionForm">
                 <div class="dialog-header"><div><p class="eyebrow">SHARED ACCESS</p><h2 id="subscriptionDialogTitle">Add Subscription</h2></div><button type="button" class="icon-button" id="closeSubscriptionDialog"><i data-lucide="x"></i></button></div>
@@ -651,6 +658,6 @@
     </div>
     <div class="toast" id="toast" role="status"></div>
     <script src="lucide.min.js?v=20260720-25"></script>
-    <script src="app.js?v=20260914-44"></script>
+    <script src="app.js?v=20260914-45"></script>
   </body>
 </html>
