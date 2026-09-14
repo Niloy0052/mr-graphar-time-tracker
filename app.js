@@ -1378,15 +1378,17 @@ function renderLateOverview() {
 
 function openLateBreakdown() {
   const month = el("lateOverviewMonth").value || currentMonth();
-  const records = Object.values(state.entries).filter((entry) => entry.date.startsWith(month) && !officeDay(entry.date).closed && visibleMembers().some((member) => member.id === entry.memberId)).map((entry) => {
-    const checkIn = lateArrivalMinutes(entry);
-    const lunch = lunchLateMinutes(entry);
-    return { entry, member: memberById(entry.memberId), checkIn, lunch, total: checkIn + lunch };
-  }).filter((record) => record.member && record.total > 0).sort((a, b) => b.entry.date.localeCompare(a.entry.date) || b.total - a.total || a.member.name.localeCompare(b.member.name));
+  const monthEntries = Object.values(state.entries).filter((entry) => entry.date.startsWith(month));
+  const records = visibleMembers().map((member) => {
+    const entries = monthEntries.filter((entry) => entry.memberId === member.id && !officeDay(entry.date).closed && (entry.date !== localDate() || entry.attendance !== "Present" || entry.finalOut));
+    const checkIn = entries.reduce((sum, entry) => sum + lateArrivalMinutes(entry), 0);
+    const lunch = entries.reduce((sum, entry) => sum + lunchLateMinutes(entry), 0);
+    return { member, checkIn, lunch, total: checkIn + lunch };
+  }).filter((record) => record.total > 0).sort((a, b) => b.total - a.total || a.member.name.localeCompare(b.member.name));
   const totalMinutes = records.reduce((sum, record) => sum + record.total, 0);
-  el("lateBreakdownSubtitle").textContent = `${formatMonthName(month)} · Check-in delay and extra lunch time`;
-  el("lateBreakdownSummary").innerHTML = `<div><span>Total late</span><strong>${formatHours(totalMinutes / 60)}</strong></div><div><span>Late records</span><strong>${records.length}</strong></div>`;
-  el("lateBreakdownList").innerHTML = records.length ? records.map((record) => `<article class="late-breakdown-row"><div class="late-breakdown-person">${avatar(record.member)}<span><strong>${escapeHtml(record.member.name)}</strong><small>${accountCode(record.member)} · ${formatStoredDate(record.entry.date)}</small></span></div><div><span>Check-in delay</span><strong>${record.checkIn ? formatHours(record.checkIn / 60) : "0m"}</strong></div><div><span>Extra lunch</span><strong>${record.lunch ? formatHours(record.lunch / 60) : "0m"}</strong></div><div class="late-breakdown-total"><span>Total late</span><strong>${formatHours(record.total / 60)}</strong></div></article>`).join("") : `<div class="empty-business-state compact"><i data-lucide="circle-check-big"></i><strong>No late time this month</strong><span>No check-in delay or extra lunch time was recorded.</span></div>`;
+  el("lateBreakdownSubtitle").textContent = `${formatMonthName(month)} · Monthly employee totals`;
+  el("lateBreakdownSummary").innerHTML = `<div><span>Total late</span><strong>${formatHours(totalMinutes / 60)}</strong></div><div><span>Employees with late</span><strong>${records.length}</strong></div>`;
+  el("lateBreakdownList").innerHTML = records.length ? records.map((record) => `<article class="late-breakdown-row"><div class="late-breakdown-person">${avatar(record.member)}<span><strong>${escapeHtml(record.member.name)}</strong><small>${accountCode(record.member)} · ${formatMonthName(month)}</small></span></div><div><span>Monthly check-in delay</span><strong>${record.checkIn ? formatHours(record.checkIn / 60) : "0m"}</strong></div><div><span>Monthly extra lunch</span><strong>${record.lunch ? formatHours(record.lunch / 60) : "0m"}</strong></div><div class="late-breakdown-total"><span>Monthly total late</span><strong>${formatHours(record.total / 60)}</strong></div></article>`).join("") : `<div class="empty-business-state compact"><i data-lucide="circle-check-big"></i><strong>No late time this month</strong><span>No check-in delay or extra lunch time was recorded.</span></div>`;
   el("lateBreakdownDialog").showModal();
   refreshIcons();
 }
