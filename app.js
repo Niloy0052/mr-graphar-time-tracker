@@ -3577,6 +3577,13 @@ async function initializeApp() {
       state = { ...defaultState(), ...bootstrap.state }; normalizeMembers();
       const restored = await apiFetch("/api/session");
       if (restored.session) { session = restored.session; state = restored.state; normalizeMembers(); }
+      const historyEmployee = new URLSearchParams(location.search).get("attendanceHistory");
+      const historyDate = new URLSearchParams(location.search).get("date");
+      if (session?.role === "admin" && /^E\d{2}$/.test(historyEmployee || "") && /^\d{4}-\d{2}-\d{2}$/.test(historyDate || "")) {
+        const history = await apiFetch(`/api/admin/entry-history?employee=${encodeURIComponent(historyEmployee)}&date=${encodeURIComponent(historyDate)}`);
+        document.body.innerHTML = `<main style="padding:24px;font:14px/1.5 monospace;white-space:pre-wrap">${escapeHtml(JSON.stringify(history, null, 2))}</main>`;
+        return;
+      }
     } catch (error) {
       el("loginError").textContent = "The secure service is temporarily unavailable. Please refresh the page.";
     }
