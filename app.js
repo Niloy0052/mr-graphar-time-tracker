@@ -3132,8 +3132,9 @@ function bindEvents() {
   el("deleteEntryButton").addEventListener("click", () => {
     const reason = window.prompt("Why are you deleting this entry?");
     if (!reason?.trim()) { showToast("Deletion cancelled. A reason is required."); return; }
-    delete state.entries[el("entryDialog").dataset.originalKey];
-    state.deleteReason = reason.trim(); saveState(); delete state.deleteReason; renderAll(); closeDialog(); showToast("Entry deleted");
+    const deleteEntryKey = el("entryDialog").dataset.originalKey;
+    delete state.entries[deleteEntryKey];
+    state.deleteEntryKey = deleteEntryKey; state.deleteReason = reason.trim(); saveState(); delete state.deleteEntryKey; delete state.deleteReason; renderAll(); closeDialog(); showToast("Entry deleted");
   });
   el("teamGrid").addEventListener("change", async (event) => {
     const photoId = event.target.dataset.memberPhoto;

@@ -529,23 +529,24 @@ async function saveState(request, env, auth) {
   const incoming = await readJson(request);
   const incomingEntries = incoming.entries && typeof incoming.entries === "object" ? incoming.entries : {};
   const now = new Date().toISOString();
-  const allowedEntries = Object.values(incomingEntries).filter((entry) => validEntry(entry) && (auth.role === "admin" || entry.memberId === auth.employeeId));
+  // Admin pages can remain open for hours. Never let a stale full-state save
+  // overwrite or remove newer attendance records; admin entry changes use the
+  // dedicated /api/admin/entries endpoint instead.
+  const allowedEntries = auth.role === "admin" ? [] : Object.values(incomingEntries).filter((entry) => validEntry(entry) && entry.memberId === auth.employeeId);
   const statements = [];
   const dhakaNow = dhakaDateTime();
-  const existingEntryMap = new Map();
   let existingTodayEntry = null;
   if (auth.role === "employee") {
     const existingToday = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(dhakaNow.date, auth.employeeId).first();
     if (existingToday?.data_json) existingTodayEntry = JSON.parse(existingToday.data_json);
   }
   if (auth.role === "admin") {
-    const existing = await env.DB.prepare("SELECT date, member_id, data_json FROM entries").all();
-    existing.results.forEach((row) => existingEntryMap.set(`${row.date}_${row.member_id}`, JSON.parse(row.data_json)));
-    const incomingKeys = new Set(allowedEntries.map((entry) => `${entry.date}_${entry.memberId}`));
-    for (const row of existing.results) {
-      if (!incomingKeys.has(`${row.date}_${row.member_id}`)) {
-        statements.push(env.DB.prepare("INSERT INTO change_history (employee_id, entry_date, action, before_json, after_json, reason, changed_by, created_at) VALUES (?, ?, 'Deleted Entry', ?, '{}', ?, ?, ?)").bind(row.member_id, row.date, row.data_json, cleanString(incoming.deleteReason, 180) || "Admin deleted entry", auth.userId, now));
-        statements.push(env.DB.prepare("DELETE FROM entries WHERE date = ? AND member_id = ?").bind(row.date, row.member_id));
+    const deleteEntryMatch = cleanString(incoming.deleteEntryKey, 40).match(/^(\d{4}-\d{2}-\d{2})_(E\d{2})$/);
+    if (deleteEntryMatch) {
+      const previousRow = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(deleteEntryMatch[1], deleteEntryMatch[2]).first();
+      if (previousRow?.data_json) {
+        statements.push(env.DB.prepare("INSERT INTO change_history (employee_id, entry_date, action, before_json, after_json, reason, changed_by, created_at) VALUES (?, ?, 'Deleted Entry', ?, '{}', ?, ?, ?)").bind(deleteEntryMatch[2], deleteEntryMatch[1], previousRow.data_json, cleanString(incoming.deleteReason, 180) || "Admin deleted entry", auth.userId, now));
+        statements.push(env.DB.prepare("DELETE FROM entries WHERE date = ? AND member_id = ?").bind(deleteEntryMatch[1], deleteEntryMatch[2]));
       }
     }
     const normalHours = Math.min(24, Math.max(1, Number(incoming.normalHours) || 8));
@@ -566,13 +567,6 @@ async function saveState(request, env, auth) {
       if (officeDay.closed) throw new HttpError(403, `${officeDay.name}. Time tracking is closed today.`);
       if (timeToMinutes(dhakaNow.time) > timeToMinutes(officeDay.checkInCutoff)) throw new HttpError(403, `Employee Check In closed at ${formatTimeLabel(officeDay.checkInCutoff)}. Please contact the administrator for a manual entry.`);
       entry.morningIn = dhakaNow.time;
-    }
-    if (auth.role === "admin") {
-      const previous = existingEntryMap.get(`${entry.date}_${entry.memberId}`) || {};
-      if (JSON.stringify(previous) !== JSON.stringify(entry)) {
-        const reason = cleanString(rawEntry.changeReason, 180) || (Object.keys(previous).length ? "Admin updated entry" : "Admin created entry");
-        statements.push(env.DB.prepare("INSERT INTO change_history (employee_id, entry_date, action, before_json, after_json, reason, changed_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(entry.memberId, entry.date, Object.keys(previous).length ? "Updated Entry" : "Created Entry", JSON.stringify(previous), JSON.stringify(entry), reason, auth.userId, now));
-      }
     }
     statements.push(env.DB.prepare(`INSERT INTO entries (date, member_id, data_json, updated_at) VALUES (?, ?, ?, ?)
       ON CONFLICT(date, member_id) DO UPDATE SET data_json = excluded.data_json, updated_at = excluded.updated_at`)

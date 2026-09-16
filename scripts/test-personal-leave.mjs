@@ -28,6 +28,10 @@ assert.equal(context.canUndoEntry({...entry,lastUndo:{before:entry}}), true);
 assert.equal(context.canUndoEntry({...entry,morningIn:'',lastUndo:{label:'End Lunch Break',before:entry}}), false, 'blank days never show a stale undo action');
 
 const worker = readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8');
+const saveStateSource = worker.slice(worker.indexOf('async function saveState('), worker.indexOf('async function saveEmployeeEntry('));
+assert.match(saveStateSource, /const allowedEntries = auth\.role === "admin" \? \[\]/, 'stale admin state never bulk-upserts attendance entries');
+assert.doesNotMatch(saveStateSource, /SELECT date, member_id, data_json FROM entries/, 'stale admin state never scans and deletes missing attendance entries');
+assert.match(saveStateSource, /incoming\.deleteEntryKey/, 'an admin deletion must name one exact attendance entry');
 const guard = worker.slice(worker.indexOf('  const personalRecords ='), worker.indexOf('  if (entry.morningIn && !previous.morningIn)'));
 const check = (previous, entry) => vm.runInNewContext(guard, {previous,entry,HttpError: class extends Error { constructor(status,message){super(message);this.status=status;} }});
 assert.throws(() => check(entry,{...entry,personalBreaks:[]}), {status:409});
