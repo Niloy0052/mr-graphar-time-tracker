@@ -503,15 +503,27 @@ function leaveDayValue(entry = {}) {
 function leaveDurationLabel(entry = {}) {
   return leaveDuration(entry) === "half" ? `Half Day - ${leaveSession(entry) === "afternoon" ? "Afternoon" : "Morning"}` : "Full Day";
 }
+function annualLeaveLimit(member, year = localDate().slice(0, 4)) {
+  const joinDate = String(member?.joinDate || "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(joinDate)) return YEARLY_LEAVE_LIMIT;
+  const selectedYear = Number(year);
+  const [joinYear, joinMonth] = joinDate.split("-").map(Number);
+  if (selectedYear < joinYear) return 0;
+  if (selectedYear > joinYear) return YEARLY_LEAVE_LIMIT;
+  const eligibleMonths = 13 - joinMonth;
+  return Math.round((YEARLY_LEAVE_LIMIT * eligibleMonths / 12) * 2) / 2;
+}
 function leaveUsage(memberId, year = localDate().slice(0, 4)) {
+  const member = memberById(memberId);
+  const limit = annualLeaveLimit(member, year);
   const used = Object.values(state.entries || {})
     .filter((entry) => entry.memberId === memberId && entry.attendance === "Leave" && String(entry.date || "").startsWith(`${year}-`))
     .reduce((sum, entry) => sum + leaveDayValue(entry), 0);
-  return { used, remaining: Math.max(0, YEARLY_LEAVE_LIMIT - used), over: Math.max(0, used - YEARLY_LEAVE_LIMIT), limit: YEARLY_LEAVE_LIMIT, year };
+  return { used, remaining: Math.max(0, limit - used), over: Math.max(0, used - limit), limit, year, joinDateMissing: !/^\d{4}-\d{2}-\d{2}$/.test(String(member?.joinDate || "")) };
 }
 function leaveUsageLabel(usage) {
   if (usage.over > 0) return `${usage.used}/${usage.limit} days used · ${usage.over} days over limit`;
-  return `${usage.used}/${usage.limit} days used · ${usage.remaining} days remaining`;
+  return `${usage.used}/${usage.limit} days used · ${usage.remaining} days remaining${usage.joinDateMissing ? " · add joining date" : ""}`;
 }
 function leaveUsageClass(usage) {
   if (usage.over > 0) return "over-limit";
@@ -1972,10 +1984,10 @@ function renderLeave() {
     <article><span>Today's leave</span><strong>${todayCount}</strong><small>${formatStoredDate(localDate())}</small></article>
     <article><span>${selectedYear} leave days</span><strong>${totalLeaveDays}</strong><small>${leaveRows.length} saved records</small></article>
     <article><span>${selectedYear} sick leave</span><strong>${sickCount}</strong><small>Selected year</small></article>
-    <article><span>Yearly limit</span><strong>${YEARLY_LEAVE_LIMIT}</strong><small>${overLimitCount ? `${overLimitCount} employee${overLimitCount === 1 ? "" : "s"} over limit` : "All within limit"}</small></article>`;
+    <article><span>Full-year limit</span><strong>${YEARLY_LEAVE_LIMIT}</strong><small>${overLimitCount ? `${overLimitCount} employee${overLimitCount === 1 ? "" : "s"} over limit` : "Joining-year allowance is prorated"}</small></article>`;
   el("leaveBalanceList").innerHTML = leaveBalances.map(({ member, usage }) => {
-    const percent = Math.min(100, Math.round((usage.used / usage.limit) * 100));
-    const note = usage.over > 0 ? `Over limit by ${usage.over} days` : `${usage.remaining} days remaining`;
+    const percent = usage.limit > 0 ? Math.min(100, Math.round((usage.used / usage.limit) * 100)) : 0;
+    const note = usage.joinDateMissing ? "Add joining date for automatic allowance" : usage.over > 0 ? `Over limit by ${usage.over} days` : `${usage.remaining} days remaining`;
     const selected = member.id === selectedLeaveMemberId;
     return `<article class="leave-balance-card ${leaveUsageClass(usage)}${selected ? " active" : ""}" data-scroll-leave="${member.id}" tabindex="0" role="button" aria-pressed="${selected}" aria-label="Show ${escapeHtml(member.name)} leave records">
       <div class="leave-balance-person">${avatar(member)}<div><strong>${escapeHtml(member.name)}</strong><small>${accountCode(member)} · ${usage.year}</small></div></div>
@@ -1992,7 +2004,7 @@ function renderLeave() {
     const member = selectedMember;
     const rows = selectedRows;
     const usage = selectedUsage;
-    const note = usage.over > 0 ? `Over limit by ${usage.over} days` : `${usage.remaining} days remaining`;
+    const note = usage.joinDateMissing ? "Add joining date for automatic allowance" : usage.over > 0 ? `Over limit by ${usage.over} days` : `${usage.remaining} days remaining`;
     return `<article class="leave-record-group ${leaveUsageClass(usage)}" id="leave-record-${member.id}">
       <div class="leave-record-group-head">
         <div class="leave-record-person">${avatar(member)}<div><strong>${escapeHtml(member.name)}</strong><small>${accountCode(member)} · ${usage.used}/${usage.limit} days used · ${escapeHtml(note)}</small></div></div>

@@ -70,4 +70,17 @@ balancedContext.state.entries = {previous: {...presentDay('2026-09-01', 12.67), 
 assert.equal(balancedContext.balancedOvertimeThroughEntry({...presentDay('2026-09-02', 3), finalOut:'', memberId:'003'}, true), 0, 'live overtime stays hidden before today reaches eight hours');
 balancedContext.state.entries = {previous: {...presentDay('2026-09-01', 7), memberId:'003'}};
 assert.equal(balancedContext.balancedOvertimeThroughEntry({...presentDay('2026-09-02', 10), finalOut:'', memberId:'003'}, true), 1, 'live overtime applies the earlier shortfall after eight hours');
+
+const leaveLimitContext = vm.createContext({ YEARLY_LEAVE_LIMIT: 10, localDate: () => '2026-09-16', Math, Number, String });
+{
+  const name = 'annualLeaveLimit';
+  const start = source.indexOf(`function ${name}(`);
+  const end = source.indexOf('\n}', start) + 2;
+  vm.runInContext(source.slice(start, end), leaveLimitContext);
+}
+assert.equal(leaveLimitContext.annualLeaveLimit({joinDate:'2026-01-10'}, '2026'), 10, 'January join receives the full yearly allowance');
+assert.equal(leaveLimitContext.annualLeaveLimit({joinDate:'2026-07-10'}, '2026'), 5, 'mid-year join receives five leave days');
+assert.equal(leaveLimitContext.annualLeaveLimit({joinDate:'2026-12-10'}, '2026'), 1, 'December join receives one leave day');
+assert.equal(leaveLimitContext.annualLeaveLimit({joinDate:'2025-12-10'}, '2026'), 10, 'later employment years receive the full allowance');
+assert.equal(leaveLimitContext.annualLeaveLimit({joinDate:''}, '2026'), 10, 'missing joining dates keep the full allowance until completed');
 console.log('Personal Out protection and half-day work calculations passed');
