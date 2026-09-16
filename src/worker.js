@@ -125,6 +125,7 @@ async function handleApi(request, env, url) {
     return json({ ok: true });
   }
   if (url.pathname === "/api/requests" && request.method === "POST") return createWorkflowRequest(request, env, auth);
+  if (url.pathname === "/api/admin/entry-history" && request.method === "GET") return listEntryHistory(env, auth, url);
   if (url.pathname === "/api/admin/entries" && request.method === "POST") return saveAdminEntry(request, env, auth);
   if (url.pathname === "/api/admin/leave" && request.method === "POST") return saveAdminLeave(request, env, auth);
   const leaveMatch = url.pathname.match(/^\/api\/admin\/leave\/(E\d{2})\/(\d{4}-\d{2}-\d{2})$/);
@@ -165,6 +166,30 @@ async function handleApi(request, env, url) {
   const memberMatch = url.pathname.match(/^\/api\/admin\/members\/(E\d{2})$/);
   if (memberMatch && request.method === "PATCH") return updateMember(request, env, auth, memberMatch[1]);
   return json({ error: "Not found." }, 404);
+}
+
+async function listEntryHistory(env, auth, url) {
+  requireAdmin(auth);
+  const employeeId = cleanString(url.searchParams.get("employee"), 10);
+  const date = cleanString(url.searchParams.get("date"), 10);
+  if (!/^E\d{2}$/.test(employeeId) || !validDate(date)) throw new HttpError(400, "A valid employee and date are required.");
+  const result = await env.DB.prepare("SELECT id, action, before_json, after_json, reason, changed_by, created_at FROM change_history WHERE employee_id = ? AND entry_date = ? ORDER BY id DESC LIMIT 100").bind(employeeId, date).all();
+  const parseSnapshot = (value) => {
+    try { return JSON.parse(value || "{}"); } catch { return {}; }
+  };
+  return json({
+    employeeId,
+    date,
+    records: (result.results || []).map((row) => ({
+      id: Number(row.id),
+      action: row.action,
+      before: parseSnapshot(row.before_json),
+      after: parseSnapshot(row.after_json),
+      reason: row.reason,
+      changedBy: row.changed_by,
+      createdAt: row.created_at,
+    })),
+  });
 }
 
 async function ensureSeeded(env) {
