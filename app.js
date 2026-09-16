@@ -333,7 +333,7 @@ function personalTimeDetails(entry) {
 }
 
 function canUndoEntry(entry) {
-  return Boolean(entry.lastUndo?.before) && JSON.stringify(personalSessions(entry)) === JSON.stringify(personalSessions(entry.lastUndo.before));
+  return Boolean(entry.morningIn && entry.lastUndo?.before) && JSON.stringify(personalSessions(entry)) === JSON.stringify(personalSessions(entry.lastUndo.before));
 }
 
 function offlineSessions(entry) {
@@ -457,7 +457,7 @@ function balancedOvertimeForEntries(entries = []) {
 }
 
 function balancedOvertimeThroughEntry(entry, includeActive = false) {
-  if (!entry?.memberId || !entry.date) return 0;
+  if (!entry?.memberId || !entry.date || !entry.morningIn) return 0;
   const month = entry.date.slice(0, 7);
   const earlier = Object.values(state.entries).filter((item) => item.memberId === entry.memberId && item.date.startsWith(month) && item.date < entry.date && (item.finalOut || item.attendance !== "Present"));
   const earlierEffective = earlier.reduce((sum, item) => sum + entryHours(item, false), 0);
@@ -884,7 +884,7 @@ function workHeroMetrics(entry) {
     key = "lunch";
     label = "LUNCH BREAK";
     message = "Enjoy your break. Work time is paused.";
-  } else if (overtime > 0) {
+  } else if (entry.morningIn && overtime > 0) {
     key = "overtime";
     label = "OVERTIME";
     message = "You're now working overtime.";
@@ -1044,7 +1044,7 @@ function renderSelfCheckin() {
   const personalControls = canStartPersonal ? `<div class="break-action-row personal-action-row"><label><span>PERSONAL OUT REASON</span><input id="personalReason" type="text" maxlength="60" placeholder="e.g. Bank, doctor, personal work" required /></label><button class="break-button" data-personal-start><i data-lucide="briefcase-business"></i> Personal Out</button></div>` : activePersonal ? `<span class="away-chip">Personal out since ${formatPunchTime(activePersonal.start)} · ${activePersonal.reason || "Personal work"}</span>` : "";
   const undoControl = canUndoEntry(entry) ? `<button class="undo-action-button" data-undo-last><i data-lucide="rotate-ccw"></i> Undo ${escapeHtml(entry.lastUndo.label || "Last Action")}</button>` : "";
   const pendingLateRequest = workflow.requests.some((item) => item.kind === "late_checkin" && item.date_from === date && item.status === "Pending" && item.employee_id === member.id);
-  const lateRequest = checkInClosed && !officeClosed ? (pendingLateRequest ? `<div class="late-request-pending"><i data-lucide="clock-3"></i><span>Late Check-In request pending Admin approval.</span></div>` : `<div class="late-request-box"><label><span>LATE CHECK-IN REASON</span><input id="lateCheckInReason" type="text" maxlength="500" placeholder="Why are you late?" /></label><button class="secondary-button" data-late-request><i data-lucide="send"></i> Request Late Check-In</button></div>`) : "";
+  const lateRequest = checkInClosed && !officeClosed ? (pendingLateRequest ? `<div class="late-request-pending"><i data-lucide="clock-3"></i><span>Late Check-In request pending Admin approval. Personal Out will be available after check-in is approved.</span></div>` : `<div class="late-request-box"><label><span>LATE CHECK-IN REASON</span><input id="lateCheckInReason" type="text" maxlength="500" placeholder="Why are you late?" /></label><button class="secondary-button" data-late-request><i data-lucide="send"></i> Request Late Check-In</button><small>Personal Out becomes available after Admin approves your check-in.</small></div>`) : "";
   const lateLunchReturnRequest = lunchReturnLocked ? `<div class="late-request-pending"><i data-lucide="clock-3"></i><span>Lunch return is blocked right now.</span></div>` : "";
   const complete = Boolean(entry.finalOut && !blocked);
   el("nextActionCard").classList.toggle("workday-complete", complete);

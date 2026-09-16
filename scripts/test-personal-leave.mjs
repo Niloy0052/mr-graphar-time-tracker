@@ -25,6 +25,7 @@ assert.equal(context.entryHours({...entry, attendance:'Present', afternoonIn:'14
 assert.equal(context.canUndoEntry({...entry,lastUndo:{before:{...entry,personalBreaks:[]}}}), false);
 assert.equal(context.canUndoEntry({...entry,lastUndo:{before:{...entry,personalBreaks:[{...session,end:''}]}}}), false);
 assert.equal(context.canUndoEntry({...entry,lastUndo:{before:entry}}), true);
+assert.equal(context.canUndoEntry({...entry,morningIn:'',lastUndo:{label:'End Lunch Break',before:entry}}), false, 'blank days never show a stale undo action');
 
 const worker = readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8');
 const guard = worker.slice(worker.indexOf('  const personalRecords ='), worker.indexOf('  if (entry.morningIn && !previous.morningIn)'));
@@ -70,6 +71,7 @@ balancedContext.state.entries = {previous: {...presentDay('2026-09-01', 12.67), 
 assert.equal(balancedContext.balancedOvertimeThroughEntry({...presentDay('2026-09-02', 3), finalOut:'', memberId:'003'}, true), 0, 'live overtime stays hidden before today reaches eight hours');
 balancedContext.state.entries = {previous: {...presentDay('2026-09-01', 7), memberId:'003'}};
 assert.equal(balancedContext.balancedOvertimeThroughEntry({...presentDay('2026-09-02', 10), finalOut:'', memberId:'003'}, true), 1, 'live overtime applies the earlier shortfall after eight hours');
+assert.equal(balancedContext.balancedOvertimeThroughEntry({date:'2026-09-03', memberId:'003', attendance:'Pending', morningIn:''}, true), 0, 'a day without check-in never displays earlier monthly overtime as live overtime');
 
 const leaveLimitContext = vm.createContext({ YEARLY_LEAVE_LIMIT: 10, localDate: () => '2026-09-16', Math, Number, String });
 {
