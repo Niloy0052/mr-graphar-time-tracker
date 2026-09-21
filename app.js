@@ -370,7 +370,7 @@ function workEndTime(entry, includeActive = false) {
   if (entry.finalOut) return entry.finalOut;
   // Afternoon leave must not keep accumulating work after the employee left.
   if (entry.attendance === "Leave") {
-    return leaveDuration(entry) === "half" && leaveSession(entry) === "afternoon" ? entry.lunchOut || "" : "";
+    return leaveDuration(entry) === "half" && leaveSession(entry) === "afternoon" ? entry.finalOut || entry.lunchOut || "" : "";
   }
   return includeActive && entry.date === localDate() ? currentTimeValue() : "";
 }
@@ -475,7 +475,9 @@ function netLateMinutes(entry, includeActive = false) {
 
 function liveStatus(entry) {
   if (officeDay(entry.date).closed && !entry.morningIn) return "Office Closed";
-  if (entry.attendance === "Leave") return "On Leave";
+  if (entry.attendance === "Leave" && leaveDuration(entry) !== "half") return "On Leave";
+  if (entry.attendance === "Leave" && leaveSession(entry) === "afternoon" && entry.finalOut) return "Half-Day Leave";
+  if (entry.attendance === "Leave" && leaveSession(entry) === "morning" && !entry.morningIn) return "Morning Leave";
   if (entry.attendance === "Absent") return "Absent";
   if (entry.finalOut) return "Checked Out";
   if (offlineSessions(entry).some((item) => item.start && !item.end && item.reason === "Admin Pause")) return "Paused by Admin";
@@ -605,6 +607,7 @@ function isLunchReturnLockedNow(entry) {
 
 function checkInWindowClosed(entry) {
   const schedule = officeDay(entry?.date || localDate());
+  if (entry?.attendance === "Leave" && leaveDuration(entry) === "half" && leaveSession(entry) === "morning") return false;
   return Boolean(entry?.date === localDate() && !entry.morningIn && (schedule.closed || minutesAt(currentTimeValue()) > minutesAt(schedule.cutoff)));
 }
 
@@ -858,7 +861,7 @@ function workSessionBreakdown(entry) {
 
 function workHeroMetrics(entry) {
   const effective = liveEntryHours(entry);
-  const required = DAILY_OVERTIME_THRESHOLD_HOURS;
+  const required = entry.attendance === "Leave" && leaveDuration(entry) === "half" ? DAILY_OVERTIME_THRESHOLD_HOURS / 2 : DAILY_OVERTIME_THRESHOLD_HOURS;
   const remaining = Math.max(0, required - effective);
   const overtime = balancedOvertimeThroughEntry(entry, true);
   const progress = Math.min(100, Math.max(0, (effective / required) * 100));
@@ -1029,10 +1032,12 @@ function renderSelfCheckin() {
   const lunchReturnLocked = isLunchReturnLockedNow(entry);
   const personalBreaks = personalSessions(entry);
   const activePersonal = personalBreaks.findLast((item) => !item.end);
-  const blocked = ["Absent", "Leave"].includes(entry.attendance);
+  const blocked = entry.attendance === "Absent" || (entry.attendance === "Leave" && leaveDuration(entry) !== "half");
   const checkInClosed = checkInWindowClosed(entry);
   let action = { label: "Check In", detail: "Start your shift", attr: 'data-punch="morningIn"', icon: "log-in" };
+  if (!entry.morningIn && entry.attendance === "Leave" && leaveDuration(entry) === "half" && leaveSession(entry) === "morning") action = { label: "Check In (Afternoon)", detail: "Start after morning half-day leave", attr: 'data-punch="morningIn"', icon: "log-in" };
   if (entry.morningIn && !entry.finalOut && activePersonal) action = { label: "Return", detail: "Return from personal work", attr: "data-personal-end", icon: "corner-up-left" };
+  else if (entry.morningIn && !entry.finalOut && entry.attendance === "Leave" && leaveDuration(entry) === "half" && leaveSession(entry) === "afternoon") action = { label: "Finish Morning Shift", detail: "Start afternoon half-day leave", attr: 'data-punch="finalOut"', icon: "log-out" };
   else if (entry.morningIn && !entry.finalOut && !lunch?.start) action = { label: "Start Lunch Break", detail: "Work timer will pause", attr: 'data-punch="lunchOut"', icon: "pause" };
   else if (entry.morningIn && !entry.finalOut && lunchActive) action = { label: "End Lunch Break", detail: "Resume work timer", attr: 'data-punch="afternoonIn"', icon: "play" };
   else if (entry.morningIn && !entry.finalOut) action = { label: "Check Out", detail: "Finish your shift", attr: 'data-punch="finalOut"', icon: "log-out" };
@@ -1069,12 +1074,13 @@ async function markPunch(key) {
   const lunch = lunchSession(entry);
   const activePersonal = personalSessions(entry).some((item) => !item.end);
   const schedule = officeDay(date);
-  if (key === "morningIn" && schedule.closed) {
+  const morningHalfLeave = entry.attendance === "Leave" && leaveDuration(entry) === "half" && leaveSession(entry) === "morning";
+  if (key === "morningIn" && schedule.closed && !morningHalfLeave) {
     showToast(`${schedule.name}. Time tracking is closed today.`);
     renderSelfCheckin();
     return;
   }
-  if (key === "morningIn" && minutesAt(currentTimeValue()) > minutesAt(schedule.cutoff)) {
+  if (key === "morningIn" && !morningHalfLeave && minutesAt(currentTimeValue()) > minutesAt(schedule.cutoff)) {
     showToast(`Check In closed at ${formatPunchTime(schedule.cutoff)}. Please contact the administrator.`);
     renderSelfCheckin();
     return;
@@ -1090,7 +1096,11 @@ async function markPunch(key) {
   }
   rememberUndo(entry, punchSteps.find((step) => step.key === key)?.label || "Time Action");
   entry[key] = currentTimeValue();
-  entry.attendance = "Present";
+  if (key === "morningIn" && morningHalfLeave) {
+    entry.lunchOut = entry[key];
+    entry.afternoonIn = entry[key];
+  }
+  if (!(entry.attendance === "Leave" && leaveDuration(entry) === "half")) entry.attendance = "Present";
   entry.updatedAt = new Date().toISOString();
   state.entries[stateKey] = entry;
   const actionLabel = punchSteps.find((step) => step.key === key)?.label || "Time";
@@ -3577,14 +3587,6 @@ async function initializeApp() {
       state = { ...defaultState(), ...bootstrap.state }; normalizeMembers();
       const restored = await apiFetch("/api/session");
       if (restored.session) { session = restored.session; state = restored.state; normalizeMembers(); }
-      const historyEmployee = new URLSearchParams(location.search).get("attendanceHistory");
-      const historyDate = new URLSearchParams(location.search).get("date");
-      if (session?.role === "admin" && /^E\d{2}$/.test(historyEmployee || "") && /^\d{4}-\d{2}-\d{2}$/.test(historyDate || "")) {
-        const history = await apiFetch(`/api/admin/entry-history?employee=${encodeURIComponent(historyEmployee)}&date=${encodeURIComponent(historyDate)}`);
-        document.title = `ATTENDANCE_HISTORY:${JSON.stringify(history)}`;
-        document.body.innerHTML = `<main style="padding:24px;font:14px/1.5 monospace;white-space:pre-wrap">${escapeHtml(JSON.stringify(history, null, 2))}</main>`;
-        return;
-      }
     } catch (error) {
       el("loginError").textContent = "The secure service is temporarily unavailable. Please refresh the page.";
     }

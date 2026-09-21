@@ -21,6 +21,7 @@ const entry = {date:'2026-09-06',morningIn:'09:00',lunchOut:'13:00',attendance:'
 assert.equal(context.entryHours(entry, true), 3.5);
 assert.equal(context.entryHours({...entry, leaveDuration:'full'}, true), 0);
 assert.equal(context.entryHours({...entry, lunchOut:''}, true), 0);
+assert.equal(context.entryHours({...entry, lunchOut:'', finalOut:'12:00'}, true), 2.5, 'afternoon half-day leave keeps the completed morning shift');
 assert.equal(context.entryHours({...entry, attendance:'Present', afternoonIn:'14:00',finalOut:'17:00'}, false), 6.5);
 assert.equal(context.canUndoEntry({...entry,lastUndo:{before:{...entry,personalBreaks:[]}}}), false);
 assert.equal(context.canUndoEntry({...entry,lastUndo:{before:{...entry,personalBreaks:[{...session,end:''}]}}}), false);
@@ -38,6 +39,11 @@ assert.throws(() => check(entry,{...entry,personalBreaks:[]}), {status:409});
 assert.throws(() => check(entry,{...entry,personalBreaks:[{...session,end:''}]}), {status:409});
 assert.doesNotThrow(() => check({...entry,personalBreaks:[{...session,end:''}]},entry));
 assert.doesNotThrow(() => check(entry,entry));
+const employeeSaveSource = worker.slice(worker.indexOf('async function saveEmployeeEntry('), worker.indexOf('async function saveAdminEntry('));
+assert.match(employeeSaveSource, /morningHalfLeave/, 'morning half-day leave permits the afternoon check-in flow');
+assert.match(employeeSaveSource, /entry\.lunchOut = dhakaNow\.time/, 'afternoon check-in creates a zero-length lunch boundary');
+const adminLeaveSource = worker.slice(worker.indexOf('async function saveAdminLeave('), worker.indexOf('async function deleteAdminLeave('));
+assert.match(adminLeaveSource, /afternoonHalfEnd/, 'saving afternoon half-day leave closes and preserves the morning shift');
 
 const overtimeContext = vm.createContext({
   DAILY_OVERTIME_THRESHOLD_HOURS: 8,

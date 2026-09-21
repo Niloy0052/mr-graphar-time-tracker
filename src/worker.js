@@ -622,9 +622,19 @@ async function saveEmployeeEntry(request, env, auth) {
   }
   if (entry.morningIn && !previous.morningIn) {
     const officeDay = await resolveOfficeDay(env, dhakaNow.date);
-    if (officeDay.closed) throw new HttpError(403, `${officeDay.name}. Time tracking is closed today.`);
-    if (timeToMinutes(dhakaNow.time) > timeToMinutes(officeDay.checkInCutoff)) throw new HttpError(403, `Employee Check In closed at ${formatTimeLabel(officeDay.checkInCutoff)}. Please contact the administrator for a manual entry.`);
+    const morningHalfLeave = previous.attendance === "Leave" && previous.leaveDuration === "half" && previous.leaveSession === "morning";
+    if (officeDay.closed && !morningHalfLeave) throw new HttpError(403, `${officeDay.name}. Time tracking is closed today.`);
+    if (!morningHalfLeave && timeToMinutes(dhakaNow.time) > timeToMinutes(officeDay.checkInCutoff)) throw new HttpError(403, `Employee Check In closed at ${formatTimeLabel(officeDay.checkInCutoff)}. Please contact the administrator for a manual entry.`);
     entry.morningIn = dhakaNow.time;
+    if (morningHalfLeave) {
+      entry.attendance = "Leave";
+      entry.leaveType = previous.leaveType;
+      entry.leaveDuration = "half";
+      entry.leaveSession = "morning";
+      entry.leaveReason = previous.leaveReason;
+      entry.lunchOut = dhakaNow.time;
+      entry.afternoonIn = dhakaNow.time;
+    }
   }
   entry.automation = sanitizeAutomation(previous.automation);
   const now = new Date().toISOString();
@@ -1253,10 +1263,14 @@ async function saveAdminLeave(request, env, auth) {
   const leaveSession = leaveDuration === "half" && cleanString(body.leaveSession, 20) === "afternoon" ? "afternoon" : leaveDuration === "half" ? "morning" : "";
   const leaveReason = cleanString(body.leaveReason, 300);
   const now = new Date().toISOString();
+  const dhakaNow = dhakaDateTime();
   const statements = [];
   for (const date of dates) {
     const stored = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(date, memberId).first();
     const before = stored?.data_json ? JSON.parse(stored.data_json) : blankEntry(date, memberId);
+    const afternoonHalfEnd = leaveDuration === "half" && leaveSession === "afternoon" && before.morningIn && !before.finalOut
+      ? (before.lunchOut || (date === dhakaNow.date ? dhakaNow.time : ""))
+      : before.finalOut;
     const after = {
       ...before,
       attendance: "Leave",
@@ -1264,6 +1278,7 @@ async function saveAdminLeave(request, env, auth) {
       leaveDuration,
       leaveSession,
       leaveReason,
+      ...(afternoonHalfEnd ? { finalOut: afternoonHalfEnd } : {}),
       ...(leaveDuration === "half" ? {} : { morningIn: "", lunchOut: "", afternoonIn: "", finalOut: "", breaks: [], personalBreaks: [] }),
       updatedAt: now,
     };
@@ -1329,7 +1344,11 @@ async function reviewWorkflowRequest(request, env, auth, requestId) {
       for (const date of datesBetween(item.date_from, item.date_to, 31)) {
         const stored = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(date, item.employee_id).first();
         const before = stored?.data_json ? JSON.parse(stored.data_json) : blankEntry(date, item.employee_id);
-        const after = { ...before, attendance: "Leave", leaveType: item.leave_type, leaveDuration: item.request_type === "half" ? "half" : "full", leaveSession: item.request_type === "half" && item.requested_time === "afternoon" ? "afternoon" : item.request_type === "half" ? "morning" : "", leaveReason: item.reason, ...(item.request_type === "half" ? {} : { morningIn: "", lunchOut: "", afternoonIn: "", finalOut: "", breaks: [], personalBreaks: [] }), updatedAt: now };
+        const halfSession = item.request_type === "half" && item.requested_time === "afternoon" ? "afternoon" : item.request_type === "half" ? "morning" : "";
+        const afternoonHalfEnd = item.request_type === "half" && halfSession === "afternoon" && before.morningIn && !before.finalOut
+          ? (before.lunchOut || (date === dhakaDateTime().date ? dhakaDateTime().time : ""))
+          : before.finalOut;
+        const after = { ...before, attendance: "Leave", leaveType: item.leave_type, leaveDuration: item.request_type === "half" ? "half" : "full", leaveSession: halfSession, leaveReason: item.reason, ...(afternoonHalfEnd ? { finalOut: afternoonHalfEnd } : {}), ...(item.request_type === "half" ? {} : { morningIn: "", lunchOut: "", afternoonIn: "", finalOut: "", breaks: [], personalBreaks: [] }), updatedAt: now };
         statements.push(env.DB.prepare(`INSERT INTO entries (date, member_id, data_json, updated_at) VALUES (?, ?, ?, ?)
           ON CONFLICT(date, member_id) DO UPDATE SET data_json = excluded.data_json, updated_at = excluded.updated_at`).bind(date, item.employee_id, JSON.stringify(after), now));
         statements.push(historyStatement(env, item.employee_id, date, "Approved Leave", before, after, item.reason, auth.userId, now));
