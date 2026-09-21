@@ -1026,7 +1026,7 @@ function renderSelfCheckin() {
   const upcoming = birthdayMembers.map(nextBirthday).filter(Boolean).sort((a, b) => a.days - b.days || a.member.name.localeCompare(b.member.name));
   const nearest = upcoming[0];
   const birthdayText = nearest ? `${upcoming.filter((item) => item.days === nearest.days).map((item) => item.member.name).join(", ")} · ${nearest.days === 0 ? "Today 🎉" : nearest.days === 1 ? "Tomorrow" : `In ${nearest.days} days`}` : "No birthdays added yet";
-  el("selectedMemberCard").querySelector(".employee-policy-grid").insertAdjacentHTML("beforebegin", `<aside class="profile-updates"><article><span><i data-lucide="megaphone"></i>Office Notice</span><p>${escapeHtml(workflow.officeNotice || "No new office notices")}</p></article><article><span><i data-lucide="cake"></i>Upcoming Birthday</span><p>${escapeHtml(birthdayText)}</p></article></aside>`);
+  el("selectedMemberCard").querySelector(".employee-policy-grid").insertAdjacentHTML("beforebegin", `<aside class="profile-updates"><article><span><i data-lucide="cake"></i>Upcoming Birthday</span><p>${escapeHtml(birthdayText)}</p></article></aside>`);
   const lunch = lunchSession(entry);
   const lunchActive = Boolean(lunch?.start && !lunch.end);
   const lunchReturnLocked = isLunchReturnLockedNow(entry);
