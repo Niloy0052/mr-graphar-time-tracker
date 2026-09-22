@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { applyAttendanceAutomationResponse, applyDueAttendanceAutomation, getAttendanceAutomationPrompt } from "../src/attendance-automation.js";
 
 const entry = {
@@ -28,5 +29,13 @@ assert.equal(applyDueAttendanceAutomation(openPersonalOut, at("20:00")), null);
 
 const lateShift = { ...entry, morningIn: "14:05" };
 assert.equal(applyDueAttendanceAutomation(lateShift, at("14:06")), null);
+
+const worker = readFileSync(new URL("../src/worker.js", import.meta.url), "utf8");
+const adminPauseCleanup = worker.slice(worker.indexOf("async function closeStaleAdminPauses("), worker.indexOf("async function applyDesktopOfflinePauses("));
+assert.match(adminPauseCleanup, /row\.date < now\.date/, "forgotten admin pauses are closed after the day ends");
+assert.match(adminPauseCleanup, /active\.autoResumeAt/, "admin pauses support a selected auto-resume time");
+assert.match(adminPauseCleanup, /persistAutomatedEntry/, "automatic pause repair is written to audit history");
+const app = readFileSync(new URL("../app.js", import.meta.url), "utf8");
+assert.match(app, /Auto-resume after how many minutes/, "admin chooses an automatic resume duration");
 
 console.log("Attendance automation tests passed");

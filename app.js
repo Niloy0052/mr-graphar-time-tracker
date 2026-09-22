@@ -539,6 +539,11 @@ function minutesAt(time = "") {
   return hour * 60 + minute;
 }
 
+function timeAfterMinutes(time, addedMinutes) {
+  const total = (minutesAt(time) + Math.max(0, Number(addedMinutes) || 0)) % 1440;
+  return `${pad(Math.floor(total / 60))}:${pad(total % 60)}`;
+}
+
 function dateRange(from, to, limit = 120) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from || "") || !/^\d{4}-\d{2}-\d{2}$/.test(to || "")) return [];
   const start = new Date(`${from}T00:00:00Z`);
@@ -1254,7 +1259,8 @@ function renderOverviewMembers() {
     const hours = reportableHours(entry);
     const status = liveStatus(entry);
     const activePersonal = personalSessions(entry).findLast((item) => !item.end);
-    const reportDetail = activePersonal ? `Personal Out: ${activePersonal.reason || "No reason"}` : reportSubmitted(entry) ? entry.work || entry.completedWork || "Report submitted" : "Report pending";
+    const activeAdminPause = offlineSessions(entry).findLast((item) => item.start && !item.end && item.reason === "Admin Pause");
+    const reportDetail = activeAdminPause ? `Admin Pause: ${activeAdminPause.note || "No reason"}${activeAdminPause.autoResumeAt ? ` · Auto ${formatPunchTime(activeAdminPause.autoResumeAt)}` : " · Manual resume"}` : activePersonal ? `Personal Out: ${activePersonal.reason || "No reason"}` : reportSubmitted(entry) ? entry.work || entry.completedWork || "Report submitted" : "Report pending";
     const detail = reportDetail;
     const appActive = Boolean(state.appPresence?.[member.id]);
     const adminPaused = offlineSessions(entry).some((item) => item.start && !item.end && item.reason === "Admin Pause");
@@ -2160,14 +2166,19 @@ async function adminPauseMemberTimer(memberId, date = localDate()) {
   const pauseTime = currentTimeValue();
   const reason = window.prompt(`Why are you pausing ${member.name}'s timer?`, "Admin pause")?.trim();
   if (!reason) { showToast("Pause cancelled. A reason is required."); return; }
+  const durationAnswer = window.prompt("Auto-resume after how many minutes? Enter 0 for manual resume. The pause will always close at office end.", "30");
+  if (durationAnswer === null) { showToast("Pause cancelled"); return; }
+  const autoResumeMinutes = Math.floor(Number(durationAnswer));
+  if (!Number.isFinite(autoResumeMinutes) || autoResumeMinutes < 0 || autoResumeMinutes > 480) { showToast("Enter auto-resume minutes from 0 to 480"); return; }
+  const autoResumeAt = autoResumeMinutes ? timeAfterMinutes(pauseTime, autoResumeMinutes) : "";
   rememberUndo(entry, "Admin Pause Timer");
-  entry.offlineBreaks = [...offlineSessions(entry), { start: pauseTime, end: "", reason: "Admin Pause", note: reason, type: "offline" }];
+  entry.offlineBreaks = [...offlineSessions(entry), { start: pauseTime, end: "", reason: "Admin Pause", note: reason, autoResumeAt, type: "offline" }];
   entry.changeReason = `Admin paused ${member.name}'s timer: ${reason}`;
   entry.updatedAt = new Date().toISOString();
   state.entries[entryKey(date, memberId)] = entry;
   await saveAdminEntry(entry);
   await reloadSecureData();
-  showToast(`${member.name}'s timer paused at ${formatPunchTime(pauseTime)}`);
+  showToast(`${member.name}'s timer paused at ${formatPunchTime(pauseTime)}${autoResumeAt ? ` · Auto-resume ${formatPunchTime(autoResumeAt)}` : ""}`);
 }
 
 async function adminResumeMemberTimer(memberId, date = localDate()) {

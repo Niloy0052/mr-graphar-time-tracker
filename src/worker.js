@@ -84,6 +84,7 @@ async function handleApi(request, env, url) {
     if (!auth) return json({ session: null });
     await ensureFeatureTables(env);
     await runOneTimeExpensesReset(env);
+    if (auth.role === "admin") await closeStaleAdminPauses(env, automationNow());
     return json({ session: sessionView(auth), state: await loadState(env, auth) });
   }
 
@@ -933,10 +934,51 @@ async function cleanupStoredData(env) {
 async function runAttendanceAutomation(env) {
   const now = automationNow();
   try {
+    await closeStaleAdminPauses(env, now);
+  } catch (error) {
+    console.error("Admin pause cleanup skipped", error);
+  }
+  try {
     await applyDesktopOfflinePauses(env, now);
   } catch (error) {
     console.error("Desktop offline pause skipped", error);
   }
+}
+
+async function closeStaleAdminPauses(env, now) {
+  const rows = await env.DB.prepare(`SELECT date, member_id, data_json FROM entries
+    WHERE date <= ? AND data_json LIKE ? ORDER BY date DESC LIMIT 500`).bind(now.date, '%"reason":"Admin Pause"%').all();
+  let closed = 0;
+  for (const row of rows.results || []) {
+    try {
+      const before = JSON.parse(row.data_json);
+      const sessions = Array.isArray(before.offlineBreaks) ? before.offlineBreaks.map((item) => ({ ...item })) : [];
+      const active = sessions.findLast((item) => item.start && !item.end && item.reason === "Admin Pause");
+      if (!active) continue;
+      const schedule = await resolveOfficeDay(env, row.date);
+      const officeEnd = validTime(schedule.end) ? schedule.end : "19:00";
+      let closeAt = "";
+      let reason = "";
+      if (row.date < now.date) {
+        closeAt = timeToMinutes(officeEnd) >= timeToMinutes(active.start) ? officeEnd : active.start;
+        reason = `Forgotten Admin Pause closed at office end (${formatTimeLabel(closeAt)})`;
+      } else {
+        const autoResumeDue = validTime(active.autoResumeAt) && timeToMinutes(now.time) >= timeToMinutes(active.autoResumeAt);
+        const officeEndDue = timeToMinutes(now.time) >= timeToMinutes(officeEnd);
+        if (!autoResumeDue && !officeEndDue) continue;
+        closeAt = autoResumeDue && timeToMinutes(active.autoResumeAt) <= timeToMinutes(officeEnd) ? active.autoResumeAt : officeEnd;
+        if (timeToMinutes(closeAt) < timeToMinutes(active.start)) closeAt = active.start;
+        reason = autoResumeDue ? `Admin Pause automatically resumed at ${formatTimeLabel(closeAt)}` : `Admin Pause closed at office end (${formatTimeLabel(closeAt)})`;
+      }
+      active.end = closeAt;
+      active.autoClosed = true;
+      const entry = { ...before, offlineBreaks: sessions, updatedAt: new Date().toISOString() };
+      if (await persistAutomatedEntry(env, row.member_id, row.date, before, { entry, action: "Automatic Admin Pause Resume", reason })) closed += 1;
+    } catch (error) {
+      console.error("Admin pause cleanup skipped for employee", row.member_id, error);
+    }
+  }
+  return closed;
 }
 
 async function applyDesktopOfflinePauses(env, now) {
@@ -1926,7 +1968,7 @@ function sanitizeEntry(entry, includeUndo = true) {
 }
 function sanitizeBreaks(value) {
   if (!Array.isArray(value)) return [];
-  return value.slice(0, 20).map((item) => ({ start: validTime(item?.start) ? item.start : "", end: validTime(item?.end) ? item.end : "", reason: cleanString(item?.reason, 80), type: item?.type === "lunch" ? "lunch" : item?.type === "offline" ? "offline" : "personal" })).filter((item) => item.start);
+  return value.slice(0, 20).map((item) => ({ start: validTime(item?.start) ? item.start : "", end: validTime(item?.end) ? item.end : "", reason: cleanString(item?.reason, 80), note: cleanString(item?.note, 120), autoResumeAt: validTime(item?.autoResumeAt) ? item.autoResumeAt : "", autoClosed: Boolean(item?.autoClosed), type: item?.type === "lunch" ? "lunch" : item?.type === "offline" ? "offline" : "personal" })).filter((item) => item.start);
 }
 function cleanString(value, max = 200) { return String(value || "").trim().slice(0, max); }
 function cleanProfilePhoto(value) {
