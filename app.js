@@ -2547,6 +2547,24 @@ function openEntry(memberId = state.members[0].id, date = localDate()) {
   el("entryDialog").showModal();
 }
 
+function loadSelectedAdminEntry() {
+  const date = el("entryDate").value || localDate();
+  const memberId = el("entryMember").value || state.members[0].id;
+  const entry = clone(getEntry(date, memberId));
+  el("morningIn").value = entry.morningIn;
+  el("lunchOut").value = entry.lunchOut;
+  el("afternoonIn").value = entry.afternoonIn;
+  el("finalOut").value = entry.finalOut;
+  el("entryAttendance").value = entry.attendance === "Pending" ? "Present" : entry.attendance;
+  el("entryWorkStatus").value = entry.workStatus;
+  el("entryWork").value = entry.work;
+  el("entryNotes").value = entry.notes;
+  el("entryChangeReason").value = "";
+  el("entryDialog").dataset.originalKey = entryKey(date, memberId);
+  renderPersonalCorrectionRows(personalSessions(entry));
+  updateHoursPreview();
+}
+
 function updateHoursPreview() {
   const existing = state.entries[el("entryDialog").dataset.originalKey] || {};
   const draft = { ...existing, date: el("entryDate").value, attendance: el("entryAttendance").value, morningIn: el("morningIn").value, lunchOut: el("lunchOut").value, afternoonIn: el("afternoonIn").value, finalOut: el("finalOut").value, breaks: (existing.breaks || []).filter((item) => item.reason === "Lunch Break"), personalBreaks: personalCorrectionDraft() };
@@ -2818,6 +2836,7 @@ function bindEvents() {
     } catch (error) { showToast(error.message); }
   });
   ["morningIn", "lunchOut", "afternoonIn", "finalOut", "entryAttendance"].forEach((id) => el(id).addEventListener("input", updateHoursPreview));
+  ["entryDate", "entryMember"].forEach((id) => el(id).addEventListener("change", loadSelectedAdminEntry));
   el("addEntryPersonalSession").addEventListener("click", () => { renderPersonalCorrectionRows([...personalCorrectionDraft(), { start: "", end: "", reason: "" }]); });
   el("entryPersonalSessions").addEventListener("input", updateHoursPreview);
   el("entryPersonalSessions").addEventListener("click", (event) => {
