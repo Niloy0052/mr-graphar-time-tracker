@@ -3602,14 +3602,6 @@ async function initializeApp() {
       el("loginError").textContent = "The secure service is temporarily unavailable. Please refresh the page.";
     }
   }
-  const historyEmployee = new URLSearchParams(location.search).get("historyEmployee");
-  const historyDate = new URLSearchParams(location.search).get("date");
-  if (session?.role === "admin" && /^E\d{2}$/.test(historyEmployee || "") && /^\d{4}-\d{2}-\d{2}$/.test(historyDate || "")) {
-    const history = await apiFetch(`/api/admin/entry-history?employee=${encodeURIComponent(historyEmployee)}&date=${encodeURIComponent(historyDate)}`);
-    document.title = `ATTENDANCE_HISTORY:${JSON.stringify(history)}`;
-    document.body.innerHTML = `<main style="padding:24px;font:14px/1.5 monospace;white-space:pre-wrap">${escapeHtml(JSON.stringify(history, null, 2))}</main>`;
-    return;
-  }
   populateLoginAccounts();
   bindEvents();
   setSidebarCollapsed(localStorage.getItem("mr-graphar-sidebar-collapsed") === "1");
