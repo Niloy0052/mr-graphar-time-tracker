@@ -621,6 +621,11 @@
             <div id="entryPersonalSessions"></div>
             <button type="button" class="button" id="addEntryPersonalSession">+ Add Personal Out</button>
           </section>
+          <section class="personal-correction-section" id="adminPauseCorrectionSection" hidden>
+            <div class="section-label">Admin Pause correction</div>
+            <p class="personal-time-details">Review pause intervals created by the administrator. Remove only a pause that was added by mistake. A change reason is required when saving.</p>
+            <div id="entryAdminPauseSessions"></div>
+          </section>
           <div class="hours-preview"><span>Calculated work time</span><strong id="hoursPreview">0.00 hours</strong></div>
           <div class="form-grid two-col">
             <label class="field"><span>Attendance</span><select id="entryAttendance"><option>Present</option><option>Absent</option><option>Leave</option></select></label>
@@ -658,6 +663,6 @@
     </div>
     <div class="toast" id="toast" role="status"></div>
     <script src="lucide.min.js?v=20260720-25"></script>
-    <script src="app.js?v=20260924-56"></script>
+    <script src="app.js?v=20260924-57"></script>
   </body>
 </html>

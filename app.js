@@ -2528,6 +2528,15 @@ function personalCorrectionDraft() {
   return [...el("entryPersonalSessions").querySelectorAll(".personal-correction-row")].map((row) => ({ start: row.querySelector("[data-personal-start]").value, end: row.querySelector("[data-personal-end]").value, reason: row.querySelector("[data-personal-reason]").value.trim(), type: "personal" }));
 }
 
+function renderAdminPauseCorrectionRows(sessions) {
+  el("adminPauseCorrectionSection").hidden = !sessions.length;
+  el("entryAdminPauseSessions").innerHTML = sessions.map((item) => `<div class="personal-correction-row"><label class="field"><span>Paused</span><input readonly type="time" data-admin-pause-start value="${escapeHtml(item.start || "")}" /></label><label class="field"><span>Resumed</span><input readonly type="time" data-admin-pause-end value="${escapeHtml(item.end || "")}" /></label><label class="field"><span>Reason</span><input readonly data-admin-pause-reason value="${escapeHtml(item.reason || "Admin Pause")}" /></label><button type="button" class="icon-button" data-remove-admin-pause aria-label="Remove mistaken admin pause">×</button></div>`).join("");
+}
+
+function adminPauseCorrectionDraft() {
+  return [...el("entryAdminPauseSessions").querySelectorAll(".personal-correction-row")].map((row) => ({ start: row.querySelector("[data-admin-pause-start]").value, end: row.querySelector("[data-admin-pause-end]").value, reason: row.querySelector("[data-admin-pause-reason]").value.trim() || "Admin Pause", type: "offline" }));
+}
+
 function openEntry(memberId = state.members[0].id, date = localDate()) {
   const entry = clone(getEntry(date, memberId));
   el("entryDate").value = entry.date;
@@ -2543,6 +2552,7 @@ function openEntry(memberId = state.members[0].id, date = localDate()) {
   el("entryChangeReason").value = "";
   el("entryDialog").dataset.originalKey = entryKey(entry.date, entry.memberId);
   renderPersonalCorrectionRows(personalSessions(entry));
+  renderAdminPauseCorrectionRows(entry.offlineBreaks || []);
   updateHoursPreview();
   el("entryDialog").showModal();
 }
@@ -2562,12 +2572,13 @@ function loadSelectedAdminEntry() {
   el("entryChangeReason").value = "";
   el("entryDialog").dataset.originalKey = entryKey(date, memberId);
   renderPersonalCorrectionRows(personalSessions(entry));
+  renderAdminPauseCorrectionRows(entry.offlineBreaks || []);
   updateHoursPreview();
 }
 
 function updateHoursPreview() {
   const existing = state.entries[el("entryDialog").dataset.originalKey] || {};
-  const draft = { ...existing, date: el("entryDate").value, attendance: el("entryAttendance").value, morningIn: el("morningIn").value, lunchOut: el("lunchOut").value, afternoonIn: el("afternoonIn").value, finalOut: el("finalOut").value, breaks: (existing.breaks || []).filter((item) => item.reason === "Lunch Break"), personalBreaks: personalCorrectionDraft() };
+  const draft = { ...existing, date: el("entryDate").value, attendance: el("entryAttendance").value, morningIn: el("morningIn").value, lunchOut: el("lunchOut").value, afternoonIn: el("afternoonIn").value, finalOut: el("finalOut").value, breaks: (existing.breaks || []).filter((item) => item.reason === "Lunch Break"), personalBreaks: personalCorrectionDraft(), offlineBreaks: adminPauseCorrectionDraft() };
   const hours = entryHours(draft, draft.date === localDate());
   const overtime = overtimeEntryHours({ ...draft, date: el("entryDate").value || localDate() });
   el("hoursPreview").textContent = `${formatHours(hours)}${overtime ? ` · OT ${formatHours(overtime)}` : ""}`;
@@ -2843,6 +2854,13 @@ function bindEvents() {
     const button = event.target.closest("[data-remove-personal-session]");
     if (!button) return;
     button.closest(".personal-correction-row").remove();
+    updateHoursPreview();
+  });
+  el("entryAdminPauseSessions").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-remove-admin-pause]");
+    if (!button) return;
+    button.closest(".personal-correction-row").remove();
+    el("adminPauseCorrectionSection").hidden = !adminPauseCorrectionDraft().length;
     updateHoursPreview();
   });
   el("adminCheckInNow").addEventListener("click", () => {
@@ -3149,7 +3167,7 @@ function bindEvents() {
     const newKey = entryKey(entry.date, entry.memberId);
     entry.personalBreaks = personalCorrectionDraft();
     entry.breaks = (existingEntry.breaks || []).filter((item) => item.reason === "Lunch Break");
-    entry.offlineBreaks = existingEntry.offlineBreaks || [];
+    entry.offlineBreaks = adminPauseCorrectionDraft();
     const orderedPersonal = [...entry.personalBreaks].sort((a, b) => a.start.localeCompare(b.start));
     if (orderedPersonal.some((item, index) => !item.start || (item.end && item.end <= item.start) || (index > 0 && (!orderedPersonal[index - 1].end || item.start < orderedPersonal[index - 1].end)))) {
       showToast("Personal Out times must not overlap; Back must be after Out."); return;
