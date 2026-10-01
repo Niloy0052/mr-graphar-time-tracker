@@ -382,7 +382,14 @@ function officeHours(entry, includeActive = false) {
 }
 
 function entryHours(entry, includeActive = false) {
-  return workedIntervals(entry, includeActive).reduce((total, interval) => total + timeDifference(interval.start, interval.end), 0);
+  const worked = workedIntervals(entry, includeActive).reduce((total, interval) => total + timeDifference(interval.start, interval.end), 0);
+  // Some older half-day leave records lost their punches when leave was saved.
+  // Credit the required half shift instead of showing 0m. When punches exist,
+  // their exact worked duration always wins.
+  if (!worked && entry?.attendance === "Leave" && leaveDuration(entry) === "half") {
+    return DAILY_OVERTIME_THRESHOLD_HOURS / 2;
+  }
+  return worked;
 }
 
 function reportableHours(entry) {
@@ -476,6 +483,7 @@ function netLateMinutes(entry, includeActive = false) {
 function liveStatus(entry) {
   if (officeDay(entry.date).closed && !entry.morningIn) return "Office Closed";
   if (entry.attendance === "Leave" && leaveDuration(entry) !== "half") return "On Leave";
+  if (entry.attendance === "Leave" && leaveDuration(entry) === "half" && !entry.morningIn) return "Half-Day Leave";
   if (entry.attendance === "Leave" && leaveSession(entry) === "afternoon" && entry.finalOut) return "Half-Day Leave";
   if (entry.attendance === "Leave" && leaveSession(entry) === "morning" && !entry.morningIn) return "Morning Leave";
   if (entry.attendance === "Absent") return "Absent";
