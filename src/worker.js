@@ -1328,20 +1328,10 @@ async function saveAdminLeave(request, env, auth) {
   for (const date of dates) {
     const stored = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(date, memberId).first();
     const before = stored?.data_json ? JSON.parse(stored.data_json) : blankEntry(date, memberId);
-    const afternoonHalfEnd = leaveDuration === "half" && leaveSession === "afternoon" && before.morningIn && !before.finalOut
-      ? (before.lunchOut || (date === dhakaNow.date ? dhakaNow.time : ""))
-      : before.finalOut;
-    const after = {
-      ...before,
-      attendance: "Leave",
-      leaveType,
-      leaveDuration,
-      leaveSession,
-      leaveReason,
-      ...(afternoonHalfEnd ? { finalOut: afternoonHalfEnd } : {}),
-      ...(leaveDuration === "half" ? {} : { morningIn: "", lunchOut: "", afternoonIn: "", finalOut: "", breaks: [], personalBreaks: [] }),
-      updatedAt: now,
-    };
+    const after = applyLeaveToEntry(before, {
+      leaveType, leaveDuration, leaveSession, leaveReason, now,
+      fallbackEnd: date === dhakaNow.date ? dhakaNow.time : "",
+    });
     statements.push(env.DB.prepare(`INSERT INTO entries (date, member_id, data_json, updated_at) VALUES (?, ?, ?, ?)
       ON CONFLICT(date, member_id) DO UPDATE SET data_json = excluded.data_json, updated_at = excluded.updated_at`)
       .bind(date, memberId, JSON.stringify(after), now));
@@ -1350,6 +1340,43 @@ async function saveAdminLeave(request, env, auth) {
   statements.push(env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'save_leave', ?, ?)").bind(auth.userId, `${memberId}:${dateFrom}:${dateTo}`, now));
   await env.DB.batch(statements);
   return json({ ok: true, saved: dates.length });
+}
+
+function applyLeaveToEntry(before, { leaveType, leaveDuration, leaveSession, leaveReason, now, fallbackEnd = "" }) {
+  if (leaveDuration !== "half") {
+    return {
+      ...before,
+      attendance: "Leave",
+      leaveType,
+      leaveDuration: "full",
+      leaveSession: "",
+      leaveReason,
+      morningIn: "",
+      lunchOut: "",
+      afternoonIn: "",
+      finalOut: "",
+      breaks: [],
+      personalBreaks: [],
+      updatedAt: now,
+    };
+  }
+
+  // A half-day leave is an attendance label for only one session. Any punches,
+  // reports and break history already saved for the worked session must survive.
+  // This also protects historical corrections made after the employee checks out.
+  const after = {
+    ...before,
+    attendance: "Leave",
+    leaveType,
+    leaveDuration: "half",
+    leaveSession,
+    leaveReason,
+    updatedAt: now,
+  };
+  if (leaveSession === "afternoon" && after.morningIn && !after.finalOut) {
+    after.finalOut = after.lunchOut || fallbackEnd;
+  }
+  return after;
 }
 
 async function deleteAdminLeave(env, auth, memberId, date) {
@@ -1405,10 +1432,14 @@ async function reviewWorkflowRequest(request, env, auth, requestId) {
         const stored = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(date, item.employee_id).first();
         const before = stored?.data_json ? JSON.parse(stored.data_json) : blankEntry(date, item.employee_id);
         const halfSession = item.request_type === "half" && item.requested_time === "afternoon" ? "afternoon" : item.request_type === "half" ? "morning" : "";
-        const afternoonHalfEnd = item.request_type === "half" && halfSession === "afternoon" && before.morningIn && !before.finalOut
-          ? (before.lunchOut || (date === dhakaDateTime().date ? dhakaDateTime().time : ""))
-          : before.finalOut;
-        const after = { ...before, attendance: "Leave", leaveType: item.leave_type, leaveDuration: item.request_type === "half" ? "half" : "full", leaveSession: halfSession, leaveReason: item.reason, ...(afternoonHalfEnd ? { finalOut: afternoonHalfEnd } : {}), ...(item.request_type === "half" ? {} : { morningIn: "", lunchOut: "", afternoonIn: "", finalOut: "", breaks: [], personalBreaks: [] }), updatedAt: now };
+        const after = applyLeaveToEntry(before, {
+          leaveType: item.leave_type,
+          leaveDuration: item.request_type === "half" ? "half" : "full",
+          leaveSession: halfSession,
+          leaveReason: item.reason,
+          now,
+          fallbackEnd: date === dhakaDateTime().date ? dhakaDateTime().time : "",
+        });
         statements.push(env.DB.prepare(`INSERT INTO entries (date, member_id, data_json, updated_at) VALUES (?, ?, ?, ?)
           ON CONFLICT(date, member_id) DO UPDATE SET data_json = excluded.data_json, updated_at = excluded.updated_at`).bind(date, item.employee_id, JSON.stringify(after), now));
         statements.push(historyStatement(env, item.employee_id, date, "Approved Leave", before, after, item.reason, auth.userId, now));
