@@ -2037,6 +2037,17 @@ function renderLeave() {
       </div>
     </article>`;
   })() : `<div class="empty-table-state leave-empty-state"><i data-lucide="calendar-search"></i><strong>No ${selectedYear} leave records for ${escapeHtml(selectedMember?.name || "this employee")}</strong><small>Choose another employee above or use Add Leave to record a new entry.</small></div>`;
+  const deletedRows = selectedMember ? (workflow.deletedLeaves || [])
+    .filter((item) => item.employeeId === selectedMember.id && String(item.date || "").startsWith(`${selectedYear}-`)) : [];
+  el("deletedLeaveHistory").innerHTML = selectedMember ? `<section class="deleted-leave-history">
+    <div class="panel-heading compact"><div><h3>Deleted Leave History</h3><p>Audit-only records removed by an administrator.</p></div><span class="leave-record-count">${deletedRows.length}</span></div>
+    ${deletedRows.length ? `<div class="leave-record-list">${deletedRows.map((item) => `<div class="leave-record-row">
+      <div class="leave-record-date"><span>Date</span><strong>${formatStoredDate(item.date)}</strong></div>
+      <div class="leave-record-type"><span>Leave Type</span>${statusBadge(item.leaveType || "Leave")}</div>
+      <div class="leave-record-duration"><span>Duration</span>${statusBadge(item.leaveDuration === "half" ? `Half Day${item.leaveSession ? ` - ${item.leaveSession}` : ""}` : "Full Day")}</div>
+      <div class="leave-record-reason"><span>Reason</span><strong>${escapeHtml(item.leaveReason || "No reason added")}</strong><small>Removed ${escapeHtml(item.removedAt ? new Date(item.removedAt).toLocaleString("en-GB", { timeZone: "Asia/Dhaka" }) : "")}</small></div>
+    </div>`).join("")}</div>` : `<div class="empty-table-state leave-empty-state"><i data-lucide="history"></i><strong>No deleted leave records</strong><small>No removed leave was found for ${selectedYear}.</small></div>`}
+  </section>` : "";
   const todayRows = todaysEntries(localDate()).filter(({ entry }) => entry.attendance === "Leave");
   el("todayLeaveList").innerHTML = todayRows.length ? todayRows.map(({ member, entry }) => `<div class="today-leave-row">${avatar(member)}<div><strong>${escapeHtml(member.name)}</strong><small>${escapeHtml(entry.leaveType || "Leave")} · ${escapeHtml(leaveDurationLabel(entry))}${entry.leaveReason ? ` · ${escapeHtml(entry.leaveReason)}` : ""}</small></div></div>`).join("") : `<div class="no-leave-today"><strong>Full team available</strong><small>No leave recorded for today.</small></div>`;
   refreshIcons();

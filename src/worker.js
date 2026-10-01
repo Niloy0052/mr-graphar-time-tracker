@@ -690,7 +690,25 @@ async function loadWorkflow(env, auth) {
     FROM holidays ORDER BY date DESC LIMIT 500`).all();
   const settings = await env.DB.prepare("SELECT weekly_off_days FROM settings WHERE id = 1").first();
   const notice = await env.DB.prepare("SELECT meta_value, updated_at FROM app_meta WHERE meta_key = 'office_notice'").first();
-  return { requests: requestRows.results, holidays: scheduleRows.results, officeNotice: notice?.meta_value || "", officeNoticeUpdatedAt: notice?.updated_at || "", weeklyOffDays: String(settings?.weekly_off_days || "5").split(",").filter(Boolean) };
+  const deletedLeaveRows = auth.role === "admin"
+    ? await env.DB.prepare(`SELECT employee_id, entry_date, before_json, changed_by, created_at
+        FROM change_history WHERE action = 'Admin Removed Leave' ORDER BY id DESC LIMIT 500`).all()
+    : { results: [] };
+  const deletedLeaves = (deletedLeaveRows.results || []).map((row) => {
+    let before = {};
+    try { before = JSON.parse(row.before_json || "{}"); } catch {}
+    return {
+      employeeId: row.employee_id,
+      date: row.entry_date,
+      leaveType: cleanString(before.leaveType, 60) || "Leave",
+      leaveDuration: cleanString(before.leaveDuration, 20) === "half" ? "half" : "full",
+      leaveSession: cleanString(before.leaveSession, 20),
+      leaveReason: cleanString(before.leaveReason, 300),
+      removedBy: row.changed_by,
+      removedAt: row.created_at,
+    };
+  });
+  return { requests: requestRows.results, holidays: scheduleRows.results, deletedLeaves, officeNotice: notice?.meta_value || "", officeNoticeUpdatedAt: notice?.updated_at || "", weeklyOffDays: String(settings?.weekly_off_days || "5").split(",").filter(Boolean) };
 }
 
 async function desktopStatus(env, auth) {
