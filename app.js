@@ -382,14 +382,7 @@ function officeHours(entry, includeActive = false) {
 }
 
 function entryHours(entry, includeActive = false) {
-  const worked = workedIntervals(entry, includeActive).reduce((total, interval) => total + timeDifference(interval.start, interval.end), 0);
-  // Some older half-day leave records lost their punches when leave was saved.
-  // Credit the required half shift instead of showing 0m. When punches exist,
-  // their exact worked duration always wins.
-  if (!worked && entry?.attendance === "Leave" && leaveDuration(entry) === "half") {
-    return DAILY_OVERTIME_THRESHOLD_HOURS / 2;
-  }
-  return worked;
+  return workedIntervals(entry, includeActive).reduce((total, interval) => total + timeDifference(interval.start, interval.end), 0);
 }
 
 function reportableHours(entry) {

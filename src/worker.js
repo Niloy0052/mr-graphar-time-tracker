@@ -42,6 +42,7 @@ const DESKTOP_AUTO_PAUSE_MS = 5 * 60 * 1000;
 const SITE_MAINTENANCE = false;
 const TRACKING_RESET_MARKER = "tracking_reset_2026_07_26_fresh_start_v1";
 const EXPENSES_RESET_MARKER = "expenses_reset_2026_07_26_fresh_start_v1";
+const HALF_DAY_PUNCH_RECOVERY_MARKER = "half_day_punch_recovery_2026_10_01_v1";
 let seedReady = false;
 let featureTablesReady = false;
 let expensesResetReady = false;
@@ -84,6 +85,7 @@ async function handleApi(request, env, url) {
     if (!auth) return json({ session: null });
     await ensureFeatureTables(env);
     await runOneTimeExpensesReset(env);
+    await recoverHalfDayPunchesFromHistory(env, auth.userId);
     if (auth.role === "admin") await closeStaleAdminPauses(env, automationNow());
     return json({ session: sessionView(auth), state: await loadState(env, auth) });
   }
@@ -410,6 +412,59 @@ async function runOneTimeExpensesReset(env) {
   expensesResetReady = true;
 }
 
+async function recoverHalfDayPunchesFromHistory(env, userId) {
+  const marker = await env.DB.prepare("SELECT meta_value FROM app_meta WHERE meta_key = ?").bind(HALF_DAY_PUNCH_RECOVERY_MARKER).first();
+  if (marker) return;
+
+  const [entryRows, historyRows] = await Promise.all([
+    env.DB.prepare("SELECT date, member_id, data_json FROM entries ORDER BY date, member_id").all(),
+    env.DB.prepare("SELECT employee_id, entry_date, before_json, after_json FROM change_history ORDER BY id DESC LIMIT 10000").all(),
+  ]);
+  const historyByEntry = new Map();
+  for (const row of historyRows.results || []) {
+    const key = `${row.entry_date}_${row.employee_id}`;
+    if (!historyByEntry.has(key)) historyByEntry.set(key, []);
+    historyByEntry.get(key).push(row.before_json, row.after_json);
+  }
+
+  const statements = [];
+  const repaired = [];
+  const unresolved = [];
+  const now = new Date().toISOString();
+  for (const row of entryRows.results || []) {
+    let entry;
+    try { entry = JSON.parse(row.data_json || "{}"); } catch { continue; }
+    if (entry.attendance !== "Leave" || entry.leaveDuration !== "half" || (entry.morningIn && entry.finalOut)) continue;
+    const key = `${row.date}_${row.member_id}`;
+    let recovered = null;
+    for (const snapshotJson of historyByEntry.get(key) || []) {
+      try {
+        const snapshot = JSON.parse(snapshotJson || "{}");
+        if (snapshot.morningIn && snapshot.finalOut) { recovered = snapshot; break; }
+      } catch { /* Ignore malformed historical snapshots. */ }
+    }
+    if (!recovered) { unresolved.push(key); continue; }
+    const before = { ...entry };
+    entry = {
+      ...entry,
+      morningIn: recovered.morningIn,
+      lunchOut: recovered.lunchOut || "",
+      afternoonIn: recovered.afternoonIn || "",
+      finalOut: recovered.finalOut,
+      breaks: Array.isArray(recovered.breaks) ? recovered.breaks : [],
+      personalBreaks: Array.isArray(recovered.personalBreaks) ? recovered.personalBreaks : [],
+      offlineBreaks: Array.isArray(recovered.offlineBreaks) ? recovered.offlineBreaks : [],
+      updatedAt: now,
+    };
+    statements.push(env.DB.prepare("UPDATE entries SET data_json = ?, updated_at = ? WHERE date = ? AND member_id = ?").bind(JSON.stringify(entry), now, row.date, row.member_id));
+    statements.push(historyStatement(env, row.member_id, row.date, "Recovered Half-Day Work Time", before, entry, "Recovered exact punches from attendance history", userId, now));
+    repaired.push(key);
+  }
+  statements.push(env.DB.prepare(`INSERT INTO app_meta (meta_key, meta_value, updated_at) VALUES (?, ?, ?)
+    ON DUPLICATE KEY UPDATE meta_value = VALUES(meta_value), updated_at = VALUES(updated_at)`).bind(HALF_DAY_PUNCH_RECOVERY_MARKER, JSON.stringify({ repaired, unresolved }), now));
+  await env.DB.batch(statements);
+}
+
 async function runOptionalMigration(statement, ignoreDuplicateColumn = false) {
   try {
     await statement.run();
@@ -503,6 +558,7 @@ async function login(request, env) {
     env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'login', ?, ?)").bind(user.id, user.account_id, now),
   ]);
   const auth = userAuth(user);
+  await recoverHalfDayPunchesFromHistory(env, auth.userId);
   return json({ session: sessionView(auth), state: await loadState(env, auth) }, 200, { "Set-Cookie": sessionCookie(token) });
 }
 
