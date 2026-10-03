@@ -3650,12 +3650,20 @@ async function initializeApp() {
   el("leaveRequestFrom").value = localDate();
   el("leaveRequestTo").value = localDate();
   if (API_MODE) {
-    try {
-      const bootstrap = await apiFetch("/api/bootstrap");
-      state = { ...defaultState(), ...bootstrap.state }; normalizeMembers();
-      const restored = await apiFetch("/api/session");
-      if (restored.session) { session = restored.session; state = restored.state; normalizeMembers(); }
-    } catch (error) {
+    const [bootstrapResult, sessionResult] = await Promise.allSettled([
+      apiFetch("/api/bootstrap"),
+      apiFetch("/api/session"),
+    ]);
+    if (bootstrapResult.status === "fulfilled") {
+      state = { ...defaultState(), ...bootstrapResult.value.state };
+      normalizeMembers();
+    }
+    if (sessionResult.status === "fulfilled" && sessionResult.value.session) {
+      session = sessionResult.value.session;
+      state = sessionResult.value.state;
+      normalizeMembers();
+    }
+    if (bootstrapResult.status === "rejected" && sessionResult.status === "rejected") {
       el("loginError").textContent = "The secure service is temporarily unavailable. Please refresh the page.";
     }
   }
