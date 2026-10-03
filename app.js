@@ -1525,16 +1525,18 @@ function expenseCarryBefore(month, allRecords = businessData.expenses.map(expens
   const carryStartMonth = "2026-08";
   if (!month || month <= carryStartMonth) return 0;
   const budgets = businessData.budgets.map(expenseBudgetRecord);
-  const [year, monthNumber] = month.split("-").map(Number);
-  if (!year || !monthNumber) return 0;
-  const previousDate = new Date(Date.UTC(year, monthNumber - 2, 1));
-  const previousMonth = `${previousDate.getUTCFullYear()}-${String(previousDate.getUTCMonth() + 1).padStart(2, "0")}`;
-  if (previousMonth < carryStartMonth) return 0;
-  const previousBudget = budgets.find((item) => item.month === previousMonth);
-  if (!previousBudget) return 0;
-  const allocated = Number(previousBudget.dailyBudget || 0) + Number(previousBudget.subscriptionBudget || 0);
-  const spent = allRecords.filter((item) => item.date.startsWith(previousMonth)).reduce((sum, item) => sum + item.amount, 0);
-  return allocated - spent;
+  let runningBalance = 0;
+  let cursor = carryStartMonth;
+  while (cursor < month) {
+    const budget = budgets.find((item) => item.month === cursor);
+    const allocated = Number(budget?.dailyBudget || 0) + Number(budget?.subscriptionBudget || 0);
+    const spent = allRecords.filter((item) => item.date.startsWith(cursor)).reduce((sum, item) => sum + item.amount, 0);
+    runningBalance += allocated - spent;
+    const [year, monthNumber] = cursor.split("-").map(Number);
+    const next = new Date(Date.UTC(year, monthNumber, 1));
+    cursor = `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, "0")}`;
+  }
+  return runningBalance;
 }
 
 function loadExpenseBudgetForm(month) {
@@ -1555,18 +1557,22 @@ function renderExpenses() {
   const budget = selectedExpenseBudget(month);
   const monthlyAllocated = budget.dailyBudget + budget.subscriptionBudget;
   const monthlySpent = monthRecords.reduce((sum, record) => sum + record.amount, 0);
-  const carriedBalance = expenseCarryBefore(month, allRecords);
-  const availableWithCarry = monthlyAllocated + carriedBalance;
-  const monthlyRemaining = Math.max(0, availableWithCarry - monthlySpent);
-  const monthlyExtra = Math.max(0, monthlySpent - availableWithCarry);
+  const previousBalance = expenseCarryBefore(month, allRecords);
+  const carriedBalance = Math.max(0, previousBalance);
+  const previousDeficit = Math.max(0, -previousBalance);
+  const availableAfterPreviousBalance = monthlyAllocated + previousBalance;
+  const monthlyRemaining = Math.max(0, availableAfterPreviousBalance - monthlySpent);
+  const monthlyExtra = Math.max(0, monthlySpent - availableAfterPreviousBalance);
   const selectedYear = month.slice(0, 4) || localDate().slice(0, 4);
   const yearRecords = allRecords.filter((record) => record.date.startsWith(`${selectedYear}-`));
   const yearDaily = yearRecords.filter((record) => record.kind === "daily").reduce((sum, record) => sum + record.amount, 0);
   const yearSubscriptions = yearRecords.filter((record) => record.kind === "subscription").reduce((sum, record) => sum + record.amount, 0);
   el("expenseMonthBudget").textContent = money(monthlyAllocated);
-  el("expenseMonthCarry").textContent = `${carriedBalance < 0 ? "−" : "+"}${money(Math.abs(carriedBalance))}`;
-  el("expenseMonthCarry").closest(".finance-summary-card").classList.toggle("has-extra", carriedBalance < 0);
-  el("expenseMonthCarryNote").textContent = carriedBalance < 0 ? "Previous loss carried forward" : "Previous remaining balance";
+  el("expenseMonthCarry").textContent = money(carriedBalance);
+  el("expenseMonthCarry").closest(".finance-summary-card").classList.remove("has-extra");
+  el("expenseMonthCarryNote").textContent = carriedBalance > 0
+    ? "Previous remaining balance"
+    : previousDeficit > 0 ? "Previous deficit moved to Extra Needed" : "No previous balance";
   if (el("expenseBudgetSourceNote")) {
     el("expenseBudgetSourceNote").textContent = monthlyAllocated > 0
       ? `Using the saved fund for ${month}.`
@@ -1576,7 +1582,9 @@ function renderExpenses() {
   el("expenseMonthSpentNote").textContent = `${monthDailyRecords.length} daily · ${monthSubscriptionRecords.length} subscription`;
   el("expenseMonthRemaining").textContent = money(monthlyRemaining);
   el("expenseMonthExtra").textContent = money(monthlyExtra);
-  el("expenseMonthExtraNote").textContent = `${month} monthly report`;
+  el("expenseMonthExtraNote").textContent = previousDeficit > 0
+    ? `${money(previousDeficit)} previous deficit + this month`
+    : `${month} monthly report`;
   el("expenseMonthRemaining").closest(".finance-summary-card").classList.toggle("has-no-balance", monthlyRemaining === 0 && monthlySpent > 0);
   el("expenseMonthExtra").closest(".finance-summary-card").classList.toggle("has-extra", monthlyExtra > 0);
   el("expenseYearTotal").textContent = money(yearDaily + yearSubscriptions);
