@@ -1,0 +1,15 @@
+#leadgenerationView .lg-hero{padding:28px;border-radius:18px;background:#eef6ff;margin-bottom:20px}
+#leadgenerationView h2{font-size:30px;margin:8px 0;color:#163153}
+#leadgenerationView .lg-badge{display:inline-block;margin-top:12px;background:#fff2cf;color:#765918;padding:7px 12px;border-radius:20px;font-size:12px}
+#leadgenerationView .lg-grid{display:grid;grid-template-columns:1.2fr 1fr;gap:20px;margin-bottom:20px}
+#leadgenerationView .lg-panel{border:1px solid #e0e8f1;background:#fff;border-radius:16px;padding:24px}
+#leadgenerationView label{display:block;margin:16px 0;font-size:13px;font-weight:600}
+#leadgenerationView input,#leadgenerationView select,#leadgenerationView textarea{display:block;width:100%;margin-top:7px;padding:12px;border:1px solid #d5dfeb;border-radius:8px;font:inherit}
+#leadgenerationView textarea{min-height:90px;resize:vertical}
+#leadgenerationView .lg-note{font-size:12px;line-height:1.8;color:#69778b;margin:16px 0}
+#leadgenerationView .lg-stages{padding-left:24px;line-height:3;color:#34536e}
+#leadgenerationView .lg-heading{display:flex;justify-content:space-between;align-items:center}
+#leadgenerationView .lg-request{padding:18px 0;border-bottom:1px solid #edf0f5}
+#leadgenerationView .lg-request p{margin:7px 0;font-size:13px;color:#526982}
+#leadgenerationView small{color:#718094}
+@media(max-width:800px){#leadgenerationView .lg-grid{grid-template-columns:1fr}}

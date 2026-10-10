@@ -2505,6 +2505,7 @@ function populateMemberSelect() { el("entryMember").innerHTML = state.members.ma
 function renderAll() { renderSelfCheckin(); renderStats(); renderBirthdays(); renderOverviewMembers(); renderCoverage(); renderActivities(); renderAttendance(); renderReports(); renderLateOverview(); renderOverall(); renderWorkReports(); renderLeave(); renderSchedule(); renderTeam(); renderAccount(); renderNotices(); renderNoticeNotification(); renderRequests(); renderRequestNotification(); renderComplaints(); renderComplaintNotification(); renderExpenses(); renderSubscriptions(); populateMemberSelect(); populateCaptureMembers(); populateActivityMembers(); refreshIcons(); }
 
 function switchView(view) {
+  if (view === "leadgeneration" && !isAdmin()) view = "checkin";
   if (view === "worknotes") view = isAdmin() ? "overview" : "checkin";
   if (isAdmin() && view === "checkin") view = "overview";
   if (isAdmin() && view === "account") view = "overview";
@@ -2518,8 +2519,9 @@ function switchView(view) {
     group.classList.toggle("contains-active", containsActive);
     if (isAdmin()) group.open = containsActive;
   });
-  el("pageTitle").textContent = view === "workreports" && !isAdmin() ? "Monthly Work Reports" : pageTitles[view];
+  el("pageTitle").textContent = view === "leadgeneration" ? "Lead Generation" : view === "workreports" && !isAdmin() ? "Monthly Work Reports" : pageTitles[view];
   el("addEntryButton").hidden = !isAdmin() || view === "checkin";
+  if (view === "leadgeneration") { el("addEntryButton").hidden = true; window.dispatchEvent(new Event("lead-generation-open")); }
   closeDrawer();
   if (view === "reports") renderReports();
   if (view === "lateoverview") renderLateOverview();

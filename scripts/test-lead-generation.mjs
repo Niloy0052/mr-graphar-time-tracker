@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {validateLeadRequest,handleLeadRequests} from '../src/lead-generation.js';
+assert.throws(()=>validateLeadRequest({}));
+assert.throws(()=>validateLeadRequest({keyword:'test',country:'US',target:201}));
+assert.throws(()=>validateLeadRequest({keyword:'test',country:'US',target:1.5}));
+const valid=validateLeadRequest({keyword:' Organizer ',country:'US',target:20});
+assert.equal(valid.keyword,'Organizer');assert.equal(valid.status,'Awaiting worker');
+let touched=false;
+const forbidden=await handleLeadRequests(new Request('https://example.com/api/admin/lead-requests'),{DB:{prepare(){touched=true;}}},{role:'employee'});
+assert.equal(forbidden.status,403);assert.equal(touched,false);
+const records=[];
+const env={DB:{prepare(sql){return {bind(...args){this.args=args;return this;},async run(){if(sql.startsWith('INSERT'))records.push({data_json:this.args[2]});},async all(){return {results:records};}};}}};
+const saved=await handleLeadRequests(new Request('https://example.com',{method:'POST',body:JSON.stringify(valid)}),env,{role:'admin'});
+assert.equal(saved.status,201);
+const list=await handleLeadRequests(new Request('https://example.com'),env,{role:'admin'});
+const data=await list.json();assert.equal(data.requests.length,1);assert.equal(data.workerConnected,false);
+console.log('Lead request validation, admin isolation, create/list tests passed.');

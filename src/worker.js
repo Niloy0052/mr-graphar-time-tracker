@@ -1,4 +1,5 @@
 import { applyAttendanceAutomationResponse, applyDueAttendanceAutomation, getAttendanceAutomationPrompt, isActivelyWorking, sanitizeAutomation } from "./attendance-automation.js";
+import { handleLeadRequests } from "./lead-generation.js";
 
 const COOKIE_NAME = "mr_graphar_session";
 // Keep the office web dashboard signed in on trusted devices. The previous
@@ -101,6 +102,10 @@ async function handleApi(request, env, url) {
   const auth = await authenticate(request, env);
   if (!auth) return json({ error: "Please log in again." }, 401, { "Set-Cookie": clearCookie() });
 
+  if (url.pathname === "/api/admin/lead-requests") {
+    requireAdmin(auth);
+    return handleLeadRequests(request, env, auth);
+  }
   if (url.pathname === "/api/state" && request.method === "PUT") return saveState(request, env, auth);
   if (url.pathname === "/api/employee/entry" && request.method === "PUT") return saveEmployeeEntry(request, env, auth);
   if (url.pathname === "/api/employee/report-screenshots" && request.method === "POST") return uploadReportScreenshots(request, env, auth);

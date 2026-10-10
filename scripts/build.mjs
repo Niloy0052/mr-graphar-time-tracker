@@ -6,6 +6,8 @@ await Promise.all([
   cp("index.html", "public/index.html"),
   cp("styles.css", "public/styles.css"),
   cp("app.js", "public/app.js"),
+  cp("lead-generation.js", "public/lead-generation.js"),
+  cp("lead-generation.css", "public/lead-generation.css"),
   cp("lucide.min.js", "public/lucide.min.js"),
   cp("assets/mr-graphar-logo.png", "public/assets/mr-graphar-logo.png"),
   cp("assets/office-worker.png", "public/assets/office-worker.png"),
