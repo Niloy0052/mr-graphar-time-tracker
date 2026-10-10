@@ -3,16 +3,22 @@ export function validateLeadRequest(input) {
   const keyword = typeof input.keyword === 'string' ? input.keyword.trim() : '';
   const brief = typeof input.brief === 'string' ? input.brief.trim() : '';
   const target = Number(input.target);
+  const start_step = Number(input.start_step ?? 1);
+  const source = typeof input.source === 'string' ? input.source.trim() : '';
   if (!keyword || keyword.length > 160) throw Error('Enter a keyword of 1–160 characters.');
   if (!['US', 'DE'].includes(input.country)) throw Error('Choose US or DE.');
   if (!Number.isInteger(target) || target < 1 || target > 200) throw Error('Target must be 1–200.');
   if (brief.length > 2000) throw Error('Brief must be at most 2000 characters.');
-  return { keyword, brief, country: input.country, target, status: 'Saved', mode: 'draft-only', progress: 0, stage: 'Waiting', events: [] };
+  if (!Number.isInteger(start_step) || start_step < 1 || start_step > 4) throw Error('Choose a starting step from 1–4. Sending is not enabled.');
+  if (source.length > 4000 || (start_step > 1 && !source)) throw Error('Add your existing lead / Sheet / product links for this step (maximum 4000 characters).');
+  return { keyword, brief, country: input.country, target, start_step, source, status: 'Saved', mode: 'draft-only', progress: 0, stage: 'Waiting', events: [] };
 }
 const response = (data, status=200) => new Response(JSON.stringify(data), {status, headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});
 export async function handleLeadRequests(request, env, auth) {
   if (auth?.role !== 'admin') return response({error:'Administrator access required'},403);
-  if (new URL(request.url).pathname !== '/api/admin/lead-requests') return handleLeadAction(request,env,auth);
+  const path = new URL(request.url).pathname;
+  if (['/api/admin/lead-requests/archive-history','/api/admin/lead-requests/restore-history'].includes(path)) return handleHistory(request,env,path.endsWith('/archive-history'));
+  if (path !== '/api/admin/lead-requests') return handleLeadAction(request,env,auth);
   if (!['GET','POST'].includes(request.method)) return response({error:'Method not allowed'},405);
   let entry;
   if (request.method === 'POST') {
@@ -27,8 +33,25 @@ export async function handleLeadRequests(request, env, auth) {
     await env.DB.prepare('INSERT INTO lead_generation_requests (id, created_at, data_json) VALUES (?, ?, ?)').bind(entry.id,entry.created_at,JSON.stringify(entry)).run();
     return response({request:entry},201);
   }
-  const rows = await env.DB.prepare('SELECT data_json FROM lead_generation_requests ORDER BY created_at DESC LIMIT 100').all();
-  return response({requests:rows.results.map(row=>JSON.parse(row.data_json)),workerConnected:false,sender:'niloysaha216@gmail.com'});
+  const rows = await env.DB.prepare('SELECT data_json FROM lead_generation_requests ORDER BY created_at DESC').all();
+  const requests=rows.results.map(row=>JSON.parse(row.data_json));
+  return response({requests:requests.filter(row=>!row.archived).slice(0,100),archivedCount:requests.filter(row=>row.archived).length,workerConnected:false,sender:'niloysaha216@gmail.com'});
+}
+
+// A reversible history clear. Results, images, Sheets and attendance are untouched.
+async function handleHistory(request,env,archive){
+  if(request.method!=='POST')return response({error:'Method not allowed'},405);
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS lead_generation_requests (id VARCHAR(36) PRIMARY KEY, created_at VARCHAR(32) NOT NULL, data_json TEXT NOT NULL)').run();
+  const rows=await env.DB.prepare('SELECT id, data_json FROM lead_generation_requests ORDER BY created_at DESC').all();
+  const targets=rows.results.map(row=>({row,job:JSON.parse(row.data_json)})).filter(({job})=>Boolean(job.archived)!==archive);
+  if(archive&&targets.some(({job})=>job.status==='Processing'&&Date.parse(job.lease_until)>Date.now()))return response({error:'An active request is processing. Finish it before clearing history.'},409);
+  let changed=0;
+  for(const {row,job} of targets){
+    job.archived=archive;job.archived_at=archive?new Date().toISOString():null;
+    const saved=await env.DB.prepare('UPDATE lead_generation_requests SET data_json = ? WHERE id = ? AND data_json = ?').bind(JSON.stringify(job),job.id||row.id,row.data_json).run();
+    changed+=saved.meta.changes;
+  }
+  return response({changed,archived:archive});
 }
 
 const safeText=(value,max=2000)=>typeof value==='string'?value.trim().slice(0,max):'';
@@ -74,13 +97,14 @@ async function handleLeadAction(request,env,auth){
     }
     if(request.method!=='POST')return response({error:'Method not allowed'},405);
     const input=await readActionBody(request);
+    if(job.archived)return response({error:'This request is archived. Restore history before processing it.'},409);
     if(action==='run'){
       if(['Queued','Processing','Complete','Partial'].includes(job.status))return response({request:job});
       job.status='Queued';job.stage='Waiting for local agent';job.progress=0;addEvent(job,'Run requested. Waiting for local Codex processing.');
     }else if(action==='claim'){
       if(job.status==='Processing'&&Date.parse(job.lease_until)>Date.now())return response({error:'Request already processing'},409);
       if(!['Queued','Processing'].includes(job.status))return response({error:'Queue this request first'},409);
-      job.status='Processing';job.lease=crypto.randomUUID();job.lease_until=new Date(Date.now()+45*60000).toISOString();job.stage='Finding leads';addEvent(job,'Local agent started processing.');
+      job.status='Processing';job.lease=crypto.randomUUID();job.lease_until=new Date(Date.now()+45*60000).toISOString();job.stage=['Finding leads','Verifying contacts','Preparing design','Preparing email draft'][(job.start_step||1)-1];addEvent(job,'Local agent started processing at step '+(job.start_step||1)+'.');
     }else{
       if(job.status!=='Processing'||input.lease!==job.lease||Date.parse(job.lease_until)<Date.now())return response({error:'Active processing lease required'},409);
       if(action==='results'){

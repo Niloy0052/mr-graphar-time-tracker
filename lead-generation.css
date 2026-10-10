@@ -20,4 +20,21 @@
 #leadgenerationView pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
 #leadgenerationView details{margin-top:20px}
 #leadgenerationView summary{cursor:pointer}
+#leadgenerationView [hidden],#leadgenerationView input[type="hidden"]{display:none!important}
+#leadgenerationView .lg-step-picker{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:0 0 24px}
+#leadgenerationView .lg-step{padding:18px 16px;text-align:left;border:1px solid #d8e3f0;border-radius:14px;background:white;color:#163153;cursor:pointer;font:inherit;min-height:138px}
+#leadgenerationView .lg-step span{display:block;font-size:13px;font-weight:700;color:#4670bf;margin-bottom:16px}
+#leadgenerationView .lg-step strong{display:block;font-size:16px;margin-bottom:8px}
+#leadgenerationView .lg-step small{display:block;font-size:12px;line-height:1.6}
+#leadgenerationView .lg-step.is-selected{background:#153c6b;color:white;border-color:#153c6b;box-shadow:0 5px 15px #16315320}
+#leadgenerationView .lg-step.is-selected span,#leadgenerationView .lg-step.is-selected small{color:#e1edff}
+#leadgenerationView .lg-step:disabled{background:#f4f6f9;color:#718094;cursor:not-allowed}
+#leadgenerationView .lg-step:focus-visible{outline:3px solid #0795ee;outline-offset:3px}
+#leadgenerationView .lg-heading{gap:16px;flex-wrap:wrap}
+#leadgenerationView .lg-actions{display:flex;gap:8px;flex-wrap:wrap}
+#leadgenerationView .lg-stages{line-height:1.9}
+#leadgenerationView .lg-stages li{padding:8px 0}
+#leadgenerationView .lg-technical{font-size:12px;color:#69778b}
+@media(max-width:1100px){#leadgenerationView .lg-step-picker{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:600px){#leadgenerationView .lg-step-picker{grid-template-columns:repeat(2,minmax(0,1fr))}#leadgenerationView .lg-panel{padding:18px}#leadgenerationView h2{font-size:25px}}
 @media(max-width:800px){#leadgenerationView .lg-grid{grid-template-columns:1fr}}
