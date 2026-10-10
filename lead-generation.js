@@ -2,10 +2,10 @@
   const $ = id => document.getElementById(id);
   let selected=null;
   const steps=[
-    {title:'নতুন lead খোঁজা',label:'LEAD SEARCH',help:'Keyword, country ও company সংখ্যা দাও। তারপর নিচের button চাপো।',tasks:['Unique Amazon seller খোঁজা','Company ও contact মিলিয়ে দেখা','Listing-এর ছবি দেখে design sample','Personalized email draft তৈরি']},
-    {title:'আগের lead-এর contact যাচাই',label:'CONTACT CHECK',help:'যে lead আগে আছে তার Sheet link বা company / product links দাও। নতুন seller search হবে না।',tasks:['দেওয়া lead-এর company ও contact মিলিয়ে দেখা','Listing design review','Design sample ও email draft']},
-    {title:'Product-এর design sample',label:'DESIGN SAMPLE',help:'যাচাই করা lead-এর Sheet / product links দাও। আগে পরিচয় মিলিয়ে actual ছবি দেখে design হবে।',tasks:['দেওয়া product ও company পরিচয় মিলিয়ে দেখা','Actual ছবির design review','Sample concept ও email draft']},
-    {title:'Personalized email draft',label:'EMAIL DRAFT',help:'Company, contact ও product-এর Sheet / links দাও। Approved design link থাকলে অতিরিক্ত নির্দেশনায় দাও।',tasks:['Company ও email match নিশ্চিত করা','দেওয়া তথ্য দিয়ে personalized draft','তুমি review করবে — email পাঠানো হবে না']}
+    {title:'Find new leads',label:'LEAD SEARCH',help:'Enter a keyword, country and company count. Then start this step.',tasks:['Find unique Amazon sellers','Verify company and contact matches','Review listing images and create a design sample','Prepare a personalized email draft']},
+    {title:'Verify existing contacts',label:'CONTACT CHECK',help:'Add your existing Sheet link or company / product links. This step will not search for new sellers.',tasks:['Verify the supplied companies and contacts','Review listing design','Prepare a design sample and email draft']},
+    {title:'Create a product design sample',label:'DESIGN SAMPLE',help:'Add verified lead Sheet / product links. Company identity and actual images will be reviewed before creating a design.',tasks:['Confirm product and company identity','Review the actual listing images','Prepare a sample concept and email draft']},
+    {title:'Personalized email draft',label:'EMAIL DRAFT',help:'Add Sheet / links with company, contact and product details. Include any approved design link in Additional instructions.',tasks:['Confirm the company and email match','Prepare a personalized draft using the supplied details','Review the draft — no email will be sent']}
   ];
   function chooseStep(step){
     const info=steps[step-1];$('lgStartStep').value=step;$('lgStepLabel').textContent=`STEP 0${step} · ${info.label}`;$('lgFormTitle').textContent=info.title;$('lgInputHelp').textContent=info.help;
@@ -24,15 +24,15 @@
     try {
       const data = await call(); $('lgRequests').replaceChildren();
       $('lgRestoreHistory').hidden=!data.archivedCount;$('lgClearHistory').disabled=!data.requests.length;
-      if (!data.requests.length) $('lgRequests').textContent = 'এখন কোনো কাজ নেই। উপরে ধাপ বেছে শুরু করো।';
+      if (!data.requests.length) $('lgRequests').textContent = 'No requests yet. Choose a step above to get started.';
       for (const request of data.requests) {
         const row=document.createElement('div');row.className='lg-request';
         const title=document.createElement('strong');title.textContent=request.keyword;
-        const labels={Saved:'সেভ করা',Queued:'Agent-এর অপেক্ষায়',Processing:'কাজ চলছে',Complete:'Draft কাজ শেষ',Partial:'আংশিক হয়েছে',Failed:'কাজ থেমেছে'};
-        const detail=document.createElement('p');detail.textContent=`ধাপ ${request.start_step||1} থেকে · ${request.country} · ${request.target} company · ${labels[request.status]||request.status}`;
+        const labels={Saved:'Saved',Queued:'Waiting for agent',Processing:'Processing',Complete:'Draft work complete',Partial:'Partially complete',Failed:'Failed'};
+        const detail=document.createElement('p');detail.textContent=`From step ${request.start_step||1} · ${request.country} · ${request.target} ${Number(request.target)===1?'company':'companies'} · ${labels[request.status]||request.status}`;
         const time=document.createElement('small');time.textContent=new Date(request.created_at).toLocaleString();
         row.append(title,detail,time);
-        const view=document.createElement('button');view.type='button';view.className='secondary-button';view.textContent='Progress ও ফলাফল দেখো';view.onclick=()=>showResults(request.id).catch(error=>{$('lgFeedback').textContent=error.message;});row.append(view);
+        const view=document.createElement('button');view.type='button';view.className='secondary-button';view.textContent='View progress & results';view.onclick=()=>showResults(request.id).catch(error=>{$('lgFeedback').textContent=error.message;});row.append(view);
         if(['Saved','Awaiting worker','Failed'].includes(request.status)){
           const run=document.createElement('button');run.type='button';run.className='primary-button';run.textContent='Run';run.onclick=async()=>{run.disabled=true;try{await update('/'+request.id+'/run',{});await load();await showResults(request.id);}catch(error){$('lgFeedback').textContent=error.message;}finally{run.disabled=false;}};row.append(run);
         }
@@ -44,7 +44,7 @@
   $('lgRefresh').addEventListener('click',load);
   async function changeHistory(archive){
     const button=$(archive?'lgClearHistory':'lgRestoreHistory');button.disabled=true;
-    try{const data=await update(archive?'/archive-history':'/restore-history',{});selected=null;$('lgResultPanel').hidden=true;$('lgHistoryFeedback').textContent=archive?`${data.changed}টি history সরানো হয়েছে। Sheet-এর lead অক্ষত আছে; চাইলে ফিরিয়ে আনতে পারো।`:`${data.changed}টি history ফিরেছে।`;await load();}
+    try{const data=await update(archive?'/archive-history':'/restore-history',{});selected=null;$('lgResultPanel').hidden=true;$('lgHistoryFeedback').textContent=archive?`${data.changed} history records archived. Sheet leads are unchanged. You can restore history at any time.`:`${data.changed} history records restored.`;await load();}
     catch(error){$('lgHistoryFeedback').textContent=error.message;button.disabled=false;}
   }
   $('lgClearHistory').onclick=()=>changeHistory(true);
@@ -54,7 +54,7 @@
     try {
       const saved=await call({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.fromEntries(new FormData(event.target)))});
       selected=saved.request.id;await update('/'+selected+'/run',{});
-      $('lgFeedback').textContent='Request queue-তে গেছে। Agent কাজ শুরু করলে progress দেখাবে। কোনো email পাঠানো হয়নি।';await load();await showResults(selected);
+      $('lgFeedback').textContent='Request queued. Progress will appear when the agent starts processing. No email has been sent.';await load();await showResults(selected);
     } catch(error) {$('lgFeedback').textContent=error.message;} finally {button.disabled=false;}
   });
   const node=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;return el;};
