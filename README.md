@@ -16,6 +16,12 @@ Passwords, `.env` files, database exports, backups, and uploaded ZIP archives ar
 
 ## Local checks
 
+## Lead Generation processing queue
+
+Admin-only Lead Generation stores requests and supports Run → Queued → Processing → Complete/Partial/Failed. The processing API uses expiring leases and optimistic updates to prevent two agents from claiming one job. Result records retain contact evidence, listing review, design direction, private PNG uploads and personalized email drafts. Sender is `niloysaha216@gmail.com`; delivery is always Draft. A complete result requires the requested number of qualified companies. Contact evidence is supplied by the processing agent, not independently verified by this storage API.
+
+This release provides the queue and result workspace, **not an autonomous processing worker**. Run alone does not scrape, generate images, sync Google Sheets or send mail. A worker/provider connection, Gmail authorization and a daily sending limit remain required before automatic outreach. No provider credentials belong in frontend code. Test with `node scripts/test-lead-generation.mjs` and `node scripts/test-lead-processing.mjs`.
+
 ```bash
 npm install
 npm run build

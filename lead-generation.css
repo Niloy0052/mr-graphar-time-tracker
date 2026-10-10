@@ -12,4 +12,12 @@
 #leadgenerationView .lg-request{padding:18px 0;border-bottom:1px solid #edf0f5}
 #leadgenerationView .lg-request p{margin:7px 0;font-size:13px;color:#526982}
 #leadgenerationView small{color:#718094}
+#leadgenerationView .lg-request button{margin:12px 8px 0 0}
+#leadgenerationView #lgResultPanel{margin-top:20px}
+#leadgenerationView progress{width:100%;accent-color:#345df5}
+#leadgenerationView .lg-result{margin:20px 0;border:1px solid #e0e8f1;padding:20px;border-radius:12px;line-height:1.7}
+#leadgenerationView .lg-result img{display:block;width:100%;max-width:420px;border-radius:12px}
+#leadgenerationView pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
+#leadgenerationView details{margin-top:20px}
+#leadgenerationView summary{cursor:pointer}
 @media(max-width:800px){#leadgenerationView .lg-grid{grid-template-columns:1fr}}

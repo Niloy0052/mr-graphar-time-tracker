@@ -102,7 +102,7 @@ async function handleApi(request, env, url) {
   const auth = await authenticate(request, env);
   if (!auth) return json({ error: "Please log in again." }, 401, { "Set-Cookie": clearCookie() });
 
-  if (url.pathname === "/api/admin/lead-requests") {
+  if (url.pathname === "/api/admin/lead-requests" || url.pathname.startsWith("/api/admin/lead-requests/")) {
     requireAdmin(auth);
     return handleLeadRequests(request, env, auth);
   }

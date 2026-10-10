@@ -10,7 +10,7 @@
     <title>MR GRAPHAR | Employee Time Tracker</title>
     <link rel="icon" type="image/png" href="assets/mr-graphar-logo.png" />
     <link rel="stylesheet" href="styles.css?v=20260916-39" />
-    <link rel="stylesheet" href="lead-generation.css?v=1" />
+    <link rel="stylesheet" href="lead-generation.css?v=2" />
   </head>
   <body class="booting">
     <div class="app-loading" id="appLoading" role="status" aria-live="polite">
@@ -163,6 +163,7 @@
               <form id="lgForm" class="lg-panel"><h3>New lead request</h3><label>Product keyword<input name="keyword" required maxlength="160" placeholder="e.g. kitchen sink organizer"></label><label>Seller country<select name="country"><option value="US">United States</option><option value="DE">Germany</option></select></label><label>Target unique companies<input name="target" type="number" min="1" max="200" value="20" required></label><label>Design opportunity<textarea name="brief" maxlength="2000" placeholder="Weak visual hierarchy, unclear benefits, hard-to-read infographics…"></textarea></label><p class="lg-note">Actual images must be reviewed. A small image count is not proof of weak design. Email or a matching LinkedIn profile is acceptable; email sending still requires an email address.</p><button class="primary-button" type="submit">Save request</button><p id="lgFeedback" role="status"></p></form>
               <div class="lg-panel"><h3>Workflow</h3><ol class="lg-stages"><li>Discover unique sellers</li><li>Verify company & contact match</li><li>Review actual listing design</li><li>Create product-specific concept</li><li>Prepare personalized email draft</li></ol><p class="lg-note">Requests are saved, not executed yet. No scraping credits are spent and no emails are sent. AI, lead sources and a local worker must be connected before processing.</p></div>
             </div><div class="lg-panel"><div class="lg-heading"><h3>Saved requests</h3><button type="button" class="secondary-button" id="lgRefresh">Refresh</button></div><div id="lgRequests">Open this section to load requests.</div></div>
+            <div id="lgResultPanel" class="lg-panel" hidden><h3 id="lgResultTitle">Request results</h3><progress id="lgProgress" max="100" value="0"></progress><p id="lgStage"></p><div id="lgEvents"></div><div id="lgResults"></div><details><summary>Processing agent controls</summary><p class="lg-note">Sender: niloysaha216@gmail.com. Emails remain drafts; daily sending limit is not configured. Run queues a request, but a connected processing agent is required to execute it.</p><button type="button" class="secondary-button" id="lgClaim">Claim request</button><label>Processing lease<input id="lgLease" readonly></label><label>Action<select id="lgAction"><option value="progress">Update progress</option><option value="results">Save lead result</option><option value="finish">Finish request</option></select></label><label>Result data (JSON)<textarea id="lgPayload"></textarea></label><button type="button" class="secondary-button" id="lgApply">Apply update</button><p id="lgAgentFeedback" role="status"></p></details></div>
           </section>
           <section class="view" id="overviewView">
             <div class="stats-grid" id="statsGrid"></div>
@@ -674,6 +675,6 @@
     <div class="toast" id="toast" role="status"></div>
     <script src="lucide.min.js?v=20260720-25"></script>
     <script src="app.js?v=20261010-leads-1"></script>
-    <script src="lead-generation.js?v=1"></script>
+    <script src="lead-generation.js?v=2"></script>
   </body>
 </html>
