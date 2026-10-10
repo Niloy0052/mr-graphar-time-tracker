@@ -7,3 +7,4 @@ public/
 storage/
 desktop-client/dist/
 .DS_Store
+.local-lead-worker.json
