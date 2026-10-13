@@ -108,6 +108,7 @@ if (!API_MODE) {
 }
 
 let workflow = { requests: [], holidays: [], weeklyOffDays: ["5"] };
+const FORCED_WORKING_DAYS = new Set(["2026-10-16"]);
 let knownPendingRequestIds = new Set();
 let requestNotificationsReady = false;
 let attendanceAutomationPrompt = null;
@@ -565,6 +566,14 @@ function officeDay(date = localDate()) {
     start: special.start_time || state.officeStart,
     end: special.end_time || state.officeEnd,
     cutoff: special.check_in_cutoff || CHECK_IN_CUTOFF,
+  };
+  if (FORCED_WORKING_DAYS.has(date)) return {
+    closed: false,
+    name: "Regular Office Day",
+    type: "special",
+    start: state.officeStart,
+    end: state.officeEnd,
+    cutoff: CHECK_IN_CUTOFF,
   };
   const weekday = String(new Date(`${date}T00:00:00Z`).getUTCDay());
   if ((workflow.weeklyOffDays || state.weeklyOffDays || ["5"]).includes(weekday)) return { closed: true, name: weekday === "5" ? "Friday Weekly Holiday" : "Weekly Holiday", type: "weekly" };

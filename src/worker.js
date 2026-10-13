@@ -10,6 +10,7 @@ const DESKTOP_SESSION_SECONDS = 60 * 60 * 24 * 30;
 const PASSWORD_ITERATIONS = 100000;
 const CHECK_IN_CUTOFF = "09:20";
 const EMPLOYEES = ["Niloy", "Shipto", "Ornob", "Tonmoy", "Nondo", "Srabonti", "Sanjida", "Roudra", "Munna", "CEO"];
+const FORCED_WORKING_DAYS = new Set(["2026-10-16"]);
 const EMPLOYEE_ACCOUNT_CODES = {
   E01: "003",
   E02: "006",
@@ -1322,6 +1323,7 @@ async function resolveOfficeDay(env, date) {
   const end = special?.day_type === "working_day" && validTime(special.end_time) ? special.end_time : settings?.office_end || "19:00";
   const checkInCutoff = special?.day_type === "working_day" && validTime(special.check_in_cutoff) ? special.check_in_cutoff : CHECK_IN_CUTOFF;
   if (special?.day_type === "working_day") return { closed: false, name: special.name || "Special Office Hours", start, end, checkInCutoff };
+  if (FORCED_WORKING_DAYS.has(date)) return { closed: false, name: "Regular Office Day", start, end, checkInCutoff };
   const weekday = String(new Date(`${date}T00:00:00Z`).getUTCDay());
   const weeklyOffDays = String(settings?.weekly_off_days || "5").split(",").filter(Boolean);
   if (weeklyOffDays.includes(weekday)) return { closed: true, name: "Friday Weekly Holiday" };
