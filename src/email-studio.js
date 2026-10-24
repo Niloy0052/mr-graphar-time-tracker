@@ -1,6 +1,8 @@
 // Admin-only hosted Email Studio. No SMTP/App Passwords or desktop Keychain here.
 const BASE = '/api/admin/email-studio';
-const SCOPE = 'https://www.googleapis.com/auth/gmail.send';
+const SEND_SCOPE = 'https://www.googleapis.com/auth/gmail.send';
+const READ_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
+const REQUIRED_SCOPES = [SEND_SCOPE, READ_SCOPE];
 const encoder = new TextEncoder();
 const prepared = new WeakSet();
 class MailError extends Error { constructor(status, message) { super(message); this.status = status; } }
@@ -76,7 +78,34 @@ function cookie(request,name) { const value=request.headers.get('Cookie')?.split
 async function status(env,owner) {
   let storageReady=true,error='';try{material(env);}catch(e){storageReady=false;error=e.message;}
   const record=storageReady?(await load(env,owner)).record:{};
-  return { configured:Boolean(record.client_id),connected:Boolean(record.refresh_token&&record.email),email:record.refresh_token?record.email:'',storage:'encrypted server storage',storage_ready:storageReady,error,daily_limit:Number(env.EMAIL_STUDIO_DAILY_LIMIT)||20 };
+  const scopes=String(record.scopes||'').split(/\s+/).filter(Boolean);
+  return { configured:Boolean(record.client_id),connected:Boolean(record.refresh_token&&record.email),replies_enabled:REQUIRED_SCOPES.every(scope=>scopes.includes(scope)),email:record.refresh_token?record.email:'',storage:'encrypted server storage',storage_ready:storageReady,error,daily_limit:Number(env.EMAIL_STUDIO_DAILY_LIMIT)||20 };
+}
+
+async function accessToken(env,owner,current) {
+  const record=current.record;
+  let token=record.access_token;
+  if(!token||record.expires_at<Date.now()+60000){
+    const refreshed=await google(env,'https://oauth2.googleapis.com/token',{form:true,data:{client_id:record.client_id,client_secret:record.client_secret,refresh_token:record.refresh_token,grant_type:'refresh_token'}});
+    if(!refreshed.access_token)throw new MailError(401,'Gmail authorization expired. Reconnect Gmail.');
+    token=refreshed.access_token;
+    await save(env,owner,{...record,access_token:token,expires_at:Date.now()+Number(refreshed.expires_in||3600)*1000},current.cipher);
+  }
+  return token;
+}
+
+const headerValue=(message,name)=>message.payload?.headers?.find(item=>String(item.name).toLowerCase()===name.toLowerCase())?.value||'';
+function plainBody(part) {
+  if(!part)return '';
+  if(part.mimeType==='text/plain'&&part.body?.data){try{return Buffer.from(part.body.data,'base64url').toString('utf8').slice(0,12000);}catch{return '';}}
+  for(const child of part.parts||[]){const text=plainBody(child);if(text)return text;}
+  return '';
+}
+function conversation(thread, senderEmail) {
+  return (Array.isArray(thread.messages)?thread.messages:[]).map(message=>({
+    id:String(message.id||''),from:headerValue(message,'From'),to:headerValue(message,'To'),subject:headerValue(message,'Subject'),date:headerValue(message,'Date'),
+    text:(plainBody(message.payload)||String(message.snippet||'')).trim(),is_reply:!headerValue(message,'From').toLowerCase().includes(String(senderEmail).toLowerCase())
+  })).filter(message=>message.id);
 }
 
 export function buildHostedEmail(input, expectedSender) {
@@ -110,10 +139,43 @@ export async function handleEmailStudio(request,env,auth) {
     if(url.pathname===BASE+'/status'&&request.method==='GET')return json({gmail:await status(env,owner)});
     if(url.pathname===BASE+'/history'&&request.method==='GET'){
       const rows=await env.DB.prepare('SELECT request_id, status, outcome_json, created_at FROM email_studio_sends WHERE owner_id = ? ORDER BY created_at DESC LIMIT 30').bind(owner).all();
-      return json({history:rows.results.map(row=>{
+      const history=rows.results.map(row=>{
         let outcome={};try{outcome=JSON.parse(row.outcome_json||'{}');}catch{}
-        return {request_id:row.request_id,status:row.status,created_at:row.created_at,recipient:outcome.details?.recipient||'',subject:outcome.details?.subject||'',sender:outcome.details?.sender||'',message_id:outcome.body?.message_id||'',error:outcome.body?.error||''};
-      })});
+        return {request_id:row.request_id,status:row.status,created_at:row.created_at,recipient:outcome.details?.recipient||'',subject:outcome.details?.subject||'',sender:outcome.details?.sender||'',message_id:outcome.body?.message_id||'',thread_id:outcome.body?.thread_id||'',error:outcome.body?.error||''};
+      });
+      let tracking=false;
+      if(url.searchParams.get('sync')==='1'){
+        const current=await load(env,owner),record=current.record;
+        if(record.refresh_token&&record.email&&String(record.scopes||'').split(/\s+/).includes(READ_SCOPE)){
+          const token=await accessToken(env,owner,current);tracking=true;
+          await Promise.all(history.slice(0,12).map(async row=>{
+            if(!row.thread_id)return;
+            try{
+              const thread=await google(env,'https://gmail.googleapis.com/gmail/v1/users/me/threads/'+encodeURIComponent(row.thread_id)+'?format=full',{token});
+              const replies=conversation(thread,record.email).filter(message=>message.is_reply);
+              const latest=replies.at(-1);
+              Object.assign(row,{reply_count:replies.length,last_reply_at:latest?.date||'',last_reply_from:latest?.from||'',last_reply_text:latest?.text||''});
+            }catch{row.tracking_error=true;}
+          }));
+        }
+      }
+      return json({history,tracking});
+    }
+    if(url.pathname===BASE+'/thread'&&request.method==='GET'){
+      const requestId=url.searchParams.get('request_id')||'';
+      if(!/^[a-f0-9-]{36}$/i.test(requestId))throw new MailError(400,'Invalid history item.');
+      const row=await env.DB.prepare('SELECT * FROM email_studio_sends WHERE owner_id = ? AND request_id = ?').bind(owner,requestId).first();
+      if(!row)throw new MailError(404,'Email history item was not found.');
+      let outcome={};try{outcome=JSON.parse(row.outcome_json||'{}');}catch{}
+      const threadId=outcome.body?.thread_id;
+      if(!threadId)throw new MailError(409,'This older email does not have Gmail conversation tracking.');
+      const current=await load(env,owner),record=current.record;
+      if(!record.refresh_token||!record.email)throw new MailError(409,'Connect Gmail first.');
+      if(!String(record.scopes||'').split(/\s+/).includes(READ_SCOPE))throw new MailError(409,'Reconnect Gmail once to enable reply history.');
+      const token=await accessToken(env,owner,current);
+      const thread=await google(env,'https://gmail.googleapis.com/gmail/v1/users/me/threads/'+encodeURIComponent(threadId)+'?format=full',{token});
+      const messages=conversation(thread,record.email);
+      return json({thread_id:threadId,messages,replies:messages.filter(message=>message.is_reply)});
     }
     if(request.method!=='POST')return json({error:'Method not allowed.'},405);
     const data=await bodyJson(request,url.pathname===BASE+'/send'?16*1024*1024:50000);
@@ -133,7 +195,7 @@ export async function handleEmailStudio(request,env,auth) {
       await env.DB.prepare('DELETE FROM email_studio_oauth_states WHERE owner_id = ? OR expires_at < ?').bind(owner,new Date().toISOString()).run();
       await env.DB.prepare('INSERT INTO email_studio_oauth_states (state_hash, owner_id, cookie_hash, verifier_cipher, expires_at) VALUES (?, ?, ?, ?, ?)').bind(await hash(state),owner,await hash(bind),await sealEmailSecret({verifier,config_cipher:(await load(env,owner)).cipher},env,owner),new Date(Date.now()+600000).toISOString()).run();
       const authUrl=new URL('https://accounts.google.com/o/oauth2/v2/auth');
-      authUrl.search=new URLSearchParams({client_id:record.client_id,redirect_uri:origin+BASE+'/oauth/callback',response_type:'code',scope:'openid email '+SCOPE,state,code_challenge:Buffer.from(await crypto.subtle.digest('SHA-256',encoder.encode(verifier))).toString('base64url'),code_challenge_method:'S256',access_type:'offline',prompt:'consent'}).toString();
+      authUrl.search=new URLSearchParams({client_id:record.client_id,redirect_uri:origin+BASE+'/oauth/callback',response_type:'code',scope:'openid email '+REQUIRED_SCOPES.join(' '),state,code_challenge:Buffer.from(await crypto.subtle.digest('SHA-256',encoder.encode(verifier))).toString('base64url'),code_challenge_method:'S256',access_type:'offline',prompt:'consent'}).toString();
       return json({auth_url:authUrl.href},200,{'Set-Cookie':bindingCookie(bind,600)});
     }
     if(url.pathname===BASE+'/disconnect') {
@@ -163,10 +225,11 @@ export async function handleEmailCallback(request,env) {
     const pending=await openEmailSecret(row.verifier_cipher,env,owner),current=await load(env,owner);
     if(current.cipher!==pending.config_cipher)throw new MailError(409,'Gmail configuration changed during sign-in.');
     const tokens=await google(env,'https://oauth2.googleapis.com/token',{form:true,data:{code,client_id:current.record.client_id,client_secret:current.record.client_secret,redirect_uri:origin+BASE+'/oauth/callback',grant_type:'authorization_code',code_verifier:pending.verifier}});
-    if(!tokens.access_token||!tokens.refresh_token||!tokens.scope?.split(' ').includes(SCOPE))throw new MailError(400,'Offline access and Gmail sending permission are required. Reconnect Gmail.');
+    const granted=String(tokens.scope||'').split(' ');
+    if(!tokens.access_token||!tokens.refresh_token||!REQUIRED_SCOPES.every(scope=>granted.includes(scope)))throw new MailError(400,'Offline access plus Gmail send and read permissions are required for sending history and replies. Reconnect Gmail.');
     const identity=await google(env,'https://openidconnect.googleapis.com/v1/userinfo',{token:tokens.access_token});
     if(identity.email_verified!==true||!validEmail(identity.email))throw new MailError(400,'Google did not provide a verified email identity.');
-    await save(env,owner,{...current.record,email:identity.email,access_token:tokens.access_token,refresh_token:tokens.refresh_token,expires_at:Date.now()+Number(tokens.expires_in||3600)*1000},current.cipher);
+    await save(env,owner,{...current.record,email:identity.email,access_token:tokens.access_token,refresh_token:tokens.refresh_token,scopes:tokens.scope,expires_at:Date.now()+Number(tokens.expires_in||3600)*1000},current.cipher);
     return new Response('<!doctype html><html lang="en"><meta charset="utf-8"><title>Gmail connected</title><body><h1>Gmail connected</h1><p>Close this tab and return to Office Email Studio. No email has been sent.</p><a href="'+origin+'">Return to Office</a></body></html>',{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'",'Set-Cookie':bindingCookie('',0)}});
   }catch(error){return new Response('Gmail was not connected. '+(error instanceof MailError?error.message:'Return to Office and try Connect Gmail again.'),{status:error instanceof MailError?error.status:500,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','Set-Cookie':bindingCookie('',0)}});}
 }
@@ -187,16 +250,10 @@ async function send(request,env,owner,data) {
   catch{throw new MailError(409,'This email may already be processing. Check Gmail Sent before trying again.');}
   let result,code=200,sendStatus='accepted';
   try{
-    let token=record.access_token;
-    if(!token||record.expires_at<Date.now()+60000){
-      const refreshed=await google(env,'https://oauth2.googleapis.com/token',{form:true,data:{client_id:record.client_id,client_secret:record.client_secret,refresh_token:record.refresh_token,grant_type:'refresh_token'}});
-      if(!refreshed.access_token)throw new MailError(401,'Gmail authorization expired. Reconnect Gmail.');
-      token=refreshed.access_token;
-      await save(env,owner,{...record,access_token:token,expires_at:Date.now()+Number(refreshed.expires_in||3600)*1000},current.cipher);
-    }
+    const token=await accessToken(env,owner,current);
     const accepted=await google(env,'https://gmail.googleapis.com/gmail/v1/users/me/messages/send',{token,data:{raw:mime.toString('base64url')}});
     if(!accepted.id)throw new MailError(502,'Gmail did not confirm sending. Check Sent before retrying.');
-    result={status:'accepted',message_id:accepted.id,message:'Gmail accepted the email for sending. Inbox delivery is not confirmed.'};
+    result={status:'accepted',message_id:accepted.id,thread_id:accepted.threadId||'',message:'Gmail accepted the email for sending. Inbox delivery is not confirmed.'};
   }catch(error){code=error instanceof MailError?error.status:502;sendStatus='unknown';result={status:'unknown',error:error instanceof MailError?error.message:'Sending status is unknown. Check Gmail Sent before retrying.'};}
   await env.DB.prepare('UPDATE email_studio_sends SET status = ?, outcome_json = ? WHERE owner_id = ? AND request_id = ?').bind(sendStatus,JSON.stringify({code,body:result,details}),owner,data.request_id).run();
   return json(result,code);

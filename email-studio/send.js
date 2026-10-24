@@ -1,25 +1,55 @@
 'use strict';
-let sending=false,preparing=false,reviewedMessage=null,lastRequest='';
+let sending=false,preparing=false,reviewedMessage=null,lastRequest='',historyRefreshing=false;
 const sendDialog=$('direct-dialog');
 function sendStatus(text,kind='info'){
   $('send-result').textContent=text;$('send-result').dataset.kind=kind;
   $('delivery-status').textContent=text;$('delivery-status').dataset.kind=kind;
 }
 async function refreshSendHistory(){
+  if(historyRefreshing)return;historyRefreshing=true;
   $('history-result').textContent='Loading sending history…';
   try{
-    const result=await officeMailAction('/history');const list=$('send-history-list');list.replaceChildren();
+    const result=await officeMailAction('/history?sync=1');const list=$('send-history-list');list.replaceChildren();
+    const accepted=result.history.filter(row=>row.status==='accepted'),replied=accepted.filter(row=>Number(row.reply_count)>0),now=Date.now();
+    const followup=accepted.filter(row=>!Number(row.reply_count)&&now-new Date(row.created_at).getTime()>=3*86400000);
+    $('history-sent-count').textContent=accepted.length;$('history-replied-count').textContent=replied.length;$('history-waiting-count').textContent=accepted.length-replied.length;$('history-followup-count').textContent=followup.length;
+    const historyButton=$('history-send');historyButton.textContent=replied.length?'History · '+replied.length+' repl'+(replied.length===1?'y':'ies'):'View history';historyButton.classList.toggle('has-replies',Boolean(replied.length));
     for(const row of result.history){
-      const item=document.createElement('li');
+      const item=document.createElement('li');item.className='history-item';
       const label=row.status==='accepted'?'Gmail accepted — delivery not confirmed':row.status==='pending'?'Pending / uncertain — check Gmail Sent':'Unknown — check Gmail Sent before retrying';
-      item.textContent=[label,new Date(row.created_at).toLocaleString(),row.recipient||'Recipient not recorded (older send)',row.subject,row.message_id?'Message ID: '+row.message_id:'',row.error].filter(Boolean).join('\n');list.append(item);
+      const summary=document.createElement('button');summary.type='button';summary.className='history-summary';
+      summary.innerHTML='<span class="history-main"><span class="history-title"></span><span class="history-meta"></span></span><span class="history-state"></span>';
+      summary.querySelector('.history-title').textContent=row.subject||'No subject';
+      summary.querySelector('.history-meta').textContent=(row.recipient||'Recipient not recorded')+' · '+new Date(row.created_at).toLocaleString();
+      const age=now-new Date(row.created_at).getTime(),state=summary.querySelector('.history-state');
+      if(Number(row.reply_count)>0){state.textContent=row.reply_count+' Replied';state.className='history-state replied';}
+      else if(row.status==='accepted'&&age>=3*86400000){state.textContent='Follow-up';state.className='history-state followup';}
+      else if(row.thread_id){state.textContent='No reply';state.className='history-state waiting';}
+      else state.textContent=label;
+      const detail=document.createElement('div');detail.className='history-conversation';detail.hidden=true;
+      summary.onclick=async()=>{
+        detail.hidden=!detail.hidden;if(detail.hidden||detail.dataset.loaded)return;
+        detail.textContent='Checking Gmail for replies…';
+        try{
+          if(!row.thread_id)throw Error('Conversation tracking is unavailable for this older email.');
+          const thread=await officeMailAction('/thread?request_id='+encodeURIComponent(row.request_id));detail.replaceChildren();
+          const replies=thread.replies||[];
+          if(!replies.length){detail.textContent='No reply received yet.';detail.dataset.loaded='true';return;}
+          for(const reply of replies){const card=document.createElement('article');card.className='reply-card';const meta=document.createElement('strong');meta.textContent=reply.from||'Client reply';const date=document.createElement('small');date.textContent=reply.date||'';const body=document.createElement('p');body.textContent=reply.text||'Reply has no readable plain-text content.';card.append(meta,date,body);detail.append(card);}
+          detail.dataset.loaded='true';state.textContent=replies.length+' Replied';state.className='history-state replied';
+        }catch(error){detail.textContent=error.message||'Could not load replies.';}
+      };
+      item.append(summary,detail);list.append(item);
     }
-    $('history-result').textContent=result.history.length?'Latest '+result.history.length+' server send attempts. Validation errors are not sent and are not recorded here.':'No server send attempts recorded for this administrator. This does not check messages sent outside this tool.';
+    $('history-result').textContent=result.history.length?(result.tracking?'Gmail synced just now.':'History loaded · reconnect Gmail to track replies.'):'No emails sent from this studio yet.';
   }catch(error){$('history-result').textContent=error.message;}
+  finally{historyRefreshing=false;}
 }
 $('history-send').onclick=()=>{$('history-dialog').showModal();refreshSendHistory();};
 $('close-history').onclick=()=>$('history-dialog').close();
 $('refresh-history').onclick=refreshSendHistory;
+setTimeout(()=>refreshSendHistory(),1200);
+setInterval(()=>refreshSendHistory(),120000);
 $('direct-send').onclick=async()=>{
   if(preparing||sending)return;
   preparing=true;reviewedMessage=null;$('confirm-direct').hidden=true;

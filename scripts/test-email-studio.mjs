@@ -35,9 +35,13 @@ const admin={role:'admin',userId:'admin-1'},employee={role:'employee',userId:'em
 const db=new MemoryDB(),calls=[];
 const env={DB:db,EMAIL_STUDIO_ENCRYPTION_KEY:'test-encryption-material-with-32-plus-characters',EMAIL_STUDIO_FETCH:async(url,options)=>{
   calls.push({url,options});
-  if(url.endsWith('/token'))return Response.json({access_token:'test-access-secret',refresh_token:'test-refresh-secret',scope:'openid email https://www.googleapis.com/auth/gmail.send',expires_in:3600});
+  if(url.endsWith('/token'))return Response.json({access_token:'test-access-secret',refresh_token:'test-refresh-secret',scope:'openid email https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/gmail.readonly',expires_in:3600});
   if(url.includes('/userinfo'))return Response.json({email:'sender@example.com',email_verified:true});
-  if(url.includes('/messages/send'))return Response.json({id:'gmail-accepted-id'});
+  if(url.includes('/messages/send'))return Response.json({id:'gmail-accepted-id',threadId:'gmail-thread-id'});
+  if(url.includes('/threads/gmail-thread-id'))return Response.json({id:'gmail-thread-id',messages:[
+    {id:'gmail-accepted-id',payload:{headers:[{name:'From',value:'sender@example.com'},{name:'To',value:'recipient@example.com'},{name:'Subject',value:'Test বাংলা'}]},snippet:'Original'},
+    {id:'gmail-reply-id',payload:{headers:[{name:'From',value:'Client <recipient@example.com>'},{name:'To',value:'sender@example.com'},{name:'Date',value:'Fri, 24 Oct 2026 12:00:00 +0600'}],mimeType:'text/plain',body:{data:Buffer.from('Yes, please send a sample.').toString('base64url')}},snippet:'Yes, please send a sample.'}
+  ]});
   throw Error('Unexpected external endpoint');
 }};
 const request=(path,data,headers={})=>new Request(base+path,{method:data?'POST':'GET',headers:data?{'Content-Type':'application/json',Origin:origin,...headers}:headers,body:data?JSON.stringify(data):undefined});
@@ -62,7 +66,7 @@ assert.match(started.headers.get('Set-Cookie'),/SameSite=Lax/);
 const authUrl=new URL((await started.json()).auth_url);
 assert.equal(authUrl.origin,'https://accounts.google.com');
 assert.equal(authUrl.searchParams.get('code_challenge_method'),'S256');
-assert(!authUrl.searchParams.get('scope').includes('gmail.readonly'));
+assert(authUrl.searchParams.get('scope').includes('gmail.readonly'));
 const state=authUrl.searchParams.get('state'),callback=base+'/oauth/callback?state='+state+'&code=test-code';
 assert.equal((await handleEmailCallback(new Request(callback,{headers:{Cookie:'wrong=value'}}),env)).status,400);
 assert.equal(calls.length,0);
@@ -70,6 +74,7 @@ assert.equal((await handleEmailCallback(new Request(callback,{headers:{Cookie:bi
 assert.equal((await handleEmailCallback(new Request(callback,{headers:{Cookie:binding}}),env)).status,400,'Callback is one-use');
 let status=await(await handleEmailStudio(request('/status'),env,admin)).json();
 assert.equal(status.gmail.connected,true);assert.equal(status.gmail.email,'sender@example.com');
+assert.equal(status.gmail.replies_enabled,true);
 assert(!JSON.stringify(status).includes('test-refresh-secret'));
 const other=await(await handleEmailStudio(request('/status'),env,{role:'admin',userId:'other-admin'})).json();
 assert.equal(other.gmail.connected,false);
@@ -85,6 +90,11 @@ const sendCalls=()=>calls.filter(c=>c.url.includes('/messages/send')).length;
 assert.equal(sendCalls(),1);
 const history=await(await handleEmailStudio(request('/history'),env,admin)).json();
 assert.equal(history.history.length,1);assert.equal(history.history[0].recipient,payload.recipient);assert.equal(history.history[0].subject,payload.subject);assert.equal(history.history[0].message_id,'gmail-accepted-id');assert.equal(history.history[0].status,'accepted');
+assert.equal(history.history[0].thread_id,'gmail-thread-id');
+const thread=await(await handleEmailStudio(request('/thread?request_id='+payload.request_id),env,admin)).json();
+assert.equal(thread.replies.length,1);assert.equal(thread.replies[0].text,'Yes, please send a sample.');
+const tracked=await(await handleEmailStudio(request('/history?sync=1'),env,admin)).json();
+assert.equal(tracked.tracking,true);assert.equal(tracked.history[0].reply_count,1);assert.match(tracked.history[0].last_reply_text,/send a sample/);
 assert(!JSON.stringify(history).includes('test-access-secret'));
 const privateHistory=await(await handleEmailStudio(request('/history'),env,{role:'admin',userId:'other-admin'})).json();assert.equal(privateHistory.history.length,0);
 assert.equal((await handleEmailStudio(request('/history'),env,employee)).status,403);

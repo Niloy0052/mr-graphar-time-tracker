@@ -12,10 +12,11 @@ function showGmailStatus(status){
   Object.assign(GmailConnection,{error:''},status);
   const button=$('connect-gmail');button.classList.toggle('connected',Boolean(status.connected));button.querySelector('.gmail-button-label').textContent=status.connected?'Gmail connected':'Connect Gmail';
   $('connect-gmail').title=status.email||'Connect Gmail';
-  $('gmail-account').textContent=status.connected?'Connected: '+status.email:status.configured?'Ready to sign in with Google.':'Not connected — one-time Web OAuth setup required.';
+  $('gmail-account').textContent=status.connected?'Connected: '+status.email+(status.replies_enabled?' · Reply tracking on':' · Reconnect to enable replies'):status.configured?'Ready to sign in with Google.':'Not connected — one-time Web OAuth setup required.';
   $('gmail-setup').hidden=Boolean(status.configured);
   $('google-signin').disabled=!status.configured||Boolean(status.error);
-  $('google-signin').hidden=Boolean(status.connected);
+  $('google-signin').textContent=status.connected&&!status.replies_enabled?'Reconnect for replies':'Sign in with Google';
+  $('google-signin').hidden=Boolean(status.connected&&status.replies_enabled);
   $('disconnect-gmail').hidden=!status.configured;
   if(status.error)$('gmail-result').textContent=status.error;
   if(status.connected){
@@ -42,7 +43,7 @@ $('google-signin').onclick=async()=>{
   try{
     const result=await officeMailAction('/oauth/start',{});
     if(popup)popup.location.replace(result.auth_url);
-    $('gmail-result').textContent='Approve Gmail sending permission in the Google window, then return here.';
+    $('gmail-result').textContent='Approve Gmail send and read permissions in the Google window, then return here. Read access is used only to show replies in Email History.';
     if(!popup){const link=document.createElement('a');link.href=result.auth_url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Open Google sign-in';$('gmail-result').append(' ',link);}
     let count=0;if(gmailPoll)clearInterval(gmailPoll);gmailPoll=setInterval(async()=>{try{await refreshGmail();}catch{}if(++count>=120){clearInterval(gmailPoll);gmailPoll=null;}},3000);
   }catch(error){popup?.close();$('gmail-result').textContent=error.message;}
