@@ -18,7 +18,7 @@ Passwords, `.env` files, database exports, backups, and uploaded ZIP archives ar
 
 ## Office Email Studio
 
-Office Admin → Communication → Email Studio provides the retained visual email editor, Connect Gmail (Web OAuth) and explicit single-message sending. Existing office features remain unchanged. Google Cloud setup and owner consent are still required; deployments do not automatically connect Gmail. See [setup and security details](docs/email-studio.md). Test with `npm run test:email-studio` (mocked Google, no email sent).
+Office Admin → Marketing → Email Studio provides the retained visual email editor, Connect Gmail (Web OAuth) and explicit single-message sending. Existing office features remain unchanged. Google Cloud setup and owner consent are still required; deployments do not automatically connect Gmail. See [setup and security details](docs/email-studio.md). Test with `npm run test:email-studio` (mocked Google, no email sent).
 
 ## Lead Generation processing queue
 

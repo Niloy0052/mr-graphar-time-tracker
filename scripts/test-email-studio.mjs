@@ -6,6 +6,7 @@ import {readFileSync} from 'node:fs';
 class MemoryDB {
   connections=new Map();states=new Map();sends=new Map();
   prepare(sql){const db=this;return {values:[],bind(...values){this.values=values;return this;},
+    async all(){const a=this.values;if(sql.includes('FROM email_studio_sends'))return {results:[...db.sends.values()].filter(row=>row.owner_id===a[0]).sort((a,b)=>b.created_at.localeCompare(a.created_at)).slice(0,30)};throw Error('Unexpected list: '+sql);},
     async first(){const a=this.values;
       if(sql.includes('FROM email_studio_connections'))return db.connections.get(a[0])||null;
       if(sql.includes('FROM email_studio_oauth_states'))return db.states.get(a[0])||null;
@@ -82,6 +83,17 @@ assert.throws(()=>buildHostedEmail({...payload,html:'<script>alert(1)</script>'}
 let sent=await handleEmailStudio(request('/send',payload),env,admin);assert.equal(sent.status,200);assert.equal((await sent.json()).status,'accepted');
 const sendCalls=()=>calls.filter(c=>c.url.includes('/messages/send')).length;
 assert.equal(sendCalls(),1);
+const history=await(await handleEmailStudio(request('/history'),env,admin)).json();
+assert.equal(history.history.length,1);assert.equal(history.history[0].recipient,payload.recipient);assert.equal(history.history[0].subject,payload.subject);assert.equal(history.history[0].message_id,'gmail-accepted-id');assert.equal(history.history[0].status,'accepted');
+assert(!JSON.stringify(history).includes('test-access-secret'));
+const privateHistory=await(await handleEmailStudio(request('/history'),env,{role:'admin',userId:'other-admin'})).json();assert.equal(privateHistory.history.length,0);
+assert.equal((await handleEmailStudio(request('/history'),env,employee)).status,403);
+const pendingId=crypto.randomUUID();
+db.sends.set(admin.userId+':'+pendingId,{...db.sends.values().next().value,request_id:pendingId,status:'pending',outcome_json:JSON.stringify({details:{recipient:payload.recipient,subject:payload.subject,sender:payload.sender}})});
+assert.equal((await handleEmailStudio(request('/send',{...payload,request_id:pendingId}),env,admin)).status,409,'Pending metadata must not be treated as a completed send');
+assert.equal(sendCalls(),1);
+assert((await(await handleEmailStudio(request('/history'),env,admin)).json()).history.some(row=>row.status==='pending'));
+db.sends.delete(admin.userId+':'+pendingId);
 const raw=JSON.parse(calls.find(c=>c.url.includes('/messages/send')).options.body).raw;
 assert(Buffer.from(raw,'base64url').toString().includes('Content-Type: text/html'));
 sent=await handleEmailStudio(request('/send',payload),env,admin);assert.equal(sent.status,200);assert.equal(sendCalls(),1,'Repeated request does not send twice');

@@ -3,7 +3,7 @@ const OFFICE_MAIL='/api/admin/email-studio';
 const GmailConnection={connected:false,email:'',configured:false,daily_limit:20};
 let gmailPoll=null;
 async function officeMailAction(path,data){
-  const response=await fetch(OFFICE_MAIL+path,{method:data?'POST':'GET',credentials:'same-origin',headers:data?{'Content-Type':'application/json'}:{},body:data?JSON.stringify(data):undefined,cache:'no-store'});
+  const response=await fetch(OFFICE_MAIL+path,{method:data?'POST':'GET',credentials:'same-origin',headers:data?{'Content-Type':'application/json'}:{},body:data?JSON.stringify(data):undefined,cache:'no-store',signal:AbortSignal.timeout(path==='/send'?110000:20000)});
   const result=await response.json().catch(()=>({}));
   if(!response.ok)throw Error(result.error||'Office request failed. Check your administrator login.');
   return result;

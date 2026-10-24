@@ -1,6 +1,6 @@
 # Office Email Studio
 
-Office Admin → Communication → Email Studio opens the editor inside the existing Office website. Attendance, tracking, subscriptions and other sections are unchanged. The old lead-generation interface remains removed.
+Office Admin → Marketing → Email Studio opens the editor inside the existing Office website. Attendance, tracking, subscriptions and other sections are unchanged. The old lead-generation interface remains removed.
 
 ## Hosted architecture
 
@@ -30,7 +30,9 @@ Disconnect removes only this administrator's saved Office connection and pending
 
 Fill client email, subject and message, add real Before/After images, then preview. Sender/template settings are collapsed. Clicking Send email opens a review dialog. A separate explicit confirmation submits one message through `users.messages.send`. Local image assets and uploads are embedded as MIME CID parts. External HTTPS image links may be blocked by the recipient's mail client. Demo images must remain identified as demos and must not be presented as a prospect's actual listing.
 
-`email_studio_sends` retains request IDs, fingerprints and outcomes, not the email body or Gmail tokens. A unique per-owner request ID prevents duplicate submission after process restarts. Unknown results are not retried automatically. Check Gmail Sent before submitting a new request after an uncertain result. Google acceptance is not confirmed inbox delivery. A Gmail connection does not guarantee spam avoidance.
+`email_studio_sends` retains request IDs, fingerprints, recipient/subject/sender metadata and outcomes, not the email body or Gmail tokens. A unique per-owner request ID prevents duplicate submission after process restarts. Unknown results are not retried automatically. Check Gmail Sent before submitting a new request after an uncertain result. Google acceptance is not confirmed inbox delivery. A Gmail connection does not guarantee spam avoidance.
+
+Send opens a persistent status dialog immediately, before connection and validation checks. Nothing is submitted until Confirm & send now. Sending history lists the latest 30 attempts belonging only to the current administrator, with timestamp, recipient, subject, status and Gmail message ID where available. Older records may lack recipient metadata. Pending/unknown is never labelled as delivered; validation failures are not server sends. UI tests mock all sending and cover visible validation, disconnection, successful confirmation, duplicate clicks and unknown outcomes.
 
 ## Verification
 

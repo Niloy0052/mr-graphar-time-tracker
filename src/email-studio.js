@@ -108,6 +108,13 @@ export async function handleEmailStudio(request,env,auth) {
     if(!['GET','HEAD'].includes(request.method)&&request.headers.get('Origin')!==origin)throw new MailError(403,'Same-origin Office request required.');
     await tables(env);
     if(url.pathname===BASE+'/status'&&request.method==='GET')return json({gmail:await status(env,owner)});
+    if(url.pathname===BASE+'/history'&&request.method==='GET'){
+      const rows=await env.DB.prepare('SELECT request_id, status, outcome_json, created_at FROM email_studio_sends WHERE owner_id = ? ORDER BY created_at DESC LIMIT 30').bind(owner).all();
+      return json({history:rows.results.map(row=>{
+        let outcome={};try{outcome=JSON.parse(row.outcome_json||'{}');}catch{}
+        return {request_id:row.request_id,status:row.status,created_at:row.created_at,recipient:outcome.details?.recipient||'',subject:outcome.details?.subject||'',sender:outcome.details?.sender||'',message_id:outcome.body?.message_id||'',error:outcome.body?.error||''};
+      })});
+    }
     if(request.method!=='POST')return json({error:'Method not allowed.'},405);
     const data=await bodyJson(request,url.pathname===BASE+'/send'?16*1024*1024:50000);
     material(env);
@@ -171,11 +178,12 @@ async function send(request,env,owner,data) {
   const mime=buildHostedEmail(data,record.email);
   const fingerprint=await hash(JSON.stringify([data.sender,data.recipient,data.subject,data.html,data.text]));
   const previous=await env.DB.prepare('SELECT * FROM email_studio_sends WHERE owner_id = ? AND request_id = ?').bind(owner,data.request_id).first();
-  if(previous){if(previous.fingerprint!==fingerprint)throw new MailError(409,'This send request changed. Review again.');if(previous.outcome_json){const outcome=JSON.parse(previous.outcome_json);return json(outcome.body,outcome.code);}throw new MailError(409,'Sending is already in progress or uncertain. Check Gmail Sent; do not retry.');}
+  if(previous){if(previous.fingerprint!==fingerprint)throw new MailError(409,'This send request changed. Review again.');if(previous.outcome_json){const outcome=JSON.parse(previous.outcome_json);if(outcome.body)return json(outcome.body,outcome.code);}throw new MailError(409,'Sending is already in progress or uncertain. Check Gmail Sent; do not retry.');}
   const since=new Date();since.setUTCHours(0,0,0,0);
   const total=await env.DB.prepare("SELECT COUNT(*) AS total FROM email_studio_sends WHERE owner_id = ? AND created_at >= ? AND status IN ('pending','accepted','unknown')").bind(owner,since.toISOString()).first();
   if(Number(total?.total||0)>=Number(env.EMAIL_STUDIO_DAILY_LIMIT||20))throw new MailError(429,'Daily safety limit reached. Ask the administrator before increasing it.');
-  try{await env.DB.prepare('INSERT INTO email_studio_sends (owner_id, request_id, fingerprint, status, outcome_json, created_at) VALUES (?, ?, ?, ?, ?, ?)').bind(owner,data.request_id,fingerprint,'pending',null,new Date().toISOString()).run();}
+  const details={recipient:data.recipient,subject:data.subject,sender:data.sender};
+  try{await env.DB.prepare('INSERT INTO email_studio_sends (owner_id, request_id, fingerprint, status, outcome_json, created_at) VALUES (?, ?, ?, ?, ?, ?)').bind(owner,data.request_id,fingerprint,'pending',JSON.stringify({details}),new Date().toISOString()).run();}
   catch{throw new MailError(409,'This email may already be processing. Check Gmail Sent before trying again.');}
   let result,code=200,sendStatus='accepted';
   try{
@@ -190,6 +198,6 @@ async function send(request,env,owner,data) {
     if(!accepted.id)throw new MailError(502,'Gmail did not confirm sending. Check Sent before retrying.');
     result={status:'accepted',message_id:accepted.id,message:'Gmail accepted the email for sending. Inbox delivery is not confirmed.'};
   }catch(error){code=error instanceof MailError?error.status:502;sendStatus='unknown';result={status:'unknown',error:error instanceof MailError?error.message:'Sending status is unknown. Check Gmail Sent before retrying.'};}
-  await env.DB.prepare('UPDATE email_studio_sends SET status = ?, outcome_json = ? WHERE owner_id = ? AND request_id = ?').bind(sendStatus,JSON.stringify({code,body:result}),owner,data.request_id).run();
+  await env.DB.prepare('UPDATE email_studio_sends SET status = ?, outcome_json = ? WHERE owner_id = ? AND request_id = ?').bind(sendStatus,JSON.stringify({code,body:result,details}),owner,data.request_id).run();
   return json(result,code);
 }
