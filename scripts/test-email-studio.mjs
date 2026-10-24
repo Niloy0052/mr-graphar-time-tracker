@@ -4,15 +4,16 @@ import worker from '../src/worker.js';
 import {readFileSync} from 'node:fs';
 
 class MemoryDB {
-  connections=new Map();states=new Map();sends=new Map();
+  connections=new Map();states=new Map();sends=new Map();tracking=new Map();replies=new Map();
   prepare(sql){const db=this;return {values:[],bind(...values){this.values=values;return this;},
-    async all(){const a=this.values;if(sql.includes('FROM email_studio_sends'))return {results:[...db.sends.values()].filter(row=>row.owner_id===a[0]).sort((a,b)=>b.created_at.localeCompare(a.created_at)).slice(0,30)};throw Error('Unexpected list: '+sql);},
+    async all(){const a=this.values;if(sql.includes('FROM email_studio_sends'))return {results:[...db.sends.values()].filter(row=>row.owner_id===a[0]).sort((a,b)=>b.created_at.localeCompare(a.created_at)).slice(0,30)};if(sql.includes('FROM email_studio_tracking'))return {results:[...db.tracking.values()].filter(row=>row.owner_id===a[0])};throw Error('Unexpected list: '+sql);},
     async first(){const a=this.values;
       if(sql.includes('FROM email_studio_connections'))return db.connections.get(a[0])||null;
       if(sql.includes('FROM email_studio_oauth_states'))return db.states.get(a[0])||null;
       if(sql.includes('FROM users'))return {id:a[0]};
       if(sql.includes('COUNT(*) AS total'))return {total:[...db.sends.values()].filter(r=>r.owner_id===a[0]&&r.created_at>=a[1]&&['pending','accepted','unknown'].includes(r.status)).length};
       if(sql.includes('FROM email_studio_sends'))return db.sends.get(a[0]+':'+a[1])||null;
+      if(sql.includes('FROM email_studio_replies'))return db.replies.get(a[0]+':'+a[1])||null;
       throw Error('Unexpected SELECT: '+sql);
     },
     async run(){const a=this.values;let changes=1;
@@ -25,6 +26,8 @@ class MemoryDB {
       else if(sql.startsWith('DELETE FROM email_studio_oauth_states')){for(const [key,row]of db.states)if(row.owner_id===a[0]||(a[1]&&row.expires_at<a[1]))db.states.delete(key);}
       else if(sql.startsWith('INSERT INTO email_studio_sends')){const key=a[0]+':'+a[1];if(db.sends.has(key))throw Error('Duplicate');db.sends.set(key,{owner_id:a[0],request_id:a[1],fingerprint:a[2],status:a[3],outcome_json:a[4],created_at:a[5]});}
       else if(sql.startsWith('UPDATE email_studio_sends'))Object.assign(db.sends.get(a[2]+':'+a[3]),{status:a[0],outcome_json:a[1]});
+      else if(sql.startsWith('INSERT INTO email_studio_tracking'))db.tracking.set(a[0]+':'+a[1],{owner_id:a[0],request_id:a[1],stage:a[2],followup_at:a[3],updated_at:a[4]});
+      else if(sql.startsWith('INSERT INTO email_studio_replies'))db.replies.set(a[0]+':'+a[1],{owner_id:a[0],request_id:a[1],parent_request_id:a[2],outcome_json:a[3],created_at:a[4]});
       else throw Error('Unexpected mutation: '+sql);
       return {meta:{changes}};
     }};
@@ -95,18 +98,21 @@ const thread=await(await handleEmailStudio(request('/thread?request_id='+payload
 assert.equal(thread.replies.length,1);assert.equal(thread.replies[0].text,'Yes, please send a sample.');
 const tracked=await(await handleEmailStudio(request('/history?sync=1'),env,admin)).json();
 assert.equal(tracked.tracking,true);assert.equal(tracked.history[0].reply_count,1);assert.match(tracked.history[0].last_reply_text,/send a sample/);
+const trackingSaved=await(await handleEmailStudio(request('/tracking',{request_id:payload.request_id,stage:'completed',followup_at:'2026-10-30'}),env,admin)).json();assert.equal(trackingSaved.stage,'completed');
+const trackedSaved=await(await handleEmailStudio(request('/history'),env,admin)).json();assert.equal(trackedSaved.history[0].stage,'completed');assert.equal(trackedSaved.history[0].followup_at,'2026-10-30');
+const replyResult=await(await handleEmailStudio(request('/reply',{request_id:payload.request_id,send_request_id:crypto.randomUUID(),message:'Thank you for your reply.'}),env,admin)).json();assert.equal(replyResult.status,'accepted');
 assert(!JSON.stringify(history).includes('test-access-secret'));
 const privateHistory=await(await handleEmailStudio(request('/history'),env,{role:'admin',userId:'other-admin'})).json();assert.equal(privateHistory.history.length,0);
 assert.equal((await handleEmailStudio(request('/history'),env,employee)).status,403);
 const pendingId=crypto.randomUUID();
 db.sends.set(admin.userId+':'+pendingId,{...db.sends.values().next().value,request_id:pendingId,status:'pending',outcome_json:JSON.stringify({details:{recipient:payload.recipient,subject:payload.subject,sender:payload.sender}})});
 assert.equal((await handleEmailStudio(request('/send',{...payload,request_id:pendingId}),env,admin)).status,409,'Pending metadata must not be treated as a completed send');
-assert.equal(sendCalls(),1);
+assert.equal(sendCalls(),2);
 assert((await(await handleEmailStudio(request('/history'),env,admin)).json()).history.some(row=>row.status==='pending'));
 db.sends.delete(admin.userId+':'+pendingId);
 const raw=JSON.parse(calls.find(c=>c.url.includes('/messages/send')).options.body).raw;
 assert(Buffer.from(raw,'base64url').toString().includes('Content-Type: text/html'));
-sent=await handleEmailStudio(request('/send',payload),env,admin);assert.equal(sent.status,200);assert.equal(sendCalls(),1,'Repeated request does not send twice');
+sent=await handleEmailStudio(request('/send',payload),env,admin);assert.equal(sent.status,200);assert.equal(sendCalls(),2,'Repeated request does not send twice');
 assert.equal((await handleEmailStudio(request('/send',{...payload,subject:'changed'}),env,admin)).status,409);
 env.EMAIL_STUDIO_DAILY_LIMIT=1;
 assert.equal((await handleEmailStudio(request('/send',{...payload,request_id:crypto.randomUUID()}),env,admin)).status,429);

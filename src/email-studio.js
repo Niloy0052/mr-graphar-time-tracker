@@ -40,6 +40,8 @@ async function tables(env) {
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS email_studio_connections (owner_id VARCHAR(64) PRIMARY KEY, data_cipher LONGTEXT NOT NULL, updated_at VARCHAR(32) NOT NULL)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS email_studio_oauth_states (state_hash VARCHAR(64) PRIMARY KEY, owner_id VARCHAR(64) NOT NULL, cookie_hash VARCHAR(64) NOT NULL, verifier_cipher TEXT NOT NULL, expires_at VARCHAR(32) NOT NULL)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS email_studio_sends (owner_id VARCHAR(64) NOT NULL, request_id VARCHAR(80) NOT NULL, fingerprint VARCHAR(64) NOT NULL, status VARCHAR(20) NOT NULL, outcome_json TEXT, created_at VARCHAR(32) NOT NULL, PRIMARY KEY (owner_id, request_id))').run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS email_studio_tracking (owner_id VARCHAR(64) NOT NULL, request_id VARCHAR(80) NOT NULL, stage VARCHAR(20) NOT NULL, followup_at VARCHAR(32), updated_at VARCHAR(32) NOT NULL, PRIMARY KEY (owner_id, request_id))').run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS email_studio_replies (owner_id VARCHAR(64) NOT NULL, request_id VARCHAR(80) NOT NULL, parent_request_id VARCHAR(80) NOT NULL, outcome_json TEXT, created_at VARCHAR(32) NOT NULL, PRIMARY KEY (owner_id, request_id))').run();
   prepared.add(env);
 }
 async function load(env, owner) {
@@ -139,9 +141,12 @@ export async function handleEmailStudio(request,env,auth) {
     if(url.pathname===BASE+'/status'&&request.method==='GET')return json({gmail:await status(env,owner)});
     if(url.pathname===BASE+'/history'&&request.method==='GET'){
       const rows=await env.DB.prepare('SELECT request_id, status, outcome_json, created_at FROM email_studio_sends WHERE owner_id = ? ORDER BY created_at DESC LIMIT 30').bind(owner).all();
+      const trackingRows=await env.DB.prepare('SELECT request_id, stage, followup_at FROM email_studio_tracking WHERE owner_id = ?').bind(owner).all();
+      const trackingById=new Map(trackingRows.results.map(row=>[row.request_id,row]));
       const history=rows.results.map(row=>{
         let outcome={};try{outcome=JSON.parse(row.outcome_json||'{}');}catch{}
-        return {request_id:row.request_id,status:row.status,created_at:row.created_at,recipient:outcome.details?.recipient||'',subject:outcome.details?.subject||'',sender:outcome.details?.sender||'',message_id:outcome.body?.message_id||'',thread_id:outcome.body?.thread_id||'',error:outcome.body?.error||''};
+        const tracking=trackingById.get(row.request_id)||{};
+        return {request_id:row.request_id,status:row.status,created_at:row.created_at,recipient:outcome.details?.recipient||'',subject:outcome.details?.subject||'',sender:outcome.details?.sender||'',message_id:outcome.body?.message_id||'',thread_id:outcome.body?.thread_id||'',error:outcome.body?.error||'',stage:tracking.stage||'contacted',followup_at:tracking.followup_at||''};
       });
       let tracking=false;
       if(url.searchParams.get('sync')==='1'){
@@ -203,9 +208,33 @@ export async function handleEmailStudio(request,env,auth) {
       await env.DB.prepare('DELETE FROM email_studio_oauth_states WHERE owner_id = ?').bind(owner).run();
       return json({gmail:await status(env,owner)});
     }
+    if(url.pathname===BASE+'/tracking'){
+      if(!/^[a-f0-9-]{36}$/i.test(data.request_id||''))throw new MailError(400,'Invalid outreach item.');
+      const existing=await env.DB.prepare('SELECT * FROM email_studio_sends WHERE owner_id = ? AND request_id = ?').bind(owner,data.request_id).first();if(!existing)throw new MailError(404,'Outreach item was not found.');
+      const stage=['contacted','interested','completed'].includes(data.stage)?data.stage:'contacted';
+      const followup=typeof data.followup_at==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(data.followup_at)?data.followup_at:'';
+      await env.DB.prepare('INSERT INTO email_studio_tracking (owner_id, request_id, stage, followup_at, updated_at) VALUES (?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE stage = VALUES(stage), followup_at = VALUES(followup_at), updated_at = VALUES(updated_at)').bind(owner,data.request_id,stage,followup,new Date().toISOString()).run();
+      return json({saved:true,stage,followup_at:followup});
+    }
+    if(url.pathname===BASE+'/reply')return await sendReply(env,owner,data);
     if(url.pathname===BASE+'/send')return await send(request,env,owner,data);
     return json({error:'Not found.'},404);
   }catch(error){return json({error:error instanceof MailError?error.message:'Email Studio could not complete the request. If sending, check Gmail Sent before retrying.'},error instanceof MailError?error.status:500);}
+}
+
+async function sendReply(env,owner,data){
+  if(!/^[a-f0-9-]{36}$/i.test(data.request_id||'')||!/^[a-f0-9-]{36}$/i.test(data.send_request_id||''))throw new MailError(400,'Invalid reply request.');
+  const message=String(data.message||'').trim();if(!message||message.length>12000)throw new MailError(400,'Write a reply under 12,000 characters.');
+  const previous=await env.DB.prepare('SELECT outcome_json FROM email_studio_replies WHERE owner_id = ? AND request_id = ?').bind(owner,data.send_request_id).first();if(previous)return json(JSON.parse(previous.outcome_json));
+  const row=await env.DB.prepare('SELECT * FROM email_studio_sends WHERE owner_id = ? AND request_id = ?').bind(owner,data.request_id).first();if(!row)throw new MailError(404,'Original outreach was not found.');
+  let outcome={};try{outcome=JSON.parse(row.outcome_json||'{}');}catch{}
+  const threadId=outcome.body?.thread_id,recipient=outcome.details?.recipient,subject=outcome.details?.subject;if(!threadId||!validEmail(recipient))throw new MailError(409,'This email cannot be replied to from the tracker.');
+  const current=await load(env,owner),record=current.record;if(!record.refresh_token||!record.email)throw new MailError(409,'Connect Gmail first.');
+  const cleanSubject=String(subject||'').replace(/[\r\n\0]/g,' ').slice(0,400),replySubject=/^re:/i.test(cleanSubject)?cleanSubject:'Re: '+cleanSubject;
+  const raw=Buffer.from(['From: '+record.email,'To: '+recipient,'Subject: '+replySubject,'Date: '+new Date().toUTCString(),'Message-ID: <'+crypto.randomUUID()+'@mrgraphar.com>','MIME-Version: 1.0','Content-Type: text/plain; charset=UTF-8','Content-Transfer-Encoding: base64','',Buffer.from(message).toString('base64').match(/.{1,76}/g)?.join('\r\n')||''].join('\r\n')).toString('base64url');
+  const token=await accessToken(env,owner,current),accepted=await google(env,'https://gmail.googleapis.com/gmail/v1/users/me/messages/send',{token,data:{raw,threadId}});if(!accepted.id)throw new MailError(502,'Gmail did not confirm the reply. Check Gmail Sent before retrying.');
+  const result={status:'accepted',message_id:accepted.id,thread_id:accepted.threadId||threadId};
+  await env.DB.prepare('INSERT INTO email_studio_replies (owner_id, request_id, parent_request_id, outcome_json, created_at) VALUES (?, ?, ?, ?, ?)').bind(owner,data.send_request_id,data.request_id,JSON.stringify(result),new Date().toISOString()).run();return json(result);
 }
 
 export async function handleEmailCallback(request,env) {
