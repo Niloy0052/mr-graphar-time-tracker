@@ -6,3 +6,16 @@ main{max-width:1380px;padding:20px 24px 28px}.studio-intro{display:flex;align-it
 @media(max-width:1000px){main{padding:16px}.workspace{grid-template-columns:355px minmax(0,1fr)}.studio-intro{align-items:flex-start}.workflow-steps strong{display:none}.workflow-steps li:not(:last-child)::after{width:14px}.canvas{padding:7px}.sample-chip{display:none}}
 @media(max-width:760px){header{padding:0 13px;height:64px}.mark{display:none}.brand small{font-size:9px}.main-actions{gap:5px}.gmail-button{padding:9px;font-size:10px}.main-actions>#direct-send{padding:10px 12px;font-size:10px}.tools-menu>summary{font-size:10px;padding:8px}.studio-intro{display:block}.workflow-steps{margin-top:14px}.workflow-steps strong{display:block}.workspace{grid-template-columns:1fr}.preview-panel{margin-bottom:12px}iframe{height:650px;min-height:400px}.tools-content{right:-3px}.field-grid{grid-template-columns:1fr}.essential-images .image-head img{height:92px}}
 @media(max-width:520px){header{padding:8px 10px;height:auto;min-height:72px;gap:7px;flex-wrap:wrap}.brand{font-size:11px}.main-actions{margin-left:auto}.gmail-button-label{display:none}.gmail-button{width:34px;justify-content:center}.workflow-steps{justify-content:space-between}.workflow-steps li:not(:last-child)::after{width:10px;margin:0 4px}.workflow-steps strong{font-size:8px}.delivery-panel{align-items:flex-start}.delivery-copy{align-items:flex-start}.delivery-panel button{align-self:center}.essential-images{grid-template-columns:1fr 1fr}}
+
+/* Inside Office this behaves like a native view, not a second website. */
+body.office-embedded{background:transparent}
+.office-embedded .studio-intro{display:none}
+.office-embedded>header{position:static;height:auto;min-height:0;padding:0 0 12px;border:0;box-shadow:none;background:transparent;justify-content:flex-end}
+.office-embedded>header .brand{display:none}
+.office-embedded main{max-width:none;margin:0;padding:0}
+.office-embedded .delivery-panel{margin:0 0 14px;border-radius:12px;border-color:#d7e5f3;box-shadow:none}
+.office-embedded .workspace{grid-template-columns:400px minmax(0,1fr);gap:14px}
+.office-embedded .editor,.office-embedded .preview-panel{box-shadow:none;border-color:#d7e5f3}
+.office-embedded #status{top:18px}
+@media(max-width:1000px){.office-embedded .workspace{grid-template-columns:355px minmax(0,1fr)}}
+@media(max-width:760px){.office-embedded .workspace{grid-template-columns:1fr}.office-embedded main{padding:0}.office-embedded .delivery-panel{margin-bottom:12px}}
