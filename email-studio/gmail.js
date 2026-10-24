@@ -10,7 +10,7 @@ async function officeMailAction(path,data){
 }
 function showGmailStatus(status){
   Object.assign(GmailConnection,{error:''},status);
-  $('connect-gmail').textContent=status.connected?'Gmail connected':'Connect Gmail';
+  const button=$('connect-gmail');button.classList.toggle('connected',Boolean(status.connected));button.querySelector('.gmail-button-label').textContent=status.connected?'Gmail connected':'Connect Gmail';
   $('connect-gmail').title=status.email||'Connect Gmail';
   $('gmail-account').textContent=status.connected?'Connected: '+status.email:status.configured?'Ready to sign in with Google.':'Not connected — one-time Web OAuth setup required.';
   $('gmail-setup').hidden=Boolean(status.configured);
@@ -23,6 +23,7 @@ function showGmailStatus(status){
     const summary=$('sender-summary');if(summary)summary.textContent='From: '+status.email+' · Gmail connected';
     if(gmailPoll){clearInterval(gmailPoll);gmailPoll=null;}
   }
+  updateWorkflow();
 }
 async function refreshGmail(){const result=await officeMailAction('/status');showGmailStatus(result.gmail);return result.gmail.connected;}
 $('connect-gmail').onclick=async()=>{ $('gmail-dialog').showModal();$('gmail-result').textContent='Checking connection…';try{await refreshGmail();if(!GmailConnection.error)$('gmail-result').textContent='';}catch(error){$('gmail-result').textContent=error.message;} };
