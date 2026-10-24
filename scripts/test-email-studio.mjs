@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import {buildHostedEmail,handleEmailStudio,handleEmailCallback,sealEmailSecret,openEmailSecret} from '../src/email-studio.js';
+import worker from '../src/worker.js';
+import {readFileSync} from 'node:fs';
+
+class MemoryDB {
+  connections=new Map();states=new Map();sends=new Map();
+  prepare(sql){const db=this;return {values:[],bind(...values){this.values=values;return this;},
+    async first(){const a=this.values;
+      if(sql.includes('FROM email_studio_connections'))return db.connections.get(a[0])||null;
+      if(sql.includes('FROM email_studio_oauth_states'))return db.states.get(a[0])||null;
+      if(sql.includes('FROM users'))return {id:a[0]};
+      if(sql.includes('COUNT(*) AS total'))return {total:[...db.sends.values()].filter(r=>r.owner_id===a[0]&&r.created_at>=a[1]&&['pending','accepted','unknown'].includes(r.status)).length};
+      if(sql.includes('FROM email_studio_sends'))return db.sends.get(a[0]+':'+a[1])||null;
+      throw Error('Unexpected SELECT: '+sql);
+    },
+    async run(){const a=this.values;let changes=1;
+      if(sql.startsWith('CREATE TABLE'))return {meta:{changes:0}};
+      if(sql.startsWith('INSERT INTO email_studio_connections'))db.connections.set(a[0],{data_cipher:a[1]});
+      else if(sql.startsWith('UPDATE email_studio_connections')){const row=db.connections.get(a[2]);if(!row||row.data_cipher!==a[3])changes=0;else db.connections.set(a[2],{data_cipher:a[0]});}
+      else if(sql.startsWith('DELETE FROM email_studio_connections'))db.connections.delete(a[0]);
+      else if(sql.startsWith('INSERT INTO email_studio_oauth_states'))db.states.set(a[0],{state_hash:a[0],owner_id:a[1],cookie_hash:a[2],verifier_cipher:a[3],expires_at:a[4]});
+      else if(sql.startsWith('DELETE FROM email_studio_oauth_states WHERE state_hash')){const row=db.states.get(a[0]);if(!row||row.cookie_hash!==a[1])changes=0;else db.states.delete(a[0]);}
+      else if(sql.startsWith('DELETE FROM email_studio_oauth_states')){for(const [key,row]of db.states)if(row.owner_id===a[0]||(a[1]&&row.expires_at<a[1]))db.states.delete(key);}
+      else if(sql.startsWith('INSERT INTO email_studio_sends')){const key=a[0]+':'+a[1];if(db.sends.has(key))throw Error('Duplicate');db.sends.set(key,{owner_id:a[0],request_id:a[1],fingerprint:a[2],status:a[3],outcome_json:a[4],created_at:a[5]});}
+      else if(sql.startsWith('UPDATE email_studio_sends'))Object.assign(db.sends.get(a[2]+':'+a[3]),{status:a[0],outcome_json:a[1]});
+      else throw Error('Unexpected mutation: '+sql);
+      return {meta:{changes}};
+    }};
+  }
+}
+const origin='https://office.mrgraphar.com',base=origin+'/api/admin/email-studio';
+const admin={role:'admin',userId:'admin-1'},employee={role:'employee',userId:'employee-1'};
+const db=new MemoryDB(),calls=[];
+const env={DB:db,EMAIL_STUDIO_ENCRYPTION_KEY:'test-encryption-material-with-32-plus-characters',EMAIL_STUDIO_FETCH:async(url,options)=>{
+  calls.push({url,options});
+  if(url.endsWith('/token'))return Response.json({access_token:'test-access-secret',refresh_token:'test-refresh-secret',scope:'openid email https://www.googleapis.com/auth/gmail.send',expires_in:3600});
+  if(url.includes('/userinfo'))return Response.json({email:'sender@example.com',email_verified:true});
+  if(url.includes('/messages/send'))return Response.json({id:'gmail-accepted-id'});
+  throw Error('Unexpected external endpoint');
+}};
+const request=(path,data,headers={})=>new Request(base+path,{method:data?'POST':'GET',headers:data?{'Content-Type':'application/json',Origin:origin,...headers}:headers,body:data?JSON.stringify(data):undefined});
+assert.equal((await handleEmailStudio(request('/status'),env,employee)).status,403);
+assert.equal((await handleEmailStudio(request('/status'),env,null)).status,403);
+assert.equal(db.connections.size,0);
+assert.equal((await handleEmailStudio(request('/config',{}, {Origin:'https://untrusted.example'}),env,admin)).status,403);
+const missing=await handleEmailStudio(request('/status'),{DB:new MemoryDB()},admin);
+assert.equal((await missing.json()).gmail.storage_ready,false);
+const secret=await sealEmailSecret({secret:'do-not-expose'},env,'admin-1');
+assert(!secret.includes('do-not-expose'));
+assert.equal((await openEmailSecret(secret,env,'admin-1')).secret,'do-not-expose');
+await assert.rejects(()=>openEmailSecret(secret,env,'admin-2'));
+const config={web:{client_id:'test-client.apps.googleusercontent.com',client_secret:'test-client-secret',redirect_uris:[base+'/oauth/callback']}};
+assert.equal((await handleEmailStudio(request('/config',{installed:config.web}),env,admin)).status,400);
+assert.equal((await handleEmailStudio(request('/config',config),env,admin)).status,200);
+assert(!JSON.stringify([...db.connections.values()]).includes('test-client-secret'));
+const started=await handleEmailStudio(request('/oauth/start',{}),env,admin);
+assert.equal(started.status,200);
+const binding=started.headers.get('Set-Cookie').split(';')[0];
+assert.match(started.headers.get('Set-Cookie'),/SameSite=Lax/);
+const authUrl=new URL((await started.json()).auth_url);
+assert.equal(authUrl.origin,'https://accounts.google.com');
+assert.equal(authUrl.searchParams.get('code_challenge_method'),'S256');
+assert(!authUrl.searchParams.get('scope').includes('gmail.readonly'));
+const state=authUrl.searchParams.get('state'),callback=base+'/oauth/callback?state='+state+'&code=test-code';
+assert.equal((await handleEmailCallback(new Request(callback,{headers:{Cookie:'wrong=value'}}),env)).status,400);
+assert.equal(calls.length,0);
+assert.equal((await handleEmailCallback(new Request(callback,{headers:{Cookie:binding}}),env)).status,200);
+assert.equal((await handleEmailCallback(new Request(callback,{headers:{Cookie:binding}}),env)).status,400,'Callback is one-use');
+let status=await(await handleEmailStudio(request('/status'),env,admin)).json();
+assert.equal(status.gmail.connected,true);assert.equal(status.gmail.email,'sender@example.com');
+assert(!JSON.stringify(status).includes('test-refresh-secret'));
+const other=await(await handleEmailStudio(request('/status'),env,{role:'admin',userId:'other-admin'})).json();
+assert.equal(other.gmail.connected,false);
+const image='data:image/png;base64,'+Buffer.from([137,80,78,71,13,10,26,10,0]).toString('base64');
+const payload={sender:'sender@example.com',recipient:'recipient@example.com',sender_name:'MR Graphar',subject:'Test বাংলা',html:'<p>Hello</p><img src="'+image+'">',text:'Hello',request_id:crypto.randomUUID()};
+const mime=buildHostedEmail(payload,'sender@example.com').toString();
+assert.match(mime,/multipart\/related/);assert.match(mime,/Content-ID:/);assert(!mime.includes('X-Unsent'));
+assert.throws(()=>buildHostedEmail({...payload,sender:'other@example.com'},'sender@example.com'));
+assert.throws(()=>buildHostedEmail({...payload,subject:'x\nBcc: attacker@example.com'},payload.sender));
+assert.throws(()=>buildHostedEmail({...payload,html:'<script>alert(1)</script>'},payload.sender));
+let sent=await handleEmailStudio(request('/send',payload),env,admin);assert.equal(sent.status,200);assert.equal((await sent.json()).status,'accepted');
+const sendCalls=()=>calls.filter(c=>c.url.includes('/messages/send')).length;
+assert.equal(sendCalls(),1);
+const raw=JSON.parse(calls.find(c=>c.url.includes('/messages/send')).options.body).raw;
+assert(Buffer.from(raw,'base64url').toString().includes('Content-Type: text/html'));
+sent=await handleEmailStudio(request('/send',payload),env,admin);assert.equal(sent.status,200);assert.equal(sendCalls(),1,'Repeated request does not send twice');
+assert.equal((await handleEmailStudio(request('/send',{...payload,subject:'changed'}),env,admin)).status,409);
+env.EMAIL_STUDIO_DAILY_LIMIT=1;
+assert.equal((await handleEmailStudio(request('/send',{...payload,request_id:crypto.randomUUID()}),env,admin)).status,429);
+assert.equal((await handleEmailStudio(request('/disconnect',{}),env,admin)).status,200);
+status=await(await handleEmailStudio(request('/status'),env,admin)).json();assert.equal(status.gmail.connected,false);
+for(const path of ['/email-studio/','/email-studio/app.js','/%65mail-studio/app.js','/email-studio%2Fapp.js']){
+ const denied=await worker.fetch(new Request(origin+path),{});assert.equal(denied.status,401,'Email assets require login: '+path);
+}
+const index=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+assert.match(index,/data-view="emailstudio"/);assert.match(index,/id="emailStudioFrame"/);
+assert(!readFileSync(new URL('../email-studio/gmail.js',import.meta.url),'utf8').includes('127.0.0.1'));
+assert(!readFileSync(new URL('../email-studio/index.html',import.meta.url),'utf8').includes('Gmail App Password'));
+console.log('Email Studio tests passed: admin/CSRF isolation, HTTPS setup, encryption/owner binding, Web OAuth PKCE and browser binding, one-use callbacks, MIME/inline images, sender match, dedupe, daily cap, disconnect and protected assets. All Google requests mocked.');

@@ -216,6 +216,7 @@ function markOfficeNoticeSeen() {
 }
 
 const pageTitles = { checkin: "Time Clock", notices: "Office Notice", reports: "Monthly Timesheet", lateoverview: "Late & Overtime", workreports: "Daily Work Reports", captures: "Work Screenshots", inputactivity: "Keyboard & Mouse Activity", leave: "Leave Register", schedule: "Office Schedule", account: "My Account", requests: "Requests", complaints: "Complaint Box", overview: "Today's Office", attendance: "Daily Report", expenses: "Expenses", subscriptions: "Subscription Access" };
+pageTitles.emailstudio = "Email Studio";
 let selectedSelfMemberId = null;
 let punchActionBusy = false;
 let pendingReportScreenshots = [];
@@ -2514,6 +2515,7 @@ function populateMemberSelect() { el("entryMember").innerHTML = state.members.ma
 function renderAll() { renderSelfCheckin(); renderStats(); renderBirthdays(); renderOverviewMembers(); renderCoverage(); renderActivities(); renderAttendance(); renderReports(); renderLateOverview(); renderOverall(); renderWorkReports(); renderLeave(); renderSchedule(); renderTeam(); renderAccount(); renderNotices(); renderNoticeNotification(); renderRequests(); renderRequestNotification(); renderComplaints(); renderComplaintNotification(); renderExpenses(); renderSubscriptions(); populateMemberSelect(); populateCaptureMembers(); populateActivityMembers(); refreshIcons(); }
 
 function switchView(view) {
+  if(view === "emailstudio" && !isAdmin()) view = "checkin";
   if (view === "leadgeneration") view = isAdmin() ? "overview" : "checkin";
   if (view === "worknotes") view = isAdmin() ? "overview" : "checkin";
   if (isAdmin() && view === "checkin") view = "overview";
@@ -2531,6 +2533,10 @@ function switchView(view) {
   el("pageTitle").textContent = view === "workreports" && !isAdmin() ? "Monthly Work Reports" : pageTitles[view];
   el("addEntryButton").hidden = !isAdmin() || view === "checkin";
   closeDrawer();
+  if(view === "emailstudio" && isAdmin()) {
+    const frame=el("emailStudioFrame");
+    if(!frame.getAttribute("src"))frame.src="/email-studio/";
+  }
   if (view === "reports") renderReports();
   if (view === "lateoverview") renderLateOverview();
   if (view === "notices") { renderNotices(); markOfficeNoticeSeen(); }
@@ -2634,6 +2640,7 @@ function populateLoginAccounts() {
 }
 
 function applySession() {
+  if(!session || !isAdmin()) el("emailStudioFrame")?.removeAttribute("src");
   const loggedIn = Boolean(session);
   el("loginScreen").hidden = loggedIn;
   el("appShell").hidden = !loggedIn;

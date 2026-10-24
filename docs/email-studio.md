@@ -1,0 +1,39 @@
+# Office Email Studio
+
+Office Admin → Communication → Email Studio opens the editor inside the existing Office website. Attendance, tracking, subscriptions and other sections are unchanged. The old lead-generation interface remains removed.
+
+## Hosted architecture
+
+The editor is under `/email-studio/`. Office session authentication and administrator authorization protect HTML, scripts and image assets, including encoded paths. The iframe is loaded only after an administrator opens the section and is cleared on logout/employee login. Email APIs live at `/api/admin/email-studio/` and reject non-admin accounts and non-same-origin writes. This is not a link to localhost: the Office Node.js backend performs OAuth and Gmail API calls over HTTPS.
+
+## One-time Gmail setup
+
+1. In Google Cloud enable Gmail API and configure the consent screen/audience. Add your account as a test user when applicable.
+2. Create OAuth client type **Web application**, not the Desktop client used by the local tool.
+3. Add the exact redirect URI: `https://office.mrgraphar.com/api/admin/email-studio/oauth/callback`.
+4. Download its OAuth JSON. While signed in as Office Admin, use Connect Gmail to import it. Do not commit it to GitHub or paste it in chat.
+5. Click Sign in with Google, grant sending and identity permission, then return to the Office tab. Inbox-reading permission is not requested. The verified connected address is used as sender.
+
+The connection is not ready until the user supplies a real Google Cloud configuration and completes Google consent. A successful website deployment is not evidence of Gmail connection or delivery. Google testing-mode expiry, organization policies and app verification may apply.
+
+## Server configuration
+
+- `EMAIL_STUDIO_ORIGIN`: defaults to `https://office.mrgraphar.com`. Use HTTPS. Update the OAuth redirect URI if the origin changes.
+- `EMAIL_STUDIO_ENCRYPTION_KEY`: preferably a dedicated stable random secret of at least 32 characters in Hostinger environment variables, configured **before** saving Gmail connections. When omitted, the app reuses its existing server-side `CREDENTIALS_ENCRYPTION_KEY` if that material is at least 32 characters. No keys are returned to the editor. Never change the effective key without migrating saved connections; otherwise reconnect after safely removing the unusable record.
+- `EMAIL_STUDIO_DAILY_LIMIT`: default 20 per administrator per UTC day. This is an application safety cap, not Google's account limit or an inbox-delivery guarantee. Pending and uncertain submissions count. No automatic campaign scheduling or bulk-send feature is included.
+
+OAuth configuration, access tokens and refresh tokens are AES-GCM encrypted with administrator-specific additional authenticated data in `email_studio_connections`. Short-lived encrypted PKCE state/browser binding is in `email_studio_oauth_states`. The existing Office session cookie remains SameSite=Strict. The callback uses a separate short-lived HttpOnly/Secure SameSite=Lax cookie bound to the initiating admin's state, so it does not weaken Office's login cookie. One-use callback state and active-admin checks are enforced. State is consumed before exchanging authorization codes. Connection writes use optimistic comparison to avoid restoring a disconnected connection.
+
+Disconnect removes only this administrator's saved Office connection and pending states. It does not revoke Google-side authorization. The interface links to Google Account connections for full revocation.
+
+## Sending
+
+Fill client email, subject and message, add real Before/After images, then preview. Sender/template settings are collapsed. Clicking Send email opens a review dialog. A separate explicit confirmation submits one message through `users.messages.send`. Local image assets and uploads are embedded as MIME CID parts. External HTTPS image links may be blocked by the recipient's mail client. Demo images must remain identified as demos and must not be presented as a prospect's actual listing.
+
+`email_studio_sends` retains request IDs, fingerprints and outcomes, not the email body or Gmail tokens. A unique per-owner request ID prevents duplicate submission after process restarts. Unknown results are not retried automatically. Check Gmail Sent before submitting a new request after an uncertain result. Google acceptance is not confirmed inbox delivery. A Gmail connection does not guarantee spam avoidance.
+
+## Verification
+
+`npm run test:email-studio` uses a fake database and mocked Google endpoints: no emails are sent and no live tokens are used. It covers role/CSRF isolation, encryption and per-owner binding, Web OAuth configuration, PKCE/browser state, one-use callback, missing credentials, MIME images, sender matching, deduplication, daily cap and disconnect. Unauthenticated direct and encoded asset routes are checked against the real worker. Production Google consent and inbox rendering require the owner's real configuration and a separately authorized test.
+
+References: [Google Web OAuth](https://developers.google.com/identity/protocols/oauth2/web-server), [Gmail sending](https://developers.google.com/workspace/gmail/api/guides/sending).

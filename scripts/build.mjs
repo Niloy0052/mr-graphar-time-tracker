@@ -5,7 +5,9 @@ await mkdir("public/assets", { recursive: true });
 await Promise.all([
   cp("index.html", "public/index.html"),
   cp("styles.css", "public/styles.css"),
+  cp("email-office.css", "public/email-office.css"),
   cp("app.js", "public/app.js"),
+  cp("email-studio", "public/email-studio", { recursive: true }),
   cp("lucide.min.js", "public/lucide.min.js"),
   cp("assets/mr-graphar-logo.png", "public/assets/mr-graphar-logo.png"),
   cp("assets/office-worker.png", "public/assets/office-worker.png"),

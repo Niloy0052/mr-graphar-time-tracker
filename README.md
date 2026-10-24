@@ -16,6 +16,10 @@ Passwords, `.env` files, database exports, backups, and uploaded ZIP archives ar
 
 ## Local checks
 
+## Office Email Studio
+
+Office Admin → Communication → Email Studio provides the retained visual email editor, Connect Gmail (Web OAuth) and explicit single-message sending. Existing office features remain unchanged. Google Cloud setup and owner consent are still required; deployments do not automatically connect Gmail. See [setup and security details](docs/email-studio.md). Test with `npm run test:email-studio` (mocked Google, no email sent).
+
 ## Lead Generation processing queue
 
 Admin-only Lead Generation stores requests and supports Run → Queued → Processing → Complete/Partial/Failed. The processing API uses expiring leases and optimistic updates to prevent two agents from claiming one job. Result records retain contact evidence, listing review, design direction, private PNG uploads and personalized email drafts. Sender is `niloysaha216@gmail.com`; delivery is always Draft. A complete result requires the requested number of qualified companies. Contact evidence is supplied by the processing agent, not independently verified by this storage API.

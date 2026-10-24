@@ -1,0 +1,195 @@
+// Admin-only hosted Email Studio. No SMTP/App Passwords or desktop Keychain here.
+const BASE = '/api/admin/email-studio';
+const SCOPE = 'https://www.googleapis.com/auth/gmail.send';
+const encoder = new TextEncoder();
+const prepared = new WeakSet();
+class MailError extends Error { constructor(status, message) { super(message); this.status = status; } }
+const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options':'nosniff', 'X-Frame-Options':'DENY', 'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'", ...extra } });
+const hash = async value => Buffer.from(await crypto.subtle.digest('SHA-256', encoder.encode(value))).toString('hex');
+const random = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
+const validEmail = value => typeof value === 'string' && value.length <= 254 && /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,63}$/.test(value);
+
+export function emailStudioOrigin(env) {
+  const value = String(env.EMAIL_STUDIO_ORIGIN || 'https://office.mrgraphar.com');
+  const url = new URL(value);
+  if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash) throw new MailError(503, 'Email Studio requires a configured HTTPS site origin.');
+  return url.origin;
+}
+function material(env) {
+  const value = String(env.EMAIL_STUDIO_ENCRYPTION_KEY || env.CREDENTIALS_ENCRYPTION_KEY || '');
+  if (value.length < 32) throw new MailError(503, 'Server administrator must configure a stable EMAIL_STUDIO_ENCRYPTION_KEY of at least 32 random characters.');
+  return value;
+}
+export async function sealEmailSecret(value, env, owner) {
+  const key = await crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', encoder.encode(material(env))), 'AES-GCM', false, ['encrypt']);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const cipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: encoder.encode('email-studio:'+owner) }, key, encoder.encode(JSON.stringify(value)));
+  return Buffer.from(iv).toString('base64url')+'.'+Buffer.from(cipher).toString('base64url');
+}
+export async function openEmailSecret(cipher, env, owner) {
+  try {
+    const [iv, data] = cipher.split('.');
+    const key = await crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', encoder.encode(material(env))), 'AES-GCM', false, ['decrypt']);
+    return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: Buffer.from(iv,'base64url'), additionalData: encoder.encode('email-studio:'+owner) }, key, Buffer.from(data,'base64url'))));
+  } catch { throw new MailError(503, 'Saved Gmail connection could not be decrypted. Check the server encryption key; do not replace it while connections exist.'); }
+}
+async function tables(env) {
+  if (prepared.has(env)) return;
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS email_studio_connections (owner_id VARCHAR(64) PRIMARY KEY, data_cipher LONGTEXT NOT NULL, updated_at VARCHAR(32) NOT NULL)').run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS email_studio_oauth_states (state_hash VARCHAR(64) PRIMARY KEY, owner_id VARCHAR(64) NOT NULL, cookie_hash VARCHAR(64) NOT NULL, verifier_cipher TEXT NOT NULL, expires_at VARCHAR(32) NOT NULL)').run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS email_studio_sends (owner_id VARCHAR(64) NOT NULL, request_id VARCHAR(80) NOT NULL, fingerprint VARCHAR(64) NOT NULL, status VARCHAR(20) NOT NULL, outcome_json TEXT, created_at VARCHAR(32) NOT NULL, PRIMARY KEY (owner_id, request_id))').run();
+  prepared.add(env);
+}
+async function load(env, owner) {
+  const row = await env.DB.prepare('SELECT data_cipher FROM email_studio_connections WHERE owner_id = ?').bind(owner).first();
+  return { record: row ? await openEmailSecret(row.data_cipher, env, owner) : {}, cipher: row?.data_cipher || '' };
+}
+async function save(env, owner, record, expected = null) {
+  const cipher = await sealEmailSecret(record, env, owner);
+  if (expected !== null) {
+    const result = await env.DB.prepare('UPDATE email_studio_connections SET data_cipher = ?, updated_at = ? WHERE owner_id = ? AND data_cipher = ?').bind(cipher,new Date().toISOString(),owner,expected).run();
+    if (result.meta.changes !== 1) throw new MailError(409,'Gmail connection changed. Reopen Email Studio before continuing.');
+  } else await env.DB.prepare('INSERT INTO email_studio_connections (owner_id, data_cipher, updated_at) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE data_cipher = VALUES(data_cipher), updated_at = VALUES(updated_at)').bind(owner,cipher,new Date().toISOString()).run();
+  return cipher;
+}
+async function bodyJson(request, limit = 16 * 1024 * 1024) {
+  if (request.headers.get('Content-Type')?.split(';')[0] !== 'application/json') throw new MailError(415,'JSON input required.');
+  if (Number(request.headers.get('Content-Length') || 0) > limit) throw new MailError(413,'Email is too large. Use smaller images.');
+  const reader = request.body?.getReader(); if (!reader) throw new MailError(400,'Request body required.');
+  const chunks=[];let length=0;
+  while (true) { const {done,value}=await reader.read(); if(done)break; length+=value.length; if(length>limit){await reader.cancel();throw new MailError(413,'Email is too large. Use smaller images.');} chunks.push(value); }
+  try { const data=JSON.parse(Buffer.concat(chunks).toString('utf8')); if(!data||Array.isArray(data)||typeof data!=='object')throw Error();return data; }
+  catch { throw new MailError(400,'Invalid JSON input.'); }
+}
+async function google(env, url, { data, token, form = false } = {}) {
+  const headers = {};
+  if(token)headers.Authorization='Bearer '+token;
+  if(data)headers['Content-Type']=form?'application/x-www-form-urlencoded':'application/json';
+  let response;
+  try { response = await (env.EMAIL_STUDIO_FETCH || fetch)(url, { method:data?'POST':'GET',headers,body:data?(form?new URLSearchParams(data).toString():JSON.stringify(data)):undefined, signal:AbortSignal.timeout(45000),redirect:'error' }); }
+  catch { throw new MailError(502,'Google could not be reached. If sending, check Gmail Sent before retrying.'); }
+  if(!response.ok)throw new MailError(response.status===401?401:502,'Google refused this request. Check your connection, Gmail API setup and account limits. If sending, check Gmail Sent before retrying.');
+  try { return await response.json(); } catch { throw new MailError(502,'Google did not return a usable response. Check Gmail Sent before retrying.'); }
+}
+const bindingCookie = (value, age) => `mr_email_oauth=${value}; Path=${BASE}/oauth/callback; HttpOnly; Secure; SameSite=Lax; Max-Age=${age}`;
+function cookie(request,name) { const value=request.headers.get('Cookie')?.split(';').map(x=>x.trim()).find(x=>x.startsWith(name+'='));return value?.slice(name.length+1)||''; }
+async function status(env,owner) {
+  let storageReady=true,error='';try{material(env);}catch(e){storageReady=false;error=e.message;}
+  const record=storageReady?(await load(env,owner)).record:{};
+  return { configured:Boolean(record.client_id),connected:Boolean(record.refresh_token&&record.email),email:record.refresh_token?record.email:'',storage:'encrypted server storage',storage_ready:storageReady,error,daily_limit:Number(env.EMAIL_STUDIO_DAILY_LIMIT)||20 };
+}
+
+export function buildHostedEmail(input, expectedSender) {
+  if(!validEmail(input.recipient)||!validEmail(input.sender)||input.sender.toLowerCase()!==expectedSender.toLowerCase())throw new MailError(400,'Use one valid recipient and the connected Gmail address as sender.');
+  for(const key of ['subject','sender_name'])if(typeof input[key]!=='string'||!input[key].trim()||input[key].length>500||/[\r\n\0]/.test(input[key]))throw new MailError(400,'Subject and sender name are required and must be single lines.');
+  if(typeof input.html!=='string'||!input.html.trim()||typeof input.text!=='string'||input.text.length>100000)throw new MailError(400,'HTML email and plain text are required.');
+  if(/<(script|iframe|form|object|embed)\b/i.test(input.html)||/\bon[a-z]+\s*=/i.test(input.html)||/(?:src|href)=["'](?:file:|http:|assets\/)/i.test(input.html))throw new MailError(400,'Use safe HTTPS or embedded images and remove active/local content.');
+  const attachments=[];
+  const html=input.html.replace(/src="data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=\r\n]+)"/g,(_,type,data)=>{
+    const raw=Buffer.from(data.replace(/\s/g,''),'base64');
+    const valid=type==='png'?raw.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):type==='jpeg'?raw.subarray(0,3).equals(Buffer.from([255,216,255])):raw.subarray(0,4).toString()==='RIFF'&&raw.subarray(8,12).toString()==='WEBP';
+    if(!valid||raw.length>5*1024*1024)throw new MailError(400,'An uploaded image is invalid or exceeds 5 MB.');
+    const id='image-'+attachments.length+'@mrgraphar';attachments.push({type,raw,id});return `src="cid:${id}"`;
+  });
+  if(/src=["']data:/i.test(html))throw new MailError(400,'Unsupported embedded image. Use PNG, JPEG or WebP.');
+  const boundary='mr-'+crypto.randomUUID(),alternative=boundary+'-alt';
+  const encoded=s=>{const words=[];let word='';for(const char of s){if(Buffer.byteLength(word+char)>42){words.push(word);word='';}word+=char;}if(word)words.push(word);return words.map(value=>'=?UTF-8?B?'+Buffer.from(value).toString('base64')+'?=').join('\r\n ');};
+  const b64=value=>Buffer.from(value).toString('base64').match(/.{1,76}/g)?.join('\r\n')||'';
+  const lines=[`From: ${encoded(input.sender_name)} <${input.sender}>`,`To: ${input.recipient}`,`Subject: ${encoded(input.subject)}`,`Date: ${new Date().toUTCString()}`,`Message-ID: <${crypto.randomUUID()}@mrgraphar.com>`,'MIME-Version: 1.0',`Content-Type: multipart/related; boundary="${boundary}"`,'',`--${boundary}`,`Content-Type: multipart/alternative; boundary="${alternative}"`,'',`--${alternative}`,'Content-Type: text/plain; charset=UTF-8','Content-Transfer-Encoding: base64','',b64(input.text),`--${alternative}`,'Content-Type: text/html; charset=UTF-8','Content-Transfer-Encoding: base64','',b64(html),`--${alternative}--`];
+  for(const a of attachments)lines.push(`--${boundary}`,`Content-Type: image/${a.type}`,`Content-ID: <${a.id}>`,`Content-Disposition: inline; filename="image.${a.type}"`,'Content-Transfer-Encoding: base64','',b64(a.raw));
+  lines.push(`--${boundary}--`,'');return Buffer.from(lines.join('\r\n'));
+}
+
+export async function handleEmailStudio(request,env,auth) {
+  try {
+    if(auth?.role!=='admin')return json({error:'Administrator access is required.'},403);
+    const url=new URL(request.url),origin=emailStudioOrigin(env),owner=String(auth.userId);
+    if(url.origin!==origin)throw new MailError(403,'Open Email Studio on the configured HTTPS Office website.');
+    if(!['GET','HEAD'].includes(request.method)&&request.headers.get('Origin')!==origin)throw new MailError(403,'Same-origin Office request required.');
+    await tables(env);
+    if(url.pathname===BASE+'/status'&&request.method==='GET')return json({gmail:await status(env,owner)});
+    if(request.method!=='POST')return json({error:'Method not allowed.'},405);
+    const data=await bodyJson(request,url.pathname===BASE+'/send'?16*1024*1024:50000);
+    material(env);
+    if(url.pathname===BASE+'/config') {
+      const config=data.web;
+      if(!config||typeof config.client_id!=='string'||!config.client_id.endsWith('.apps.googleusercontent.com')||typeof config.client_secret!=='string'||config.client_secret.length<8||config.client_secret.length>500)throw new MailError(400,'Import OAuth JSON for a Web application from Google Cloud, not Desktop OAuth JSON.');
+      const redirect=origin+BASE+'/oauth/callback';
+      if(!Array.isArray(config.redirect_uris)||!config.redirect_uris.includes(redirect))throw new MailError(400,'Add this exact authorized redirect URI in Google Cloud: '+redirect);
+      const current=await load(env,owner);if(current.record.refresh_token)throw new MailError(409,'Disconnect Gmail before replacing its configuration.');
+      await save(env,owner,{client_id:config.client_id,client_secret:config.client_secret});
+      return json({gmail:await status(env,owner)});
+    }
+    if(url.pathname===BASE+'/oauth/start') {
+      const {record}=await load(env,owner);if(!record.client_id)throw new MailError(409,'Import your Web application OAuth JSON first.');
+      const state=random(),bind=random(),verifier=random()+random();
+      await env.DB.prepare('DELETE FROM email_studio_oauth_states WHERE owner_id = ? OR expires_at < ?').bind(owner,new Date().toISOString()).run();
+      await env.DB.prepare('INSERT INTO email_studio_oauth_states (state_hash, owner_id, cookie_hash, verifier_cipher, expires_at) VALUES (?, ?, ?, ?, ?)').bind(await hash(state),owner,await hash(bind),await sealEmailSecret({verifier,config_cipher:(await load(env,owner)).cipher},env,owner),new Date(Date.now()+600000).toISOString()).run();
+      const authUrl=new URL('https://accounts.google.com/o/oauth2/v2/auth');
+      authUrl.search=new URLSearchParams({client_id:record.client_id,redirect_uri:origin+BASE+'/oauth/callback',response_type:'code',scope:'openid email '+SCOPE,state,code_challenge:Buffer.from(await crypto.subtle.digest('SHA-256',encoder.encode(verifier))).toString('base64url'),code_challenge_method:'S256',access_type:'offline',prompt:'consent'}).toString();
+      return json({auth_url:authUrl.href},200,{'Set-Cookie':bindingCookie(bind,600)});
+    }
+    if(url.pathname===BASE+'/disconnect') {
+      await env.DB.prepare('DELETE FROM email_studio_connections WHERE owner_id = ?').bind(owner).run();
+      await env.DB.prepare('DELETE FROM email_studio_oauth_states WHERE owner_id = ?').bind(owner).run();
+      return json({gmail:await status(env,owner)});
+    }
+    if(url.pathname===BASE+'/send')return await send(request,env,owner,data);
+    return json({error:'Not found.'},404);
+  }catch(error){return json({error:error instanceof MailError?error.message:'Email Studio could not complete the request. If sending, check Gmail Sent before retrying.'},error instanceof MailError?error.status:500);}
+}
+
+export async function handleEmailCallback(request,env) {
+  try {
+    const url=new URL(request.url),origin=emailStudioOrigin(env);if(url.origin!==origin)throw new MailError(403,'Wrong Office origin.');
+    const state=url.searchParams.get('state')||'';if(!/^[A-Za-z0-9_-]{40,100}$/.test(state))throw new MailError(400,'Invalid sign-in state.');
+    await tables(env);
+    const row=await env.DB.prepare('SELECT * FROM email_studio_oauth_states WHERE state_hash = ?').bind(await hash(state)).first();
+    if(!row||row.expires_at<new Date().toISOString()||row.cookie_hash!==await hash(cookie(request,'mr_email_oauth')))throw new MailError(400,'Sign-in expired or browser binding did not match. Start Connect Gmail again.');
+    const owner=row.owner_id;
+    const activeAdmin=await env.DB.prepare("SELECT id FROM users WHERE id = ? AND role = 'admin' AND active = 1").bind(owner).first();
+    if(!activeAdmin)throw new MailError(403,'Office administrator is no longer active.');
+    const consumed=await env.DB.prepare('DELETE FROM email_studio_oauth_states WHERE state_hash = ? AND cookie_hash = ?').bind(row.state_hash,row.cookie_hash).run();
+    if(consumed.meta.changes!==1)throw new MailError(400,'Sign-in was already used.');
+    if(url.searchParams.has('error'))throw new MailError(400,'Google permission was not granted.');
+    const code=url.searchParams.get('code');if(!code||code.length>10000)throw new MailError(400,'Missing authorization code.');
+    const pending=await openEmailSecret(row.verifier_cipher,env,owner),current=await load(env,owner);
+    if(current.cipher!==pending.config_cipher)throw new MailError(409,'Gmail configuration changed during sign-in.');
+    const tokens=await google(env,'https://oauth2.googleapis.com/token',{form:true,data:{code,client_id:current.record.client_id,client_secret:current.record.client_secret,redirect_uri:origin+BASE+'/oauth/callback',grant_type:'authorization_code',code_verifier:pending.verifier}});
+    if(!tokens.access_token||!tokens.refresh_token||!tokens.scope?.split(' ').includes(SCOPE))throw new MailError(400,'Offline access and Gmail sending permission are required. Reconnect Gmail.');
+    const identity=await google(env,'https://openidconnect.googleapis.com/v1/userinfo',{token:tokens.access_token});
+    if(identity.email_verified!==true||!validEmail(identity.email))throw new MailError(400,'Google did not provide a verified email identity.');
+    await save(env,owner,{...current.record,email:identity.email,access_token:tokens.access_token,refresh_token:tokens.refresh_token,expires_at:Date.now()+Number(tokens.expires_in||3600)*1000},current.cipher);
+    return new Response('<!doctype html><html lang="en"><meta charset="utf-8"><title>Gmail connected</title><body><h1>Gmail connected</h1><p>Close this tab and return to Office Email Studio. No email has been sent.</p><a href="'+origin+'">Return to Office</a></body></html>',{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'",'Set-Cookie':bindingCookie('',0)}});
+  }catch(error){return new Response('Gmail was not connected. '+(error instanceof MailError?error.message:'Return to Office and try Connect Gmail again.'),{status:error instanceof MailError?error.status:500,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','Set-Cookie':bindingCookie('',0)}});}
+}
+
+async function send(request,env,owner,data) {
+  if(!/^[a-f0-9-]{36}$/i.test(data.request_id||''))throw new MailError(400,'Invalid send request.');
+  const current=await load(env,owner),record=current.record;
+  if(!record.refresh_token||!record.email)throw new MailError(409,'Connect Gmail first.');
+  const mime=buildHostedEmail(data,record.email);
+  const fingerprint=await hash(JSON.stringify([data.sender,data.recipient,data.subject,data.html,data.text]));
+  const previous=await env.DB.prepare('SELECT * FROM email_studio_sends WHERE owner_id = ? AND request_id = ?').bind(owner,data.request_id).first();
+  if(previous){if(previous.fingerprint!==fingerprint)throw new MailError(409,'This send request changed. Review again.');if(previous.outcome_json){const outcome=JSON.parse(previous.outcome_json);return json(outcome.body,outcome.code);}throw new MailError(409,'Sending is already in progress or uncertain. Check Gmail Sent; do not retry.');}
+  const since=new Date();since.setUTCHours(0,0,0,0);
+  const total=await env.DB.prepare("SELECT COUNT(*) AS total FROM email_studio_sends WHERE owner_id = ? AND created_at >= ? AND status IN ('pending','accepted','unknown')").bind(owner,since.toISOString()).first();
+  if(Number(total?.total||0)>=Number(env.EMAIL_STUDIO_DAILY_LIMIT||20))throw new MailError(429,'Daily safety limit reached. Ask the administrator before increasing it.');
+  try{await env.DB.prepare('INSERT INTO email_studio_sends (owner_id, request_id, fingerprint, status, outcome_json, created_at) VALUES (?, ?, ?, ?, ?, ?)').bind(owner,data.request_id,fingerprint,'pending',null,new Date().toISOString()).run();}
+  catch{throw new MailError(409,'This email may already be processing. Check Gmail Sent before trying again.');}
+  let result,code=200,sendStatus='accepted';
+  try{
+    let token=record.access_token;
+    if(!token||record.expires_at<Date.now()+60000){
+      const refreshed=await google(env,'https://oauth2.googleapis.com/token',{form:true,data:{client_id:record.client_id,client_secret:record.client_secret,refresh_token:record.refresh_token,grant_type:'refresh_token'}});
+      if(!refreshed.access_token)throw new MailError(401,'Gmail authorization expired. Reconnect Gmail.');
+      token=refreshed.access_token;
+      await save(env,owner,{...record,access_token:token,expires_at:Date.now()+Number(refreshed.expires_in||3600)*1000},current.cipher);
+    }
+    const accepted=await google(env,'https://gmail.googleapis.com/gmail/v1/users/me/messages/send',{token,data:{raw:mime.toString('base64url')}});
+    if(!accepted.id)throw new MailError(502,'Gmail did not confirm sending. Check Sent before retrying.');
+    result={status:'accepted',message_id:accepted.id,message:'Gmail accepted the email for sending. Inbox delivery is not confirmed.'};
+  }catch(error){code=error instanceof MailError?error.status:502;sendStatus='unknown';result={status:'unknown',error:error instanceof MailError?error.message:'Sending status is unknown. Check Gmail Sent before retrying.'};}
+  await env.DB.prepare('UPDATE email_studio_sends SET status = ?, outcome_json = ? WHERE owner_id = ? AND request_id = ?').bind(sendStatus,JSON.stringify({code,body:result}),owner,data.request_id).run();
+  return json(result,code);
+}

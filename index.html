@@ -10,6 +10,7 @@
     <title>MR GRAPHAR | Employee Time Tracker</title>
     <link rel="icon" type="image/png" href="assets/mr-graphar-logo.png" />
     <link rel="stylesheet" href="styles.css?v=20260916-39" />
+    <link rel="stylesheet" href="email-office.css?v=20261024" />
   </head>
   <body class="booting">
     <div class="app-loading" id="appLoading" role="status" aria-live="polite">
@@ -76,6 +77,7 @@
               <summary title="Communication"><span class="nav-symbol"><i data-lucide="messages-square"></i></span><span>Communication</span><span class="communication-notification-badge" data-communication-notification-badge hidden>0</span><i class="nav-group-chevron" data-lucide="chevron-down"></i></summary>
               <div class="admin-nav-group-items">
                 <button class="nav-item requests-nav-item" data-view="requests" title="Requests"><span class="nav-symbol"><i data-lucide="inbox"></i></span><span>Requests</span><span class="request-notification-badge" data-request-notification-badge hidden>0</span></button>
+                <button class="nav-item" data-view="emailstudio" title="Email Studio"><span class="nav-symbol"><i data-lucide="mail"></i></span><span>Email Studio</span></button>
                 <button class="nav-item complaints-nav-item" data-view="complaints" title="Complaints"><span class="nav-symbol"><i data-lucide="message-square-warning"></i></span><span>Complaints</span><span class="complaint-notification-badge" data-complaint-notification-badge hidden>0</span></button>
               </div>
             </details>
@@ -450,6 +452,9 @@
             </section>
           </section>
 
+          <section class="view" id="emailstudioView">
+            <iframe id="emailStudioFrame" class="email-studio-office-frame" title="MR Graphar Email Studio" referrerpolicy="same-origin" allow="clipboard-write"></iframe>
+          </section>
           <section class="view" id="subscriptionsView">
             <div class="business-heading">
               <div><p class="eyebrow">SHARED OFFICE TOOLS</p><h2>Subscription Access</h2><p>Approved login access for Adobe, ChatGPT, Magnific and other office services.</p></div>
@@ -664,6 +669,6 @@
     </div>
     <div class="toast" id="toast" role="status"></div>
     <script src="lucide.min.js?v=20260720-25"></script>
-    <script src="app.js?v=20261010-office-only"></script>
+    <script src="app.js?v=20261024-email-studio"></script>
   </body>
 </html>

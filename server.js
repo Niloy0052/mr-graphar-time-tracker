@@ -13,6 +13,9 @@ const env = {
   CAPTURE_INTERVAL_MINUTES: Number(process.env.CAPTURE_INTERVAL_MINUTES || 20),
   BOOTSTRAP_ADMIN_PASSWORD: process.env.BOOTSTRAP_ADMIN_PASSWORD || "",
   CREDENTIALS_ENCRYPTION_KEY: process.env.CREDENTIALS_ENCRYPTION_KEY || [process.env.MYSQL_DATABASE, process.env.MYSQL_USER, process.env.MYSQL_PASSWORD, "mr-graphar-credentials-v1"].filter(Boolean).join("|"),
+  EMAIL_STUDIO_ENCRYPTION_KEY: process.env.EMAIL_STUDIO_ENCRYPTION_KEY || "",
+  EMAIL_STUDIO_ORIGIN: process.env.EMAIL_STUDIO_ORIGIN || "https://office.mrgraphar.com",
+  EMAIL_STUDIO_DAILY_LIMIT: Number(process.env.EMAIL_STUDIO_DAILY_LIMIT || 20),
 };
 
 const server = createServer(async (incoming, outgoing) => {

@@ -1,5 +1,6 @@
 import { applyAttendanceAutomationResponse, applyDueAttendanceAutomation, getAttendanceAutomationPrompt, isActivelyWorking, sanitizeAutomation } from "./attendance-automation.js";
 import { handleLeadRequests } from "./lead-generation.js";
+import { handleEmailStudio, handleEmailCallback } from "./email-studio.js";
 
 const COOKIE_NAME = "mr_graphar_session";
 // Keep the office web dashboard signed in on trusted devices. The previous
@@ -60,6 +61,18 @@ export default {
         if (url.pathname.startsWith("/api/")) return json({ error: "MR GRAPHAR Office is under maintenance today. Time tracking is paused." }, 503);
         return maintenanceResponse();
       }
+      if (url.pathname === '/api/admin/email-studio/oauth/callback') return await handleEmailCallback(request, env);
+      let assetPath=url.pathname;
+      try { assetPath=decodeURIComponent(assetPath); } catch { return new Response('Bad request',{status:400}); }
+      if (assetPath === '/email-studio' || assetPath.startsWith('/email-studio/')) {
+        const auth = await authenticate(request, env);
+        if (!auth || auth.role !== 'admin') return new Response('Office administrator login required.', {status:auth?403:401,headers:{'Cache-Control':'no-store','Content-Type':'text/plain; charset=utf-8'}});
+        if (assetPath === '/email-studio') return Response.redirect(url.origin+'/email-studio/',302);
+        const asset=await env.ASSETS.fetch(request),headers=new Headers(asset.headers);
+        headers.set('Cache-Control','private, no-store');headers.set('X-Content-Type-Options','nosniff');headers.set('X-Frame-Options','SAMEORIGIN');headers.set('Referrer-Policy','same-origin');
+        headers.set('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; frame-src 'self' about:; frame-ancestors 'self'; base-uri 'self'; form-action 'self'");
+        return new Response(asset.body,{status:asset.status,headers});
+      }
       if (url.pathname.startsWith("/api/")) return await handleApi(request, env, url);
       const response = await env.ASSETS.fetch(request);
       return withSecurityHeaders(response);
@@ -102,6 +115,11 @@ async function handleApi(request, env, url) {
 
   const auth = await authenticate(request, env);
   if (!auth) return json({ error: "Please log in again." }, 401, { "Set-Cookie": clearCookie() });
+
+  if(url.pathname==='/api/admin/email-studio'||url.pathname.startsWith('/api/admin/email-studio/')) {
+    requireAdmin(auth);
+    return handleEmailStudio(request,env,auth);
+  }
 
   if (url.pathname === "/api/admin/lead-requests" || url.pathname.startsWith("/api/admin/lead-requests/")) {
     requireAdmin(auth);
