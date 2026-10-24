@@ -52,7 +52,7 @@ setTimeout(()=>refreshSendHistory(),1200);
 setInterval(()=>refreshSendHistory(),120000);
 $('direct-send').onclick=async()=>{
   if(preparing||sending)return;
-  preparing=true;reviewedMessage=null;$('confirm-direct').hidden=true;
+  preparing=true;reviewedMessage=null;sendDialog.classList.remove('send-complete');$('direct-title').textContent='Send this email through Gmail';$('send-confirm-note').hidden=false;$('done-direct').hidden=true;$('confirm-direct').hidden=true;
   $('send-summary').textContent='';sendDialog.showModal();
   sendStatus('Checking Gmail connection… No email has been sent.');
   try{
@@ -82,7 +82,9 @@ $('confirm-direct').onclick=async()=>{
   try{
     const result=await officeMailAction('/send',{...reviewedMessage,request_id:lastRequest});
     if(result.status!=='accepted')throw Error('Sending was not confirmed. Check Gmail Sent before retrying.');
-    sendStatus('Gmail accepted this email for sending to '+reviewedMessage.recipient+'. Inbox delivery is not confirmed. Message ID: '+result.message_id,'success');
+    const recipient=reviewedMessage.recipient;sendDialog.classList.add('send-complete');$('direct-title').textContent='Email sent successfully';$('send-summary').textContent='Sent to '+recipient+'\n'+new Date().toLocaleString();$('send-confirm-note').hidden=true;$('confirm-direct').hidden=true;$('done-direct').hidden=false;
+    sendStatus('Your email was handed to Gmail successfully. It should normally arrive shortly. You can track replies in Email History.','success');
   }catch(error){sendStatus((error.message||'Sending is uncertain.')+' Check Gmail Sent and Sending history before trying again.','error');}
   finally{sending=false;$('close-direct').disabled=false;reviewedMessage=null;}
 };
+$('done-direct').onclick=()=>sendDialog.close();
