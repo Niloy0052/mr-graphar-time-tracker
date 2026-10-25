@@ -14,7 +14,11 @@ const outreachTemplates={
   followup:{subject:'Following up on my listing suggestion',intro_text:'Hi {{first_name}}, I’m following up on the visual suggestion I sent regarding the {{product_name}} listing.',offer_text:'If this is relevant to your current priorities, I would be glad to send the concise recommendation.',offer_note:'If not, no response is necessary.'}
 };
 for(const button of document.querySelectorAll('[data-template]'))button.onclick=()=>{
+  if(button.dataset.template==='followup'){
+    $('history-filter').value='followup';showCrmView('tracker');renderHistory();toast('Open a follow-up item and reply inside the existing Gmail conversation.');return;
+  }
   const selected=outreachTemplates[button.dataset.template];if(!selected)return;
-  state={...state,...selected};dirty=true;draw();render();showCrmView('compose');toast('Template applied. Personalize the client details before sending.');
+  const fill=value=>String(value).replace(/\{\{(first_name|brand_name|product_name|category|sender_name|studio_name)\}\}/g,(_,key)=>key==='first_name'?(state.first_name||state.brand_name+' team'):(state[key]||''));
+  state={...state,...selected,subject:fill(selected.subject)};dirty=true;draw();render();showCrmView('compose');toast('Template applied. Personalize the client details before sending.');
 };
 showCrmView('overview');
