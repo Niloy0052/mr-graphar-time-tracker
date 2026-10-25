@@ -38,8 +38,14 @@ The Office view is organized as a small outreach CRM: Overview, Compose, Outreac
 
 The coordinated Before/After visual email template remains available and contains no tracking pixels. Its wording is restrained and the sender must replace generic brand/product placeholders, add a factual listing observation and keep the subject concise before sending. These checks improve quality but cannot guarantee inbox placement; sender reputation, recipient engagement and the Gmail/Workspace account's authentication still determine delivery.
 
+The CRM uses a shared responsive visual system in `email-studio/crm.css`, separate from the exported email design. Overview cards open filtered outreach, the tracker shows recipient/subject/date/status, and Conversations has a searchable two-pane inbox (list/detail with a back button on small screens). Templates are retained, including visual Before/After messages. Review & send appears only in Compose.
+
+Background sync preserves expanded tracker editors and focused draft text. In-memory reply drafts also survive switching conversations, but not a page reload. Conversation loads use a request guard to prevent slow responses replacing a newer selection. `Not checked` means reply status was unavailable or not included in the current sync; it is not treated as a confirmed absence of replies. Overview counts cover recent studio history, not all-time Gmail totals.
+
 ## Verification
 
 `npm run test:email-studio` uses a fake database and mocked Google endpoints: no emails are sent and no live tokens are used. It covers role/CSRF isolation, encryption and per-owner binding, Web OAuth configuration, PKCE/browser state, one-use callback, missing credentials, MIME images, sender matching, deduplication, daily cap and disconnect. Unauthenticated direct and encoded asset routes are checked against the real worker. Production Google consent and inbox rendering require the owner's real configuration and a separately authorized test.
+
+`node scripts/test-email-crm-browser.mjs` runs optional Playwright checks using installed Chrome (`CRM_QA_BROWSER` can select another installed channel). The browser suite serves local static fixtures, intercepts all API calls and blocks external traffic and mutations. It checks five viewport widths (375–1440px), search, empty states, text escaping and draft retention. It writes screenshots to `/private/tmp/mr-graphar-crm-qa`. No production credentials or email sends are used.
 
 References: [Google Web OAuth](https://developers.google.com/identity/protocols/oauth2/web-server), [Gmail sending](https://developers.google.com/workspace/gmail/api/guides/sending).
