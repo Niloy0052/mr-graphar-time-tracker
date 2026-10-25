@@ -36,6 +36,8 @@ Send opens a persistent status dialog immediately, before connection and validat
 
 The Office view is organized as a small outreach CRM: Overview, Compose, Outreach Tracker, Conversations and Templates. The tracker supports search and filters, warns before sending to the same recipient again within seven days, marks unanswered outreach for follow-up after three days, stores optional follow-up dates and completion state, and can send a plain-text reply into the existing Gmail thread. Gmail is refreshed while the page remains open; it is not a bulk-email or guaranteed-delivery system.
 
+New outreach defaults to a compact, text-first HTML email with no tracking pixels and no large promotional CTA. Before/After visuals are optional because image-heavy cold email can look promotional and increase message size. Sending requires replacing generic brand/product placeholders, adding a factual listing observation and keeping the subject concise. These checks improve quality but cannot guarantee inbox placement; sender reputation, recipient engagement and the Gmail/Workspace account's authentication still determine delivery.
+
 ## Verification
 
 `npm run test:email-studio` uses a fake database and mocked Google endpoints: no emails are sent and no live tokens are used. It covers role/CSRF isolation, encryption and per-owner binding, Web OAuth configuration, PKCE/browser state, one-use callback, missing credentials, MIME images, sender matching, deduplication, daily cap and disconnect. Unauthenticated direct and encoded asset routes are checked against the real worker. Production Google consent and inbox rendering require the owner's real configuration and a separately authorized test.
