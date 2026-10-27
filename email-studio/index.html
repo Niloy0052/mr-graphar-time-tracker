@@ -32,13 +32,13 @@
   <div class="history-toolbar tracker-toolbar">
     <label class="crm-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input id="history-search" type="search" aria-label="Search outreach" placeholder="Search email or subject…"></label>
     <select id="history-filter" aria-label="Filter outreach"><option value="all">All outreach</option><option value="replied">Replied</option><option value="waiting">Awaiting reply</option><option value="followup">Follow-ups due</option><option value="completed">Completed</option><option value="sent">Not checked</option></select>
-    <button id="refresh-history">Sync Gmail</button><a class="link-button" href="https://mail.google.com/mail/u/0/#sent" target="_blank" rel="noopener noreferrer">Open Gmail ↗</a>
+    <button id="refresh-history">Sync replies</button><a class="link-button" href="https://mail.google.com/mail/u/0/#sent" target="_blank" rel="noopener noreferrer">Open Gmail ↗</a>
   </div>
   <div class="tracker-sync"><p id="history-result" role="status" aria-live="polite">Loading recent activity…</p></div>
   <div class="tracker-table"><div class="tracker-table-head" aria-hidden="true"><span>Recipient</span><span>Subject</span><span>Sent on</span><span>Status</span><span></span></div><ol id="send-history-list"></ol><div class="tracker-footer"><span id="history-count" role="status"></span><span>Select an email to view its thread</span></div></div>
 </section>
 <section id="conversations-panel" class="crm-panel" hidden>
-  <div class="crm-heading"><div><p class="eyebrow">CONVERSATIONS</p><h1>Client inbox</h1><p>Read replies and keep the conversation moving.</p></div><button id="conversation-sync">Sync Gmail</button></div>
+  <div class="crm-heading"><div><p class="eyebrow">CONVERSATIONS</p><h1>Client inbox</h1><p>Read replies and keep the conversation moving.</p></div><button id="conversation-sync">Sync replies</button></div>
   <p id="conversation-result" class="crm-sync-note" role="status" aria-live="polite"></p>
   <div class="conversation-shell"><aside>
     <div class="conversation-list-head"><strong>Client replies</strong><span id="conversation-count">0</span></div>

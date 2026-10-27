@@ -113,7 +113,20 @@ const smtpOwner = owner => owner+':hostinger';
 async function smtpStatus(env,owner) {
   let error='';try{material(env);}catch(e){error=e.message;}
   const {record}=error?{record:{}}:await load(env,smtpOwner(owner));
-  return {connected:Boolean(record.email&&record.password),email:record.email||'',available:typeof env.EMAIL_STUDIO_SMTP==='function',error,daily_limit:Number(env.EMAIL_STUDIO_DAILY_LIMIT)||20};
+  return {connected:Boolean(record.email&&record.password),email:record.email||'',available:typeof env.EMAIL_STUDIO_SMTP==='function',replies_enabled:Boolean(record.replies_enabled),imap_available:typeof env.EMAIL_STUDIO_IMAP==='function',error,daily_limit:Number(env.EMAIL_STUDIO_DAILY_LIMIT)||20};
+}
+
+function historyItem(row,tracking={}){
+  let outcome={};try{outcome=JSON.parse(row.outcome_json||'{}');}catch{}
+  const provider=outcome.details?.provider||outcome.body?.provider||'gmail';
+  return {request_id:row.request_id,status:row.status,created_at:row.created_at,recipient:outcome.details?.recipient||'',subject:outcome.details?.subject||'',sender:outcome.details?.sender||'',provider,message_id:outcome.body?.message_id||'',thread_id:provider==='hostinger'?'hostinger:'+row.request_id:outcome.body?.thread_id||'',error:outcome.body?.error||'',stage:tracking.stage||'contacted',followup_at:tracking.followup_at||''};
+}
+async function hostingerReplies(env,owner,rows){
+  const {record}=await load(env,smtpOwner(owner));
+  if(!record.replies_enabled||!record.email||!record.password||typeof env.EMAIL_STUDIO_IMAP!=='function')throw new MailError(409,'Open Connect Hostinger and enable read-only reply sync first.');
+  const eligible=rows.filter(row=>row.provider==='hostinger'&&row.status==='accepted'&&validEmail(row.recipient)&&row.sender.toLowerCase()===record.email.toLowerCase());
+  try{return await env.EMAIL_STUDIO_IMAP({email:record.email,password:record.password,rows:eligible});}
+  catch{throw new MailError(502,'Hostinger reply sync failed. Check IMAP access on port 993, or try again. No mailbox messages were changed.');}
 }
 
 export function buildHostedEmail(input, expectedSender) {
@@ -149,18 +162,15 @@ export async function handleEmailStudio(request,env,auth) {
       const rows=await env.DB.prepare('SELECT request_id, status, outcome_json, created_at FROM email_studio_sends WHERE owner_id = ? ORDER BY created_at DESC LIMIT 30').bind(owner).all();
       const trackingRows=await env.DB.prepare('SELECT request_id, stage, followup_at FROM email_studio_tracking WHERE owner_id = ?').bind(owner).all();
       const trackingById=new Map(trackingRows.results.map(row=>[row.request_id,row]));
-      const history=rows.results.map(row=>{
-        let outcome={};try{outcome=JSON.parse(row.outcome_json||'{}');}catch{}
-        const tracking=trackingById.get(row.request_id)||{};
-        return {request_id:row.request_id,status:row.status,created_at:row.created_at,recipient:outcome.details?.recipient||'',subject:outcome.details?.subject||'',sender:outcome.details?.sender||'',message_id:outcome.body?.message_id||'',thread_id:outcome.body?.thread_id||'',error:outcome.body?.error||'',stage:tracking.stage||'contacted',followup_at:tracking.followup_at||''};
-      });
+      const history=rows.results.map(row=>historyItem(row,trackingById.get(row.request_id)||{}));
       let tracking=false;
+      let hostingerError='';
       if(url.searchParams.get('sync')==='1'){
         const current=await load(env,owner),record=current.record;
         if(record.refresh_token&&record.email&&String(record.scopes||'').split(/\s+/).includes(READ_SCOPE)){
           const token=await accessToken(env,owner,current);tracking=true;
           await Promise.all(history.slice(0,12).map(async row=>{
-            if(!row.thread_id)return;
+            if(row.provider==='hostinger'||!row.thread_id)return;
             try{
               const thread=await google(env,'https://gmail.googleapis.com/gmail/v1/users/me/threads/'+encodeURIComponent(row.thread_id)+'?format=full',{token});
               const replies=conversation(thread,record.email).filter(message=>message.is_reply);
@@ -169,8 +179,19 @@ export async function handleEmailStudio(request,env,auth) {
             }catch{row.tracking_error=true;}
           }));
         }
+        const hostRows=history.filter(row=>row.provider==='hostinger');
+        if(hostRows.length){
+          try{
+            const results=await hostingerReplies(env,owner,hostRows);tracking=true;
+            for(const row of hostRows){
+              const result=results[row.request_id];if(!result){row.tracking_error=true;continue;}
+              const replies=result.replies||[],latest=replies.at(-1);
+              Object.assign(row,{reply_count:replies.length,last_reply_at:latest?.date||'',last_reply_from:latest?.from||'',last_reply_text:latest?.text||'',tracking_error:!result.checked,partial:Boolean(result.partial)});
+            }
+          }catch(error){hostingerError=error.message;for(const row of hostRows)row.tracking_error=true;}
+        }
       }
-      return json({history,tracking});
+      return json({history,tracking,hostinger_error:hostingerError});
     }
     if(url.pathname===BASE+'/thread'&&request.method==='GET'){
       const requestId=url.searchParams.get('request_id')||'';
@@ -178,6 +199,11 @@ export async function handleEmailStudio(request,env,auth) {
       const row=await env.DB.prepare('SELECT * FROM email_studio_sends WHERE owner_id = ? AND request_id = ?').bind(owner,requestId).first();
       if(!row)throw new MailError(404,'Email history item was not found.');
       let outcome={};try{outcome=JSON.parse(row.outcome_json||'{}');}catch{}
+      if((outcome.details?.provider||outcome.body?.provider)==='hostinger'){
+        const item=historyItem(row),result=(await hostingerReplies(env,owner,[item]))[item.request_id];
+        if(!result)throw new MailError(409,'This email has no usable Message-ID or belongs to another connected mailbox.');
+        return json({thread_id:item.thread_id,provider:'hostinger',messages:result.replies,replies:result.replies,partial:Boolean(result.partial)});
+      }
       const threadId=outcome.body?.thread_id;
       if(!threadId)throw new MailError(409,'This older email does not have Gmail conversation tracking.');
       const current=await load(env,owner),record=current.record;
@@ -197,7 +223,19 @@ export async function handleEmailStudio(request,env,auth) {
       const key=smtpOwner(owner),current=await load(env,key);
       try {await env.EMAIL_STUDIO_SMTP({email:data.email.toLowerCase(),password:data.password,verifyOnly:true});}
       catch {throw new MailError(502,'Hostinger connection failed. Check the mailbox password and server outbound port 465. No email was sent.');}
-      await save(env,key,{email:data.email.toLowerCase(),password:data.password,verified_at:new Date().toISOString()},current.cipher||null);
+      await save(env,key,{email:data.email.toLowerCase(),password:data.password,replies_enabled:current.record.email===data.email.toLowerCase()&&Boolean(current.record.replies_enabled),verified_at:new Date().toISOString()},current.cipher||null);
+      return json({hostinger:await smtpStatus(env,owner)});
+    }
+    if(url.pathname===BASE+'/hostinger/replies'){
+      if(typeof data.enabled!=='boolean')throw new MailError(400,'Choose enable or disable reply sync.');
+      const key=smtpOwner(owner),current=await load(env,key);
+      if(!current.record.email||!current.record.password)throw new MailError(409,'Connect Hostinger Email first.');
+      if(data.enabled){
+        if(typeof env.EMAIL_STUDIO_IMAP!=='function')throw new MailError(503,'IMAP is unavailable on this server.');
+        try{await env.EMAIL_STUDIO_IMAP({email:current.record.email,password:current.record.password,verifyOnly:true});}
+        catch{throw new MailError(502,'Hostinger IMAP login failed. Check mailbox credentials and outbound port 993.');}
+      }
+      await save(env,key,{...current.record,replies_enabled:data.enabled},current.cipher);
       return json({hostinger:await smtpStatus(env,owner)});
     }
     if(url.pathname===BASE+'/hostinger/disconnect') {

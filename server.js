@@ -5,6 +5,7 @@ import { createMysqlD1 } from "./src/mysql-d1.js";
 import { createStaticAssets } from "./src/static-assets.js";
 import { createCaptureStore } from "./src/capture-store.js";
 import { hostingerSmtp } from "./src/hostinger-smtp.js";
+import { hostingerImap } from "./src/hostinger-imap.js";
 
 const DB = createMysqlD1(process.env);
 const env = {
@@ -18,6 +19,7 @@ const env = {
   EMAIL_STUDIO_ORIGIN: process.env.EMAIL_STUDIO_ORIGIN || "https://office.mrgraphar.com",
   EMAIL_STUDIO_DAILY_LIMIT: Number(process.env.EMAIL_STUDIO_DAILY_LIMIT || 20),
   EMAIL_STUDIO_SMTP: hostingerSmtp,
+  EMAIL_STUDIO_IMAP: hostingerImap,
 };
 
 const server = createServer(async (incoming, outgoing) => {

@@ -9,8 +9,19 @@ for(const [value,name]of [['gmail','Gmail'],['hostinger','Hostinger Email']]){co
 providerLabel.append(providerSelect);hostingerButton.after(providerLabel);
 const hostingerDialog=document.createElement('dialog');hostingerDialog.id='hostinger-dialog';
 // Static application markup only. Never interpolate user or server data here.
-hostingerDialog.innerHTML=`<div class="dialog-top"><p class="eyebrow">HOSTINGER EMAIL</p><button id="close-hostinger" aria-label="Close Hostinger connection">×</button></div><h2>Connect Hostinger Email</h2><p id="hostinger-account"></p><p class="callout">Your mailbox password is encrypted on the Office server for your administrator account. It is sent only to this Office server and smtp.hostinger.com over TLS. Connecting checks login only; it sends no email.</p><form id="hostinger-form"><label class="field"><span class="field-label">Mailbox email</span><input id="hostinger-email" type="email" value="hello@mrgraphar.com" required autocomplete="username"></label><label class="field"><span class="field-label">Mailbox password — not your Hostinger account password</span><input id="hostinger-password" type="password" required autocomplete="off"></label><p>SMTP: smtp.hostinger.com · Port 465 · SSL/TLS</p><button id="save-hostinger" type="submit" class="primary">Connect &amp; save securely</button></form><button id="disconnect-hostinger" class="quiet" hidden>Disconnect Hostinger</button><p id="hostinger-result" role="status" aria-live="polite"></p><p class="hint">Sending still needs your confirmation. Server acceptance is not inbox delivery. SMTP may not create a Sent copy in Webmail; use Sending history. No inbox-reading access is used.</p>`;
+hostingerDialog.innerHTML=`<div class="dialog-top"><p class="eyebrow">HOSTINGER EMAIL</p><button id="close-hostinger" aria-label="Close Hostinger connection">×</button></div><h2>Connect Hostinger Email</h2><p id="hostinger-account"></p><p class="callout">Your mailbox password is encrypted on the Office server for your administrator account. It is sent only to this Office server and Hostinger mail servers over TLS. Connecting checks login only; it sends no email.</p><form id="hostinger-form"><label class="field"><span class="field-label">Mailbox email</span><input id="hostinger-email" type="email" value="hello@mrgraphar.com" required autocomplete="username"></label><label class="field"><span class="field-label">Mailbox password — not your Hostinger account password</span><input id="hostinger-password" type="password" required autocomplete="off"></label><p>SMTP: smtp.hostinger.com · Port 465 · SSL/TLS</p><button id="save-hostinger" type="submit" class="primary">Connect &amp; save securely</button></form><button id="disconnect-hostinger" class="quiet" hidden>Disconnect Hostinger</button><p id="hostinger-result" role="status" aria-live="polite"></p><p class="hint">Sending still needs your confirmation. Server acceptance is not inbox delivery. SMTP may not create a Sent copy in Webmail; use Sending history. Inbox reading is off until you explicitly enable read-only reply sync below.</p>`;
 document.body.append(hostingerDialog);
+const replySyncStatus=document.createElement('p');replySyncStatus.id='hostinger-reply-status';replySyncStatus.className='hint';
+const replySyncButton=document.createElement('button');replySyncButton.id='hostinger-reply-sync';replySyncButton.className='quiet';replySyncButton.type='button';
+hostingerDialog.append(replySyncStatus,replySyncButton);
+replySyncButton.onclick=async()=>{
+  const enabled=!HostingerConnection.replies_enabled;
+  if(enabled&&!confirm('Allow Office to read matching replies from this Hostinger mailbox INBOX using its saved password? Matching reply text will be shown in Office. Messages will not be deleted or marked as read.'))return;
+  replySyncButton.disabled=true;
+  try{const result=await officeMailAction('/hostinger/replies',{enabled});showHostingerStatus(result.hostinger);$('hostinger-result').textContent=enabled?'Read-only reply sync enabled. Open Outreach Tracker and click Sync replies.':'Reply sync disabled.';}
+  catch(error){$('hostinger-result').textContent=error.message;}
+  finally{replySyncButton.disabled=!HostingerConnection.connected||!HostingerConnection.imap_available;}
+};
 function showHostingerStatus(value){
   Object.assign(HostingerConnection,value);
   hostingerButton.textContent=value.connected?'Hostinger connected':'Connect Hostinger';
@@ -18,6 +29,10 @@ function showHostingerStatus(value){
   $('disconnect-hostinger').hidden=!value.connected;
   $('hostinger-form').hidden=Boolean(value.connected);
   $('save-hostinger').disabled=!value.available||Boolean(value.error);
+  replySyncButton.hidden=!value.connected;
+  replySyncButton.disabled=!value.connected||!value.imap_available;
+  replySyncButton.textContent=value.replies_enabled?'Disable reply sync':'Enable reply sync (read-only)';
+  replySyncStatus.textContent=value.replies_enabled?'Read-only INBOX reply sync is enabled. Original message references are used for matching.':'Inbox reading is off. Enable reply sync to show matching Hostinger replies in Office.';
   if(value.error)$('hostinger-result').textContent=value.error;
   else if(!value.available)$('hostinger-result').textContent='SMTP is unavailable on this deployment. Contact your Office administrator.';
 }

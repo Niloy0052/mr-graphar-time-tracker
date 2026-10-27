@@ -26,6 +26,14 @@ SMTP authentication success is not a deliverability test. Server acceptance is n
 
 ## Server configuration
 
+### Read-only Hostinger replies
+
+After connecting Hostinger, explicitly choose **Enable reply sync (read-only)** in the connection dialog. Existing connections default to inbox reading OFF. This verifies IMAP authentication and saves an opt-in flag in the encrypted owner-bound connection; it sends no mail. Use **Sync replies** in Outreach Tracker, or leave the visible studio open for its existing two-minute refresh. Disable reply sync or disconnect to stop Office reads.
+
+The Node adapter connects only to certificate-validated `imap.hostinger.com:993`. It opens INBOX read-only and never issues flag changes, deletes or moves. Up to 200 recent candidate messages from the current history's recipients are inspected, starting from the earliest send date (history is limited to 30 sends). Replies must reference the original RFC Message-ID, match sender/recipient addresses and postdate the send. Subject-only matching and automatic responses are excluded. Partial scans remain unconfirmed when no matching reply is found. Missing old Message-IDs, replies in other folders, changed sender addresses or missing References headers require manual Webmail review. Future SMTP sends preserve the exact raw MIME Message-ID.
+
+Only matched reply text (up to 12,000 characters each; no attachments or active HTML) is returned to the owning admin. Bodies over 1 MB require Webmail reading. Reply text is not stored in the Office database. Hostinger conversations are read-only in Office; send further responses in Hostinger Webmail. Gmail conversations retain their existing behavior. Live mailbox testing requires the owner's explicit opt-in; automated tests mock all IMAP access.
+
 - `EMAIL_STUDIO_ORIGIN`: defaults to `https://office.mrgraphar.com`. Use HTTPS. Update the OAuth redirect URI if the origin changes.
 - `EMAIL_STUDIO_ENCRYPTION_KEY`: preferably a dedicated stable random secret of at least 32 characters in Hostinger environment variables, configured **before** saving Gmail connections. When omitted, the app reuses its existing server-side `CREDENTIALS_ENCRYPTION_KEY` if that material is at least 32 characters. No keys are returned to the editor. Never change the effective key without migrating saved connections; otherwise reconnect after safely removing the unusable record.
 - `EMAIL_STUDIO_DAILY_LIMIT`: default 20 per administrator per UTC day. This is an application safety cap, not Google's account limit or an inbox-delivery guarantee. Pending and uncertain submissions count. No automatic campaign scheduling or bulk-send feature is included.

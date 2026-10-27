@@ -34,7 +34,7 @@ async function loadHistoryConversation(entry){
   if(detail.dataset.loaded||detail.dataset.loading)return;
   detail.dataset.loading='true';detail.textContent='Loading conversation…';
   try{
-    if(!row.thread_id)throw Error('Thread unavailable for this older email. You can find it in Gmail Sent.');
+    if(!row.thread_id)throw Error('Conversation tracking is unavailable for this older email. Check the sender mailbox.');
     const thread=await officeMailAction('/thread?request_id='+encodeURIComponent(row.request_id));detail.replaceChildren();
     const timeline=document.createElement('div');timeline.className='conversation-timeline';
     for(const message of thread.messages||[])timeline.append(threadMessage(message));
@@ -58,11 +58,12 @@ function renderHistory(){
       summary.onclick=async()=>{detail.hidden=!detail.hidden;summary.setAttribute('aria-expanded',String(!detail.hidden));item.classList.toggle('expanded',!detail.hidden);if(!detail.hidden)await loadHistoryConversation(entry);};
       item.append(summary,detail);
     }
-    entry.row=row;const {summary}=entry;
+    const updateReadOnlyThread=row.provider==='hostinger'&&entry.row.last_reply_at!==row.last_reply_at;
+    entry.row=row;if(updateReadOnlyThread){delete entry.detail.dataset.loaded;if(!entry.detail.hidden)loadHistoryConversation(entry);}const {summary}=entry;
     const recipient=row.recipient||'Recipient not recorded',clientName=recipient.split('@')[0];
     summary.querySelector('.tracker-client b').textContent=(clientName.trim()[0]||'?').toUpperCase();summary.querySelector('.tracker-client strong').textContent=clientName;summary.querySelector('.tracker-client small').textContent=recipient;summary.querySelector('.tracker-client small').title=recipient;
     summary.querySelector('.tracker-subject').textContent=row.subject||'No subject';summary.querySelector('.tracker-subject').title=row.subject||'No subject';summary.querySelector('.tracker-date').textContent=crmDate(row.created_at);summary.querySelector('.tracker-date').title=crmDate(row.created_at,true);
-    const kind=historyState(row),badge=summary.querySelector('.history-state');badge.textContent=statusLabel(row);badge.className='history-state '+kind;badge.title=kind==='sent'?'Gmail accepted this email. Its latest reply status has not been checked.':kind==='pending'?'Sending was not confirmed. Check Gmail Sent before retrying.':statusLabel(row);
+    const kind=historyState(row),badge=summary.querySelector('.history-state');badge.textContent=statusLabel(row);badge.className='history-state '+kind;badge.title=kind==='sent'?'The mail server accepted this email. Its latest reply status has not been checked.':kind==='pending'?'Sending was not confirmed. Investigate before retrying.':statusLabel(row);
     visible.push(entry.item);
   }
   // Keep the exact DOM nodes while polling so a focused editor and its caret survive.
@@ -102,13 +103,19 @@ function conversationActions(row){
   };
   follow.onchange=async()=>{if(follow.disabled)return;const current=currentOutreach(row),previous=current.followup_at||'';follow.disabled=true;try{await officeMailAction('/tracking',{request_id:row.request_id,stage:current.stage||'contacted',followup_at:follow.value});current.followup_at=follow.value;row.followup_at=follow.value;status.textContent=follow.value?'Follow-up date saved.':'Follow-up removed.';renderCrmSummary();renderHistory();}catch(error){follow.value=previous;status.textContent=error.message;}finally{follow.disabled=false;}};
   complete.onclick=async()=>{if(complete.disabled)return;const current=currentOutreach(row),stage=current.stage==='completed'?'contacted':'completed';complete.disabled=true;try{await officeMailAction('/tracking',{request_id:row.request_id,stage,followup_at:current.followup_at||''});current.stage=stage;row.stage=stage;complete.textContent=stage==='completed'?'Reopen outreach':'Mark completed';status.textContent=stage==='completed'?'Outreach marked completed.':'Outreach reopened.';renderCrmSummary();renderHistory();}catch(error){status.textContent=error.message;}finally{complete.disabled=false;}};
-  const controls=document.createElement('div');controls.className='conversation-controls';controls.append(send,followLabel,complete);actions.append(label,controls,status);return actions;
+  const controls=document.createElement('div');controls.className='conversation-controls';controls.append(send,followLabel,complete);actions.append(label,controls,status);
+  if(row.provider==='hostinger'){
+    label.hidden=true;send.hidden=true;
+    const link=document.createElement('a');link.href='https://mail.hostinger.com';link.target='_blank';link.rel='noopener noreferrer';link.textContent='Reply in Hostinger Webmail ↗';actions.append(link);
+    status.textContent='Hostinger replies are read-only here. Original sent bodies are not stored; send further replies in Webmail.';
+  }
+  return actions;
 }
 async function openConversation(row,selectedCard){
   selectedConversation=row.request_id;const load=++conversationLoad;
   for(const card of document.querySelectorAll('.conversation-card')){const active=card.dataset.requestId===selectedConversation;card.classList.toggle('selected',active);card.setAttribute('aria-pressed',String(active));}
   const shell=document.querySelector('.conversation-shell');if(shell)shell.classList.add('has-selection');
-  const view=$('conversation-view');view.replaceChildren();const loading=document.createElement('div');loading.className='conversation-placeholder';loading.textContent='Loading Gmail conversation…';view.append(loading);
+  const view=$('conversation-view');view.replaceChildren();const loading=document.createElement('div');loading.className='conversation-placeholder';loading.textContent='Loading conversation…';view.append(loading);
   try{
     const thread=await officeMailAction('/thread?request_id='+encodeURIComponent(row.request_id));if(load!==conversationLoad)return;view.replaceChildren();
     const header=document.createElement('div');header.className='conversation-view-head';const title=document.createElement('div'),status=document.createElement('span');const h2=document.createElement('h2'),meta=document.createElement('p');h2.textContent=row.subject||'No subject';meta.textContent=row.recipient+' · '+(thread.messages?.length||0)+' messages';title.append(h2,meta);status.textContent=statusLabel(currentOutreach(row));
@@ -122,7 +129,7 @@ function renderCrmSummary(){
   $('history-sent-count').textContent=accepted.length;$('history-replied-count').textContent=replied.length;$('history-waiting-count').textContent=waiting.length;$('history-followup-count').textContent=followup.length;
   const historyButton=$('history-send');historyButton.textContent=replied.length?'Tracker · '+replied.length+' repl'+(replied.length===1?'y':'ies'):'View tracker';historyButton.classList.toggle('has-replies',Boolean(replied.length));$('tracker-nav-badge').textContent=replied.length;$('tracker-nav-badge').hidden=!replied.length;
   const recent=$('overview-recent');recent.replaceChildren();recent.classList.toggle('empty-state',!latestHistory.length);for(const row of latestHistory.slice(0,5)){const line=document.createElement('button');line.className='activity-row';line.innerHTML='<span></span><strong></strong><small></small>';line.querySelector('span').textContent=Number(row.reply_count)>0?'↩':'✉';line.querySelector('strong').textContent=row.recipient||'Unknown recipient';line.querySelector('strong').title=row.subject||'No subject';line.querySelector('small').textContent=statusLabel(row)+' · '+crmDate(row.created_at);line.onclick=()=>{$('history-filter').value='all';$('history-search').value='';showCrmView('tracker');renderHistory();const entry=historyRows.get(row.request_id);if(entry&&entry.detail.hidden)entry.summary.click();};recent.append(line);}if(!latestHistory.length)recent.textContent='No outreach activity yet.';
-  const conversations=$('conversation-list');conversations.replaceChildren();$('conversation-count').textContent=replied.length;for(const row of replied.sort((a,b)=>new Date(b.last_reply_at||b.created_at)-new Date(a.last_reply_at||a.created_at))){const card=document.createElement('button');card.type='button';card.className='conversation-card';card.dataset.requestId=row.request_id;card.classList.toggle('selected',row.request_id===selectedConversation);card.setAttribute('aria-pressed',String(row.request_id===selectedConversation));card.innerHTML='<b></b><div><strong></strong><small></small><p></p><time></time></div>';const sender=row.last_reply_from||row.recipient,name=sender.replace(/<.*$/,'').trim()||row.recipient;card.querySelector('b').textContent=(name[0]||'?').toUpperCase();card.querySelector('strong').textContent=name;card.querySelector('strong').title=sender;card.querySelector('small').textContent=row.subject||'No subject';card.querySelector('p').textContent=(row.last_reply_text||'Open to read the conversation').replace(/\s+/g,' ').slice(0,120);card.querySelector('time').textContent=crmDate(row.last_reply_at||row.created_at,true);card.onclick=()=>openConversation(row,card);conversations.append(card);}if(!replied.length){const empty=document.createElement('p');empty.className='empty-state';empty.textContent='Replies will appear here after Gmail sync. Your sent emails are in Outreach Tracker.';conversations.append(empty);}
+  const conversations=$('conversation-list');conversations.replaceChildren();$('conversation-count').textContent=replied.length;for(const row of replied.sort((a,b)=>new Date(b.last_reply_at||b.created_at)-new Date(a.last_reply_at||a.created_at))){const card=document.createElement('button');card.type='button';card.className='conversation-card';card.dataset.requestId=row.request_id;card.classList.toggle('selected',row.request_id===selectedConversation);card.setAttribute('aria-pressed',String(row.request_id===selectedConversation));card.innerHTML='<b></b><div><strong></strong><small></small><p></p><time></time></div>';const sender=row.last_reply_from||row.recipient,name=sender.replace(/<.*$/,'').trim()||row.recipient;card.querySelector('b').textContent=(name[0]||'?').toUpperCase();card.querySelector('strong').textContent=name;card.querySelector('strong').title=sender;card.querySelector('small').textContent=row.subject||'No subject';card.querySelector('p').textContent=(row.last_reply_text||'Open to read the conversation').replace(/\s+/g,' ').slice(0,120);card.querySelector('time').textContent=crmDate(row.last_reply_at||row.created_at,true);card.onclick=()=>openConversation(row,card);conversations.append(card);}if(!replied.length){const empty=document.createElement('p');empty.className='empty-state';empty.textContent='Replies will appear here after syncing your connected mailbox. Your sent emails are in Outreach Tracker.';conversations.append(empty);}
   filterConversations();
 }
 function filterConversations(){
@@ -133,13 +140,13 @@ function filterConversations(){
 async function refreshSendHistory(){
   if(historyRefreshing)return;historyRefreshing=true;
   for(const id of ['refresh-history','conversation-sync']){$(id).disabled=true;$(id).textContent='Syncing…';}
-  $('history-result').textContent='Syncing Gmail activity…';$('history-result').dataset.kind='loading';
+  $('history-result').textContent='Syncing email replies…';$('history-result').dataset.kind='loading';
   try{
     const result=await officeMailAction('/history?sync=1');latestHistory=result.history||[];renderCrmSummary();renderHistory();
     const unchecked=latestHistory.filter(row=>historyState(row)==='sent').length;
-    $('history-result').textContent=latestHistory.length?(result.tracking?'Synced just now'+(unchecked?' · Reply status not checked for '+unchecked+' email'+(unchecked===1?'':'s'):''):'History loaded · reconnect Gmail to track replies.'):'No emails sent from this studio yet.';$('history-result').dataset.kind='success';
+    $('history-result').textContent=(latestHistory.length?(result.tracking?'Synced just now'+(unchecked?' · Reply status not checked for '+unchecked+' email'+(unchecked===1?'':'s'):''):'History loaded · enable reply sync for your sender mailbox.'):'No emails sent from this studio yet.')+(result.hostinger_error?' · '+result.hostinger_error:'');$('history-result').dataset.kind=result.hostinger_error?'error':'success';
   }catch(error){$('history-result').textContent=error.message||'Could not sync. Your current view and drafts are unchanged.';$('history-result').dataset.kind='error';}
-  finally{historyRefreshing=false;for(const id of ['refresh-history','conversation-sync']){$(id).disabled=false;$(id).textContent='Sync Gmail';}const result=$('conversation-result');if(result){result.textContent=$('history-result').textContent;result.dataset.kind=$('history-result').dataset.kind;}}
+  finally{historyRefreshing=false;for(const id of ['refresh-history','conversation-sync']){$(id).disabled=false;$(id).textContent='Sync replies';}const result=$('conversation-result');if(result){result.textContent=$('history-result').textContent;result.dataset.kind=$('history-result').dataset.kind;}}
 }
 $('history-send').onclick=()=>{showCrmView('tracker');refreshSendHistory();};
 $('refresh-history').onclick=refreshSendHistory;

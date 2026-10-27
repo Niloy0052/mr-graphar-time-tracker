@@ -14,6 +14,6 @@ export async function hostingerSmtp({email,password,raw,recipient,verifyOnly=fal
     if(!Buffer.isBuffer(raw))throw Error('MIME buffer required');
     const result=await transport.sendMail({envelope:{from:email,to:[recipient]},raw,disableFileAccess:true,disableUrlAccess:true});
     if(!result.accepted?.some(address=>String(address).toLowerCase()===recipient.toLowerCase()))throw Error('Recipient not accepted');
-    return {message_id:result.messageId || raw.toString().match(/^Message-ID: (.+)$/m)?.[1]?.trim() || 'SMTP accepted'};
+    return {message_id:raw.toString().match(/^Message-ID: (.+)$/m)?.[1]?.trim() || result.messageId || 'SMTP accepted'};
   } finally {transport.close();}
 }
