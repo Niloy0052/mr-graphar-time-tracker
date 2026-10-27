@@ -2,6 +2,8 @@
 
 ## Readable CRM workspace
 
+Brand colors are sampled from the owner's supplied JPG: blue `#0080FF` and green `#32CD33` (dominant compressed pixel colors). Blue drives navigation and actions, green marks brand/reply accents, and neutral slate surfaces replace the sage palette. Small white button labels use darker blue `#0066CC` for AA contrast; exact bright logo colors are retained as accents. The exported email template is unchanged.
+
 The October 27 redesign uses a Brevo-inspired, MR Graphar-branded shell: neutral surfaces, green accents, left navigation on desktop, a consolidated mailbox/sender disclosure, readable 13–14 px list text, quick status filters and an accessible native conversation drawer. Internal status keys and all mail APIs are unchanged; **Awaiting reply** means a checked thread has no matching reply, while **Sync needed** means reply status is not established. Neither is an inbox-delivery claim. The existing full Inbox view and draft retention remain available. On narrow screens navigation becomes a horizontal strip and the drawer fills the viewport. Office iframe minimum heights no longer force 760/1000 px nested scrolling.
 
 The exported client email template is not restyled. `workspace-crm.css` affects only the editor/CRM shell. Connection secrets, reply opt-in, admin access and explicit send confirmation are unchanged. Visual QA uses `scripts/preview-email-crm.mjs` with fabricated contacts and all account/send mutations disabled. Automated checks are included in `npm run test:email-studio`.

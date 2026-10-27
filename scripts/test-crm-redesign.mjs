@@ -10,6 +10,14 @@ const send = read('email-studio/send.js');
 const navigation = read('email-studio/crm.js');
 const backend = read('src/email-studio.js');
 
+assert.match(css,/--brand-blue:#0080ff/i,'Primary brand accent matches the supplied logo');
+assert.match(css,/--brand-green:#32cd33/i,'Secondary brand accent matches sampled logo pixels');
+assert.match(css,/--brand-action:#0066cc/i,'White-label buttons use a readable darker blue');
+const luminance=hex=>{const values=hex.match(/\w\w/g).map(pair=>parseInt(pair,16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);return values[0]*.2126+values[1]*.7152+values[2]*.0722;};
+const contrast=(a,b)=>{const values=[luminance(a),luminance(b)].sort((x,y)=>y-x);return(values[0]+.05)/(values[1]+.05);};
+assert(contrast('0066cc','ffffff')>=4.5,'Primary buttons meet AA small-text contrast');
+assert(contrast('1b6c24','e8fae8')>=4.5,'Reply status text remains readable');
+
 const styles = [...html.matchAll(/<link\b[^>]*href="([^"]+\.css(?:\?[^"]*)?)"[^>]*>/g)].map(match => match[1].split('?')[0]);
 assert.equal(styles.at(-1), 'workspace-crm.css', 'CRM redesign stylesheet must load last without changing the exported email template');
 assert.match(css, /\.crm-nav\b/, 'Navigation must be styled in the workspace stylesheet');
