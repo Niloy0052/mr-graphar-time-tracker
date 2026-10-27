@@ -13,10 +13,11 @@
     "test:attendance": "node scripts/test-attendance-automation.mjs",
     "test:captures": "node scripts/test-capture-store.mjs",
     "test:subscription-links": "node scripts/test-subscription-links.mjs",
-    "test:email-studio": "node scripts/test-email-studio.mjs && node scripts/test-email-send-ui.mjs",
+    "test:email-studio": "node scripts/test-email-studio.mjs && node scripts/test-email-send-ui.mjs && node scripts/test-hostinger-ui.mjs",
     "data:convert": "node scripts/convert-d1-export.mjs"
   },
   "dependencies": {
-    "mysql2": "^3.14.3"
+    "mysql2": "^3.14.3",
+    "nodemailer": "^10.2.1"
   }
 }

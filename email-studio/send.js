@@ -150,12 +150,12 @@ setTimeout(()=>refreshSendHistory(),1200);
 setInterval(()=>{if(!document.hidden)refreshSendHistory();},120000);
 $('direct-send').onclick=async()=>{
   if(preparing||sending)return;
-  preparing=true;reviewedMessage=null;sendDialog.classList.remove('send-complete');$('direct-title').textContent='Send this email through Gmail';$('send-confirm-note').hidden=false;$('done-direct').hidden=true;$('confirm-direct').hidden=true;
+  preparing=true;reviewedMessage=null;sendDialog.classList.remove('send-complete');$('direct-title').textContent='Send this email';$('send-confirm-note').textContent='By confirming, this email and its images will be sent through the selected connected mailbox.';$('send-confirm-note').hidden=false;$('done-direct').hidden=true;$('confirm-direct').hidden=true;
   $('send-summary').textContent='';sendDialog.showModal();
-  sendStatus('Checking Gmail connection… No email has been sent.');
+  sendStatus('Checking email connection… No email has been sent.');
   try{
-    await refreshGmail();
-    if(!GmailConnection.connected){sendStatus('Not sent. Close this window and use Connect Gmail to sign in.','error');return;}
+    const connection=typeof refreshSelectedMail==='function'?await refreshSelectedMail():(await refreshGmail(),GmailConnection);
+    if(!connection.connected){sendStatus('Not sent. Close this window and connect the selected email provider.','error');return;}
     if(!verify('send')){sendStatus('Not sent. '+$('status').textContent,'error');return;}
     const duplicate=latestHistory.find(row=>row.status==='accepted'&&row.recipient.toLowerCase()===state.recipient.toLowerCase()&&Date.now()-new Date(row.created_at).getTime()<7*86400000);if(duplicate&&!confirm('An email was already sent to this recipient within the last 7 days. Send another email anyway?')){sendStatus('Not sent. Duplicate outreach cancelled.','error');return;}
     sendStatus('Preparing images and email preview… No email has been sent.');
@@ -165,9 +165,9 @@ $('direct-send').onclick=async()=>{
       const url=new URL(src,location.href);
       if(url.origin===location.origin){const response=await fetch(url.href,{credentials:'same-origin',signal:AbortSignal.timeout(20000)});if(!response.ok)throw Error('Image could not be loaded.');image.src=await readFile(await response.blob());}
     }
-    reviewedMessage={sender:GmailConnection.email,recipient:state.recipient,sender_name:state.sender_name,subject:state.subject,html:'<!doctype html>\n'+doc.documentElement.outerHTML,text:doc.body.innerText||doc.body.textContent};
+    reviewedMessage={provider:typeof selectedMailProvider==='undefined'?'gmail':selectedMailProvider,sender:connection.email,recipient:state.recipient,sender_name:state.sender_name,subject:state.subject,html:'<!doctype html>\n'+doc.documentElement.outerHTML,text:doc.body.innerText||doc.body.textContent};
     $('send-summary').textContent=`From: ${reviewedMessage.sender}\nTo: ${reviewedMessage.recipient}\nSubject: ${reviewedMessage.subject}`;
-    sendStatus('Ready for your confirmation. Nothing sent yet. Daily safety limit: '+GmailConnection.daily_limit+'.');
+    sendStatus('Ready for your confirmation. Nothing sent yet. Daily safety limit: '+connection.daily_limit+'.');
     $('confirm-direct').hidden=false;$('confirm-direct').disabled=false;lastRequest=crypto.randomUUID();
   }catch(error){sendStatus('Not sent. '+(error.message||'Could not prepare the email. Check your Office login.'),'error');}
   finally{preparing=false;}
@@ -182,8 +182,8 @@ $('confirm-direct').onclick=async()=>{
     const result=await officeMailAction('/send',{...reviewedMessage,request_id:lastRequest});
     if(result.status!=='accepted')throw Error('Sending was not confirmed. Check Gmail Sent before retrying.');
     const recipient=reviewedMessage.recipient;sendDialog.classList.add('send-complete');$('direct-title').textContent='Email sent successfully';$('send-summary').textContent='Sent to '+recipient+'\n'+new Date().toLocaleString();$('send-confirm-note').hidden=true;$('confirm-direct').hidden=true;$('done-direct').hidden=false;
-    sendStatus('Your email was handed to Gmail successfully. It should normally arrive shortly. You can track replies in Email History.','success');
-  }catch(error){sendStatus((error.message||'Sending is uncertain.')+' Check Gmail Sent and Sending history before trying again.','error');}
+    sendStatus((reviewedMessage.provider==='hostinger'?'Hostinger':'Gmail')+' accepted this email for sending to '+reviewedMessage.recipient+'. Inbox delivery is not confirmed. Message ID: '+result.message_id,'success');
+  }catch(error){sendStatus((error.message||'Sending is uncertain.')+(reviewedMessage?.provider==='hostinger'?' Check Sending history and with the recipient before retrying. SMTP may not save a Webmail Sent copy.':' Check Gmail Sent and Sending history before trying again.'),'error');}
   finally{sending=false;$('close-direct').disabled=false;reviewedMessage=null;}
 };
 $('done-direct').onclick=()=>sendDialog.close();

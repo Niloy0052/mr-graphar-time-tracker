@@ -16,6 +16,14 @@ The editor is under `/email-studio/`. Office session authentication and administ
 
 The connection is not ready until the user supplies a real Google Cloud configuration and completes Google consent. A successful website deployment is not evidence of Gmail connection or delivery. Google testing-mode expiry, organization policies and app verification may apply.
 
+## Hostinger Email
+
+Use **Connect Hostinger** in Email Studio. The form accepts an existing `@mrgraphar.com` mailbox (default `hello@mrgraphar.com`) and that mailbox's password, not the hPanel account password. The explicit Connect & save action checks SMTP authentication without sending mail. The password is AES-GCM encrypted in an owner-bound separate connection record; Gmail configuration is preserved. Never paste passwords in chat, commit them or store them in browser storage.
+
+The Node server uses Nodemailer with a fixed `smtp.hostinger.com:465`, certificate-validated TLS, no arbitrary hosts, no filesystem/URL message sources and no SMTP debug logging. SMTP is intentionally unavailable in non-Node deployments. Hostinger outbound SMTP must be reachable from the hosting environment. Select **Send with → Hostinger Email**, then review and explicitly confirm the message. The existing shared daily cap, dedupe and private send history apply. Disconnect removes only the saved Hostinger record.
+
+SMTP authentication success is not a deliverability test. Server acceptance is not inbox delivery, and SMTP does not necessarily create a Hostinger Webmail Sent copy. Use Office Sending history; uncertain sends are never retried automatically. No live email is sent by tests or deployment. DNS/SPF/DKIM/DMARC configuration is not changed by this feature.
+
 ## Server configuration
 
 - `EMAIL_STUDIO_ORIGIN`: defaults to `https://office.mrgraphar.com`. Use HTTPS. Update the OAuth redirect URI if the origin changes.

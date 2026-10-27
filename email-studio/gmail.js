@@ -19,7 +19,7 @@ function showGmailStatus(status){
   $('google-signin').hidden=Boolean(status.connected&&status.replies_enabled);
   $('disconnect-gmail').hidden=!status.configured;
   if(status.error)$('gmail-result').textContent=status.error;
-  if(status.connected){
+  if(status.connected&&(typeof selectedMailProvider==='undefined'||selectedMailProvider==='gmail')){
     if(state.sender_email!==status.email){state.sender_email=status.email;dirty=true;draw();render();}
     const summary=$('sender-summary');if(summary)summary.textContent='From: '+status.email+' · Gmail connected';
     if(gmailPoll){clearInterval(gmailPoll);gmailPoll=null;}

@@ -118,6 +118,36 @@ env.EMAIL_STUDIO_DAILY_LIMIT=1;
 assert.equal((await handleEmailStudio(request('/send',{...payload,request_id:crypto.randomUUID()}),env,admin)).status,429);
 assert.equal((await handleEmailStudio(request('/disconnect',{}),env,admin)).status,200);
 status=await(await handleEmailStudio(request('/status'),env,admin)).json();assert.equal(status.gmail.connected,false);
+// All SMTP operations are mocked. Connecting must never submit a message.
+const smtpCalls=[];env.EMAIL_STUDIO_DAILY_LIMIT=20;
+env.EMAIL_STUDIO_SMTP=async options=>{smtpCalls.push(options);return options.verifyOnly?{verified:true}:{message_id:'smtp-test-id'};};
+const hostAdmin={role:'admin',userId:'smtp-admin'};
+const hostConfig={email:'hello@mrgraphar.com',password:'mailbox-test-password'};
+assert.equal((await handleEmailStudio(request('/hostinger/connect',hostConfig),env,employee)).status,403);
+assert.equal((await handleEmailStudio(request('/hostinger/connect',hostConfig,{Origin:'https://evil.test'}),env,hostAdmin)).status,403);
+assert.equal((await handleEmailStudio(request('/hostinger/connect',{...hostConfig,email:'wrong@example.com'}),env,hostAdmin)).status,400);
+const connectedHost=await handleEmailStudio(request('/hostinger/connect',hostConfig),env,hostAdmin);
+assert.equal(connectedHost.status,200);
+const publicHost=await connectedHost.json();assert.equal(publicHost.hostinger.email,hostConfig.email);assert.equal(publicHost.hostinger.connected,true);
+assert(!JSON.stringify(publicHost).includes(hostConfig.password));assert(!JSON.stringify([...db.connections.values()]).includes(hostConfig.password));
+assert.equal(smtpCalls.length,1);assert.equal(smtpCalls[0].verifyOnly,true);assert.equal(smtpCalls[0].raw,undefined);
+assert.equal((await(await handleEmailStudio(request('/status'),env,admin)).json()).hostinger.connected,false);
+assert.equal((await(await handleEmailStudio(request('/status'),env,hostAdmin)).json()).gmail.connected,false);
+const smtpPayload={...payload,provider:'hostinger',sender:hostConfig.email,request_id:crypto.randomUUID()};
+assert.equal((await handleEmailStudio(request('/send',{...smtpPayload,sender:'info@mrgraphar.com'}),env,hostAdmin)).status,400);
+assert.equal((await handleEmailStudio(request('/send',smtpPayload),env,hostAdmin)).status,200);
+assert.equal(smtpCalls.length,2);assert(Buffer.isBuffer(smtpCalls[1].raw));assert.equal(smtpCalls[1].recipient,payload.recipient);
+assert.equal((await handleEmailStudio(request('/send',smtpPayload),env,hostAdmin)).status,200);assert.equal(smtpCalls.length,2);
+const hostHistory=await(await handleEmailStudio(request('/history'),env,hostAdmin)).json();assert.equal(hostHistory.history[0].message_id,'smtp-test-id');
+env.EMAIL_STUDIO_SMTP=async()=>{throw Error('PRIVATE PASSWORD: '+hostConfig.password);};
+const hostFailure=await handleEmailStudio(request('/send',{...smtpPayload,request_id:crypto.randomUUID()}),env,hostAdmin);
+const failureBody=await hostFailure.json();assert.equal(failureBody.status,'unknown');assert(!JSON.stringify(failureBody).includes(hostConfig.password));
+assert.match(failureBody.error,/may not save a Webmail Sent copy/);
+const connectFailure=await handleEmailStudio(request('/hostinger/connect',hostConfig),env,hostAdmin);assert.equal(connectFailure.status,502);assert(!(await connectFailure.text()).includes(hostConfig.password));
+assert.equal((await handleEmailStudio(request('/hostinger/disconnect',{}),env,hostAdmin)).status,200);
+assert.equal((await(await handleEmailStudio(request('/status'),env,hostAdmin)).json()).hostinger.connected,false);
+assert.equal((await handleEmailStudio(request('/send',{...smtpPayload,request_id:crypto.randomUUID()}),env,hostAdmin)).status,409);
+console.log('Hostinger tests passed: admin/CSRF/owner isolation, encrypted password, no-send connection check, sender restriction, MIME, idempotency, safe failure and disconnect. SMTP mocked.');
 for(const path of ['/email-studio/','/email-studio/app.js','/%65mail-studio/app.js','/email-studio%2Fapp.js']){
  const denied=await worker.fetch(new Request(origin+path),{});assert.equal(denied.status,401,'Email assets require login: '+path);
 }
