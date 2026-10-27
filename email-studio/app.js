@@ -74,9 +74,10 @@ function readFile(file){return new Promise((resolve,reject)=>{const reader=new F
 function download(name,content,type){const href=URL.createObjectURL(new Blob([content],{type}));const a=document.createElement('a');a.href=href;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(href),15000);}
 const emailOk=s=>/^[^\s<>@,;\r\n]+@[^\s<>@,;\r\n]+\.[^\s<>@,;\r\n]+$/.test(s||'');
 function verify(mode){if(!emailOk(state.recipient)||!emailOk(state.sender_email)){toast('Enter a valid single recipient and sender email in Recipient and Sender.');return false;}
+ const demoTest=state.sample_mode===true&&state.footer_text?.startsWith('DEMO ONLY')&&/\b(demo|test)\b/i.test(state.subject);
  if(!state.subject.trim()||!state.sender_name.trim()){toast('Add a subject and sender name. Sender details are in Advanced settings.');return false;}
- if(mode==='send'&&(state.product_name==='Your product'||state.brand_name==='Your brand')){toast('Replace the placeholder brand and product details before sending.');return false;}
- if(mode==='send'&&(!state.personalized_opportunity.trim()||state.personalized_opportunity.startsWith('Add one specific'))){toast('Add one specific, factual observation about this client’s listing before sending.');return false;}
+ if(mode==='send'&&!demoTest&&(state.product_name==='Your product'||state.brand_name==='Your brand')){toast('Replace the placeholder brand and product details before sending.');return false;}
+ if(mode==='send'&&!demoTest&&(!state.personalized_opportunity.trim()||state.personalized_opportunity.startsWith('Add one specific'))){toast('Add one specific, factual observation about this client’s listing before sending. For an internal test, click Load demo test above.');return false;}
  if(state.subject.length>78){toast('Shorten the subject to 78 characters or fewer.');return false;}
  for(const key of ['logo_png_url','before_image_url','after_image_url']){if(mode==='send'&&key==='logo_png_url'&&state[key]==='assets/logo.png')continue;if(!EmailStudio.url(state[key],true)){toast('Replace demo product images with HTTPS links or uploads.');return false;}}
  for(const key of ['website_url','portfolio_url','linkedin_url','free_sample_url'])if(state[key]&&!EmailStudio.url(state[key])){toast('Use HTTPS links (or mailto for the sample CTA). Check Sender links.');return false;}

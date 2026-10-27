@@ -7,7 +7,8 @@ async function loadReadyTest(){
       const response=await fetch('assets/'+file);if(!response.ok)throw Error('Image unavailable');
       return readFile(await response.blob());
     }));
-    state={...defaults,recipient:'niloyboss703@gmail.com',subject:'MR Graphar — HTML email design test',
+    const connectedSender=window.SelectedMailConnection?.connected?window.SelectedMailConnection.email:state.sender_email;
+    state={...defaults,sender_email:connectedSender,recipient:'niloyboss703@gmail.com',subject:'MR Graphar — HTML email design test',
       brand_name:'MR Graphar Demo',first_name:'Niloy',product_name:'Blue bottle — illustrative demo',category:'Product design demonstration',
       header_label:'DESIGN DEMONSTRATION',hero_title:'A simple product photo.',hero_highlight:'A new visual direction.',
       intro_text:'Hi Niloy, this is a test of the MR Graphar HTML email design. The bottle images below are generated examples, not a real client’s Amazon listing.',
@@ -20,10 +21,10 @@ async function loadReadyTest(){
       cta_label:'Reply about this design →',portfolio_url:'https://mrgraphar.com',
       footer_text:'DEMO ONLY · Generated sample images · Not client work · Product claims in the sample artwork are unverified.',
       logo_png_url:images[0],before_image_url:images[1],after_image_url:images[2],demo:true,sample_mode:true};
-    active='client';dirty=true;draw();render();toast('Test email ready: logo, both demo images, text and your test recipient are filled. No email has been sent.');
-  }catch{toast('Could not load the demo images. Keep the local server running and try again.');}
-  finally{button.disabled=false;button.textContent='Load ready test';}
+    active='client';dirty=true;draw();render();if(typeof showCrmView==='function')showCrmView('compose');toast('Demo ready for niloyboss703@gmail.com. Review & send when ready. No email has been sent.');
+  }catch{toast('Could not load the demo images. Refresh Office and try again. Your current message was kept.');}
+  finally{button.disabled=false;button.textContent='Load demo test';}
 }
-const readyButton=document.createElement('button');readyButton.type='button';readyButton.id='ready-test';readyButton.className='quiet';readyButton.textContent='Load ready test';readyButton.onclick=loadReadyTest;
-$('import').before(readyButton);
+const readyButton=document.createElement('button');readyButton.type='button';readyButton.id='ready-test';readyButton.className='quiet';readyButton.textContent='Load demo test';readyButton.onclick=loadReadyTest;
+$('direct-send').before(readyButton);
 if(new URLSearchParams(location.search).get('sample')==='ready')loadReadyTest();
