@@ -111,6 +111,8 @@ try {
   if (trackerDraft !== 'Draft kept during background sync.') violations.push('Tracker draft was lost during background sync.');
   assert.equal(await page.evaluate(() => Boolean(window.__crmUnsafe)), false, 'Subjects must stay text, not executable markup');
 
+  await page.locator('#close-outreach').click();
+
   await show('conversations');
   await page.locator('#conversation-search').fill('Alexandra');
   assert.equal(await page.locator('.conversation-card:visible').count(),1);

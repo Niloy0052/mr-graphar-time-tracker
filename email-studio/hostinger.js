@@ -38,6 +38,8 @@ function showHostingerStatus(value){
 }
 function applyMailSender(connection){
   window.SelectedMailConnection=connection;
+  const active=$('active-mailbox');if(active)active.textContent=connection.connected?connection.email:'Mailboxes & sender';
+  const mailbox=$('sender-webmail');if(mailbox)mailbox.href=selectedMailProvider==='hostinger'?'https://mail.hostinger.com':'https://mail.google.com/mail/u/0/#sent';
   if(connection.connected&&connection.email){state.sender_email=connection.email;dirty=true;draw();render();const summary=$('sender-summary');if(summary)summary.textContent='From: '+connection.email+' · '+(selectedMailProvider==='hostinger'?'Hostinger':'Gmail');}
   if(typeof updateWorkflow==='function')updateWorkflow();
 }

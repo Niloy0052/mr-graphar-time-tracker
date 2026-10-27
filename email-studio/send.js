@@ -3,6 +3,12 @@ let sending=false,preparing=false,reviewedMessage=null,lastRequest='',historyRef
 const historyRows=new Map(),replyDrafts=new Map();
 let selectedConversation='',conversationLoad=0;
 const sendDialog=$('direct-dialog');
+const outreachDrawer=$('outreach-drawer');let drawerEntry=null;
+function closeOutreach(){
+  if(drawerEntry){drawerEntry.detail.hidden=true;drawerEntry.item.append(drawerEntry.detail);drawerEntry.summary.setAttribute('aria-expanded','false');drawerEntry.item.classList.remove('expanded');drawerEntry=null;}
+}
+$('close-outreach').onclick=()=>outreachDrawer.close();
+outreachDrawer.addEventListener('close',closeOutreach);
 function sendStatus(text,kind='info'){
   $('send-result').textContent=text;$('send-result').dataset.kind=kind;
   $('delivery-status').textContent=text;$('delivery-status').dataset.kind=kind;
@@ -21,7 +27,7 @@ function crmDate(value,includeTime=false){
 }
 function currentOutreach(row){return latestHistory.find(item=>item.request_id===row.request_id)||row;}
 function statusLabel(row){
-  return {replied:'Replied',followup:'Follow-up due',waiting:'No reply',completed:'Completed',sent:'Not checked',pending:'Unconfirmed'}[historyState(row)]||'Unknown';
+  return {replied:'Replied',followup:'Follow-up due',waiting:'Awaiting reply',completed:'Completed',sent:'Sync needed',pending:'Unconfirmed'}[historyState(row)]||'Unknown';
 }
 function threadMessage(message){
   const card=document.createElement('article');card.className='thread-message '+(message.is_reply?'incoming':'outgoing');
@@ -45,6 +51,8 @@ async function loadHistoryConversation(entry){
 }
 function renderHistory(){
   const list=$('send-history-list'),query=$('history-search').value.trim().toLowerCase(),filter=$('history-filter').value;
+  for(const button of document.querySelectorAll('[data-tracker-filter]')){const active=button.dataset.trackerFilter===filter;button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));}
+  for(const count of document.querySelectorAll('[data-filter-count]'))count.textContent=count.dataset.filterCount==='all'?latestHistory.length:latestHistory.filter(row=>historyState(row)===count.dataset.filterCount).length;
   const rows=latestHistory.filter(row=>(filter==='all'||historyState(row)===filter)&&(!query||[row.recipient,row.subject,row.sender].some(value=>String(value||'').toLowerCase().includes(query))));
   const visible=[];
   for(const row of rows){
@@ -55,7 +63,7 @@ function renderHistory(){
       summary.innerHTML='<span class="tracker-client"><b></b><span><strong></strong><small></small></span></span><span class="tracker-subject"></span><span class="tracker-date"></span><span class="history-state"></span><span class="tracker-open" aria-hidden="true">›</span>';
       detail.className='history-conversation';detail.hidden=true;detail.id='outreach-thread-'+row.request_id;summary.setAttribute('aria-controls',detail.id);summary.setAttribute('aria-expanded','false');
       entry={item,summary,detail,row};historyRows.set(row.request_id,entry);
-      summary.onclick=async()=>{detail.hidden=!detail.hidden;summary.setAttribute('aria-expanded',String(!detail.hidden));item.classList.toggle('expanded',!detail.hidden);if(!detail.hidden)await loadHistoryConversation(entry);};
+      summary.onclick=async()=>{closeOutreach();drawerEntry=entry;detail.hidden=false;summary.setAttribute('aria-expanded','true');item.classList.add('expanded');$('outreach-drawer-title').textContent=currentOutreach(entry.row).subject||'Email conversation';$('outreach-drawer-body').replaceChildren(detail);outreachDrawer.showModal();await loadHistoryConversation(entry);};
       item.append(summary,detail);
     }
     const updateReadOnlyThread=row.provider==='hostinger'&&entry.row.last_reply_at!==row.last_reply_at;
@@ -152,6 +160,7 @@ $('history-send').onclick=()=>{showCrmView('tracker');refreshSendHistory();};
 $('refresh-history').onclick=refreshSendHistory;
 $('conversation-sync').onclick=refreshSendHistory;
 $('history-search').oninput=renderHistory;$('history-filter').onchange=renderHistory;
+for(const button of document.querySelectorAll('[data-tracker-filter]'))button.onclick=()=>{$('history-filter').value=button.dataset.trackerFilter;renderHistory();};
 if($('conversation-search'))$('conversation-search').oninput=filterConversations;
 setTimeout(()=>refreshSendHistory(),1200);
 setInterval(()=>{if(!document.hidden)refreshSendHistory();},120000);

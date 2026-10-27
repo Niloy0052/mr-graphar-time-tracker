@@ -26,5 +26,5 @@ async function loadReadyTest(){
   finally{button.disabled=false;button.textContent='Load demo test';}
 }
 const readyButton=document.createElement('button');readyButton.type='button';readyButton.id='ready-test';readyButton.className='quiet';readyButton.textContent='Load demo test';readyButton.onclick=loadReadyTest;
-$('direct-send').before(readyButton);
+$('import').before(readyButton);
 if(new URLSearchParams(location.search).get('sample')==='ready')loadReadyTest();
