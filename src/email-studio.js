@@ -1,4 +1,4 @@
-// Admin-only hosted Email Studio. No SMTP/App Passwords or desktop Keychain here.
+// Admin-only hosted Email Studio. Provider secrets stay encrypted on the server.
 const BASE = '/api/admin/email-studio';
 const SEND_SCOPE = 'https://www.googleapis.com/auth/gmail.send';
 const READ_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
@@ -109,9 +109,28 @@ function conversation(thread, senderEmail) {
     text:(plainBody(message.payload)||String(message.snippet||'')).trim(),is_reply:!headerValue(message,'From').toLowerCase().includes(String(senderEmail).toLowerCase())
   })).filter(message=>message.id);
 }
+const smtpOwner = owner => owner+':hostinger';
+async function smtpStatus(env,owner) {
+  let error='';try{material(env);}catch(e){error=e.message;}
+  const {record}=error?{record:{}}:await load(env,smtpOwner(owner));
+  return {connected:Boolean(record.email&&record.password),email:record.email||'',available:typeof env.EMAIL_STUDIO_SMTP==='function',replies_enabled:Boolean(record.replies_enabled),imap_available:typeof env.EMAIL_STUDIO_IMAP==='function',error,daily_limit:Number(env.EMAIL_STUDIO_DAILY_LIMIT)||20};
+}
+
+function historyItem(row,tracking={}){
+  let outcome={};try{outcome=JSON.parse(row.outcome_json||'{}');}catch{}
+  const provider=outcome.details?.provider||outcome.body?.provider||'gmail';
+  return {request_id:row.request_id,status:row.status,created_at:row.created_at,recipient:outcome.details?.recipient||'',subject:outcome.details?.subject||'',sender:outcome.details?.sender||'',provider,message_id:outcome.body?.message_id||'',thread_id:provider==='hostinger'?'hostinger:'+row.request_id:outcome.body?.thread_id||'',error:outcome.body?.error||'',stage:tracking.stage||'contacted',followup_at:tracking.followup_at||''};
+}
+async function hostingerReplies(env,owner,rows){
+  const {record}=await load(env,smtpOwner(owner));
+  if(!record.replies_enabled||!record.email||!record.password||typeof env.EMAIL_STUDIO_IMAP!=='function')throw new MailError(409,'Open Connect Hostinger and enable read-only reply sync first.');
+  const eligible=rows.filter(row=>row.provider==='hostinger'&&row.status==='accepted'&&validEmail(row.recipient)&&row.sender.toLowerCase()===record.email.toLowerCase());
+  try{return await env.EMAIL_STUDIO_IMAP({email:record.email,password:record.password,rows:eligible});}
+  catch{throw new MailError(502,'Hostinger reply sync failed. Check IMAP access on port 993, or try again. No mailbox messages were changed.');}
+}
 
 export function buildHostedEmail(input, expectedSender) {
-  if(!validEmail(input.recipient)||!validEmail(input.sender)||input.sender.toLowerCase()!==expectedSender.toLowerCase())throw new MailError(400,'Use one valid recipient and the connected Gmail address as sender.');
+  if(!validEmail(input.recipient)||!validEmail(input.sender)||input.sender.toLowerCase()!==expectedSender.toLowerCase())throw new MailError(400,'Use one valid recipient and the connected mailbox address as sender.');
   for(const key of ['subject','sender_name'])if(typeof input[key]!=='string'||!input[key].trim()||input[key].length>500||/[\r\n\0]/.test(input[key]))throw new MailError(400,'Subject and sender name are required and must be single lines.');
   if(typeof input.html!=='string'||!input.html.trim()||typeof input.text!=='string'||input.text.length>100000)throw new MailError(400,'HTML email and plain text are required.');
   if(/<(script|iframe|form|object|embed)\b/i.test(input.html)||/\bon[a-z]+\s*=/i.test(input.html)||/(?:src|href)=["'](?:file:|http:|assets\/)/i.test(input.html))throw new MailError(400,'Use safe HTTPS or embedded images and remove active/local content.');
@@ -138,23 +157,20 @@ export async function handleEmailStudio(request,env,auth) {
     if(url.origin!==origin)throw new MailError(403,'Open Email Studio on the configured HTTPS Office website.');
     if(!['GET','HEAD'].includes(request.method)&&request.headers.get('Origin')!==origin)throw new MailError(403,'Same-origin Office request required.');
     await tables(env);
-    if(url.pathname===BASE+'/status'&&request.method==='GET')return json({gmail:await status(env,owner)});
+    if(url.pathname===BASE+'/status'&&request.method==='GET')return json({gmail:await status(env,owner),hostinger:await smtpStatus(env,owner)});
     if(url.pathname===BASE+'/history'&&request.method==='GET'){
       const rows=await env.DB.prepare('SELECT request_id, status, outcome_json, created_at FROM email_studio_sends WHERE owner_id = ? ORDER BY created_at DESC LIMIT 30').bind(owner).all();
       const trackingRows=await env.DB.prepare('SELECT request_id, stage, followup_at FROM email_studio_tracking WHERE owner_id = ?').bind(owner).all();
       const trackingById=new Map(trackingRows.results.map(row=>[row.request_id,row]));
-      const history=rows.results.map(row=>{
-        let outcome={};try{outcome=JSON.parse(row.outcome_json||'{}');}catch{}
-        const tracking=trackingById.get(row.request_id)||{};
-        return {request_id:row.request_id,status:row.status,created_at:row.created_at,recipient:outcome.details?.recipient||'',subject:outcome.details?.subject||'',sender:outcome.details?.sender||'',message_id:outcome.body?.message_id||'',thread_id:outcome.body?.thread_id||'',error:outcome.body?.error||'',stage:tracking.stage||'contacted',followup_at:tracking.followup_at||''};
-      });
+      const history=rows.results.map(row=>historyItem(row,trackingById.get(row.request_id)||{}));
       let tracking=false;
+      let hostingerError='';
       if(url.searchParams.get('sync')==='1'){
         const current=await load(env,owner),record=current.record;
         if(record.refresh_token&&record.email&&String(record.scopes||'').split(/\s+/).includes(READ_SCOPE)){
           const token=await accessToken(env,owner,current);tracking=true;
           await Promise.all(history.slice(0,12).map(async row=>{
-            if(!row.thread_id)return;
+            if(row.provider==='hostinger'||!row.thread_id)return;
             try{
               const thread=await google(env,'https://gmail.googleapis.com/gmail/v1/users/me/threads/'+encodeURIComponent(row.thread_id)+'?format=full',{token});
               const replies=conversation(thread,record.email).filter(message=>message.is_reply);
@@ -163,8 +179,19 @@ export async function handleEmailStudio(request,env,auth) {
             }catch{row.tracking_error=true;}
           }));
         }
+        const hostRows=history.filter(row=>row.provider==='hostinger');
+        if(hostRows.length){
+          try{
+            const results=await hostingerReplies(env,owner,hostRows);tracking=true;
+            for(const row of hostRows){
+              const result=results[row.request_id];if(!result){row.tracking_error=true;continue;}
+              const replies=result.replies||[],latest=replies.at(-1);
+              Object.assign(row,{reply_count:replies.length,last_reply_at:latest?.date||'',last_reply_from:latest?.from||'',last_reply_text:latest?.text||'',tracking_error:!result.checked,partial:Boolean(result.partial)});
+            }
+          }catch(error){hostingerError=error.message;for(const row of hostRows)row.tracking_error=true;}
+        }
       }
-      return json({history,tracking});
+      return json({history,tracking,hostinger_error:hostingerError});
     }
     if(url.pathname===BASE+'/thread'&&request.method==='GET'){
       const requestId=url.searchParams.get('request_id')||'';
@@ -172,6 +199,11 @@ export async function handleEmailStudio(request,env,auth) {
       const row=await env.DB.prepare('SELECT * FROM email_studio_sends WHERE owner_id = ? AND request_id = ?').bind(owner,requestId).first();
       if(!row)throw new MailError(404,'Email history item was not found.');
       let outcome={};try{outcome=JSON.parse(row.outcome_json||'{}');}catch{}
+      if((outcome.details?.provider||outcome.body?.provider)==='hostinger'){
+        const item=historyItem(row),result=(await hostingerReplies(env,owner,[item]))[item.request_id];
+        if(!result)throw new MailError(409,'This email has no usable Message-ID or belongs to another connected mailbox.');
+        return json({thread_id:item.thread_id,provider:'hostinger',messages:result.replies,replies:result.replies,partial:Boolean(result.partial)});
+      }
       const threadId=outcome.body?.thread_id;
       if(!threadId)throw new MailError(409,'This older email does not have Gmail conversation tracking.');
       const current=await load(env,owner),record=current.record;
@@ -185,6 +217,31 @@ export async function handleEmailStudio(request,env,auth) {
     if(request.method!=='POST')return json({error:'Method not allowed.'},405);
     const data=await bodyJson(request,url.pathname===BASE+'/send'?16*1024*1024:50000);
     material(env);
+    if(url.pathname===BASE+'/hostinger/connect') {
+      if(!validEmail(data.email)||!data.email.toLowerCase().endsWith('@mrgraphar.com')||typeof data.password!=='string'||data.password.length<1||data.password.length>1000||/[\r\n\0]/.test(data.password))throw new MailError(400,'Enter a valid @mrgraphar.com mailbox and its mailbox password.');
+      if(typeof env.EMAIL_STUDIO_SMTP!=='function')throw new MailError(503,'Hostinger SMTP is unavailable on this server. Use the Office Node deployment.');
+      const key=smtpOwner(owner),current=await load(env,key);
+      try {await env.EMAIL_STUDIO_SMTP({email:data.email.toLowerCase(),password:data.password,verifyOnly:true});}
+      catch {throw new MailError(502,'Hostinger connection failed. Check the mailbox password and server outbound port 465. No email was sent.');}
+      await save(env,key,{email:data.email.toLowerCase(),password:data.password,replies_enabled:current.record.email===data.email.toLowerCase()&&Boolean(current.record.replies_enabled),verified_at:new Date().toISOString()},current.cipher||null);
+      return json({hostinger:await smtpStatus(env,owner)});
+    }
+    if(url.pathname===BASE+'/hostinger/replies'){
+      if(typeof data.enabled!=='boolean')throw new MailError(400,'Choose enable or disable reply sync.');
+      const key=smtpOwner(owner),current=await load(env,key);
+      if(!current.record.email||!current.record.password)throw new MailError(409,'Connect Hostinger Email first.');
+      if(data.enabled){
+        if(typeof env.EMAIL_STUDIO_IMAP!=='function')throw new MailError(503,'IMAP is unavailable on this server.');
+        try{await env.EMAIL_STUDIO_IMAP({email:current.record.email,password:current.record.password,verifyOnly:true});}
+        catch{throw new MailError(502,'Hostinger IMAP login failed. Check mailbox credentials and outbound port 993.');}
+      }
+      await save(env,key,{...current.record,replies_enabled:data.enabled},current.cipher);
+      return json({hostinger:await smtpStatus(env,owner)});
+    }
+    if(url.pathname===BASE+'/hostinger/disconnect') {
+      await env.DB.prepare('DELETE FROM email_studio_connections WHERE owner_id = ?').bind(smtpOwner(owner)).run();
+      return json({hostinger:await smtpStatus(env,owner)});
+    }
     if(url.pathname===BASE+'/config') {
       const config=data.web;
       if(!config||typeof config.client_id!=='string'||!config.client_id.endsWith('.apps.googleusercontent.com')||typeof config.client_secret!=='string'||config.client_secret.length<8||config.client_secret.length>500)throw new MailError(400,'Import OAuth JSON for a Web application from Google Cloud, not Desktop OAuth JSON.');
@@ -265,25 +322,33 @@ export async function handleEmailCallback(request,env) {
 
 async function send(request,env,owner,data) {
   if(!/^[a-f0-9-]{36}$/i.test(data.request_id||''))throw new MailError(400,'Invalid send request.');
-  const current=await load(env,owner),record=current.record;
-  if(!record.refresh_token||!record.email)throw new MailError(409,'Connect Gmail first.');
+  const provider=data.provider||'gmail';
+  if(!['gmail','hostinger'].includes(provider))throw new MailError(400,'Choose Gmail or Hostinger.');
+  const current=await load(env,provider==='hostinger'?smtpOwner(owner):owner),record=current.record;
+  if(provider==='hostinger'&&(!record.password||!record.email||typeof env.EMAIL_STUDIO_SMTP!=='function'))throw new MailError(409,'Connect Hostinger Email first.');
+  if(provider==='gmail'&&(!record.refresh_token||!record.email))throw new MailError(409,'Connect Gmail first.');
   const mime=buildHostedEmail(data,record.email);
-  const fingerprint=await hash(JSON.stringify([data.sender,data.recipient,data.subject,data.html,data.text]));
+  const fingerprint=await hash(JSON.stringify([...(provider==='hostinger'?['hostinger']:[]),data.sender,data.recipient,data.subject,data.html,data.text]));
   const previous=await env.DB.prepare('SELECT * FROM email_studio_sends WHERE owner_id = ? AND request_id = ?').bind(owner,data.request_id).first();
   if(previous){if(previous.fingerprint!==fingerprint)throw new MailError(409,'This send request changed. Review again.');if(previous.outcome_json){const outcome=JSON.parse(previous.outcome_json);if(outcome.body)return json(outcome.body,outcome.code);}throw new MailError(409,'Sending is already in progress or uncertain. Check Gmail Sent; do not retry.');}
   const since=new Date();since.setUTCHours(0,0,0,0);
   const total=await env.DB.prepare("SELECT COUNT(*) AS total FROM email_studio_sends WHERE owner_id = ? AND created_at >= ? AND status IN ('pending','accepted','unknown')").bind(owner,since.toISOString()).first();
   if(Number(total?.total||0)>=Number(env.EMAIL_STUDIO_DAILY_LIMIT||20))throw new MailError(429,'Daily safety limit reached. Ask the administrator before increasing it.');
-  const details={recipient:data.recipient,subject:data.subject,sender:data.sender};
+  const details={recipient:data.recipient,subject:data.subject,sender:data.sender,provider};
   try{await env.DB.prepare('INSERT INTO email_studio_sends (owner_id, request_id, fingerprint, status, outcome_json, created_at) VALUES (?, ?, ?, ?, ?, ?)').bind(owner,data.request_id,fingerprint,'pending',JSON.stringify({details}),new Date().toISOString()).run();}
   catch{throw new MailError(409,'This email may already be processing. Check Gmail Sent before trying again.');}
   let result,code=200,sendStatus='accepted';
   try{
+    if(provider==='hostinger') {
+      const accepted=await env.EMAIL_STUDIO_SMTP({email:record.email,password:record.password,raw:mime,recipient:data.recipient});
+      result={status:'accepted',provider,message_id:accepted.message_id,message:'Hostinger accepted the email for sending. Inbox delivery is not confirmed.'};
+    } else {
     const token=await accessToken(env,owner,current);
     const accepted=await google(env,'https://gmail.googleapis.com/gmail/v1/users/me/messages/send',{token,data:{raw:mime.toString('base64url')}});
     if(!accepted.id)throw new MailError(502,'Gmail did not confirm sending. Check Sent before retrying.');
     result={status:'accepted',message_id:accepted.id,thread_id:accepted.threadId||'',message:'Gmail accepted the email for sending. Inbox delivery is not confirmed.'};
-  }catch(error){code=error instanceof MailError?error.status:502;sendStatus='unknown';result={status:'unknown',error:error instanceof MailError?error.message:'Sending status is unknown. Check Gmail Sent before retrying.'};}
+    }
+  }catch(error){code=error instanceof MailError?error.status:502;sendStatus='unknown';result={status:'unknown',error:provider==='hostinger'?'Hostinger sending status is unknown. Check Sending history and with the recipient before retrying; SMTP may not save a Webmail Sent copy.':error instanceof MailError?error.message:'Sending status is unknown. Check Gmail Sent before retrying.'};}
   await env.DB.prepare('UPDATE email_studio_sends SET status = ?, outcome_json = ? WHERE owner_id = ? AND request_id = ?').bind(sendStatus,JSON.stringify({code,body:result,details}),owner,data.request_id).run();
   return json(result,code);
 }

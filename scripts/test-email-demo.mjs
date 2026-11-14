@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
+const source=readFileSync(new URL('../email-studio/app.js',import.meta.url),'utf8');
+const verify=source.slice(source.indexOf('function verify(mode)'),source.indexOf("$('fields').onsubmit"));
+const base={recipient:'niloyboss703@gmail.com',sender_email:'hello@mrgraphar.com',subject:'MR Graphar demo test',sender_name:'Niloy',product_name:'Demo bottle',brand_name:'MR Graphar Demo',personalized_opportunity:'',footer_text:'DEMO ONLY · Not client work',sample_mode:true,intro_text:'This is a demonstration, not a client listing review.',logo_png_url:'assets/logo.png',before_image_url:'data:image/png;base64,test',after_image_url:'data:image/png;base64,test'};
+const context={state:{...base},emailOk:s=>/^[^@]+@[^@]+\.[^@]+$/.test(s),toast:message=>context.message=message,EmailStudio:{url:s=>s.startsWith('data:image/')||s.startsWith('https://')},confirm:()=>true};vm.createContext(context);vm.runInContext(verify,context);
+assert.equal(context.verify('send'),true,'Clearly labelled demo does not need a fake listing observation');
+context.state.sample_mode=false;assert.equal(context.verify('send'),false,'Real outreach still requires an observation');
+context.state={...base,footer_text:'Client work'};assert.equal(context.verify('send'),false,'Demo flag alone cannot bypass disclosure');
+context.state={...base,subject:'A real client offer'};assert.equal(context.verify('send'),false,'Demo subject required');
+context.state={...base,recipient:''};assert.equal(context.verify('send'),false);
+context.state={...base,before_image_url:'assets/demo-before.png'};assert.equal(context.verify('send'),false,'Unprepared bundled product images are not send-ready');
+// Exercise the actual sample loader with fake image data and no network/send.
+const nodes=new Map();const node=id=>{if(!nodes.has(id))nodes.set(id,{disabled:false,textContent:'',before(child){nodes.set(child.id,child);}});return nodes.get(id);};
+Object.assign(context,{$:node,defaults:{...base},dirty:false,active:'client',window:{SelectedMailConnection:{connected:true,email:'hello@mrgraphar.com'}},document:{createElement:()=>({})},fetch:async()=>({ok:true,blob:async()=>({})}),readFile:async()=> 'data:image/png;base64,test',draw(){},render(){},showCrmView:view=>context.view=view,URLSearchParams,location:{search:''}});
+vm.runInContext(readFileSync(new URL('../email-studio/sample.js',import.meta.url),'utf8'),context);
+await context.loadReadyTest();
+assert.equal(context.state.recipient,'niloyboss703@gmail.com');assert.equal(context.state.sender_email,'hello@mrgraphar.com');assert.equal(context.state.sample_mode,true);assert(context.state.footer_text.startsWith('DEMO ONLY'));assert.equal(context.view,'compose');assert.equal(context.verify('send'),true);
+console.log('Demo tests passed: ready sample, connected sender preserved, clear disclosures, no fake review required, real outreach safeguards retained. No email sent.');

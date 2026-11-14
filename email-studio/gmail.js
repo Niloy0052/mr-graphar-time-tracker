@@ -3,7 +3,7 @@ const OFFICE_MAIL='/api/admin/email-studio';
 const GmailConnection={connected:false,email:'',configured:false,daily_limit:20};
 let gmailPoll=null;
 async function officeMailAction(path,data){
-  const response=await fetch(OFFICE_MAIL+path,{method:data?'POST':'GET',credentials:'same-origin',headers:data?{'Content-Type':'application/json'}:{},body:data?JSON.stringify(data):undefined,cache:'no-store',signal:AbortSignal.timeout(path==='/send'?110000:20000)});
+  const response=await fetch(OFFICE_MAIL+path,{method:data?'POST':'GET',credentials:'same-origin',headers:data?{'Content-Type':'application/json'}:{},body:data?JSON.stringify(data):undefined,cache:'no-store',signal:AbortSignal.timeout(path==='/send'?110000:path.startsWith('/hostinger/')||path.startsWith('/history')||path.startsWith('/thread')?70000:20000)});
   const result=await response.json().catch(()=>({}));
   if(!response.ok)throw Error(result.error||'Office request failed. Check your administrator login.');
   return result;
@@ -19,7 +19,7 @@ function showGmailStatus(status){
   $('google-signin').hidden=Boolean(status.connected&&status.replies_enabled);
   $('disconnect-gmail').hidden=!status.configured;
   if(status.error)$('gmail-result').textContent=status.error;
-  if(status.connected){
+  if(status.connected&&(typeof selectedMailProvider==='undefined'||selectedMailProvider==='gmail')){
     if(state.sender_email!==status.email){state.sender_email=status.email;dirty=true;draw();render();}
     const summary=$('sender-summary');if(summary)summary.textContent='From: '+status.email+' · Gmail connected';
     if(gmailPoll){clearInterval(gmailPoll);gmailPoll=null;}

@@ -1,5 +1,13 @@
 # Office Email Studio
 
+## Readable CRM workspace
+
+Brand colors are sampled from the owner's supplied JPG: blue `#0080FF` and green `#32CD33` (dominant compressed pixel colors). Blue drives navigation and actions, green marks brand/reply accents, and neutral slate surfaces replace the sage palette. Small white button labels use darker blue `#0066CC` for AA contrast; exact bright logo colors are retained as accents. The exported email template is unchanged.
+
+The October 27 redesign uses a Brevo-inspired, MR Graphar-branded shell: neutral surfaces, green accents, left navigation on desktop, a consolidated mailbox/sender disclosure, readable 13–14 px list text, quick status filters and an accessible native conversation drawer. Internal status keys and all mail APIs are unchanged; **Awaiting reply** means a checked thread has no matching reply, while **Sync needed** means reply status is not established. Neither is an inbox-delivery claim. The existing full Inbox view and draft retention remain available. On narrow screens navigation becomes a horizontal strip and the drawer fills the viewport. Office iframe minimum heights no longer force 760/1000 px nested scrolling.
+
+The exported client email template is not restyled. `workspace-crm.css` affects only the editor/CRM shell. Connection secrets, reply opt-in, admin access and explicit send confirmation are unchanged. Visual QA uses `scripts/preview-email-crm.mjs` with fabricated contacts and all account/send mutations disabled. Automated checks are included in `npm run test:email-studio`.
+
 Office Admin → Marketing → Email Studio opens the editor inside the existing Office website. Attendance, tracking, subscriptions and other sections are unchanged. The old lead-generation interface remains removed.
 
 ## Hosted architecture
@@ -16,7 +24,23 @@ The editor is under `/email-studio/`. Office session authentication and administ
 
 The connection is not ready until the user supplies a real Google Cloud configuration and completes Google consent. A successful website deployment is not evidence of Gmail connection or delivery. Google testing-mode expiry, organization policies and app verification may apply.
 
+## Hostinger Email
+
+Use **Connect Hostinger** in Email Studio. The form accepts an existing `@mrgraphar.com` mailbox (default `hello@mrgraphar.com`) and that mailbox's password, not the hPanel account password. The explicit Connect & save action checks SMTP authentication without sending mail. The password is AES-GCM encrypted in an owner-bound separate connection record; Gmail configuration is preserved. Never paste passwords in chat, commit them or store them in browser storage.
+
+The Node server uses Nodemailer with a fixed `smtp.hostinger.com:465`, certificate-validated TLS, no arbitrary hosts, no filesystem/URL message sources and no SMTP debug logging. SMTP is intentionally unavailable in non-Node deployments. Hostinger outbound SMTP must be reachable from the hosting environment. Select **Send with → Hostinger Email**, then review and explicitly confirm the message. The existing shared daily cap, dedupe and private send history apply. Disconnect removes only the saved Hostinger record.
+
+SMTP authentication success is not a deliverability test. Server acceptance is not inbox delivery, and SMTP does not necessarily create a Hostinger Webmail Sent copy. Use Office Sending history; uncertain sends are never retried automatically. No live email is sent by tests or deployment. DNS/SPF/DKIM/DMARC configuration is not changed by this feature.
+
 ## Server configuration
+
+### Read-only Hostinger replies
+
+After connecting Hostinger, explicitly choose **Enable reply sync (read-only)** in the connection dialog. Existing connections default to inbox reading OFF. This verifies IMAP authentication and saves an opt-in flag in the encrypted owner-bound connection; it sends no mail. Use **Sync replies** in Outreach Tracker, or leave the visible studio open for its existing two-minute refresh. Disable reply sync or disconnect to stop Office reads.
+
+The Node adapter connects only to certificate-validated `imap.hostinger.com:993`. It opens INBOX read-only and never issues flag changes, deletes or moves. Up to 200 recent candidate messages from the current history's recipients are inspected, starting from the earliest send date (history is limited to 30 sends). Replies must reference the original RFC Message-ID, match sender/recipient addresses and postdate the send. Subject-only matching and automatic responses are excluded. Partial scans remain unconfirmed when no matching reply is found. Missing old Message-IDs, replies in other folders, changed sender addresses or missing References headers require manual Webmail review. Future SMTP sends preserve the exact raw MIME Message-ID.
+
+Only matched reply text (up to 12,000 characters each; no attachments or active HTML) is returned to the owning admin. Bodies over 1 MB require Webmail reading. Reply text is not stored in the Office database. Hostinger conversations are read-only in Office; send further responses in Hostinger Webmail. Gmail conversations retain their existing behavior. Live mailbox testing requires the owner's explicit opt-in; automated tests mock all IMAP access.
 
 - `EMAIL_STUDIO_ORIGIN`: defaults to `https://office.mrgraphar.com`. Use HTTPS. Update the OAuth redirect URI if the origin changes.
 - `EMAIL_STUDIO_ENCRYPTION_KEY`: preferably a dedicated stable random secret of at least 32 characters in Hostinger environment variables, configured **before** saving Gmail connections. When omitted, the app reuses its existing server-side `CREDENTIALS_ENCRYPTION_KEY` if that material is at least 32 characters. No keys are returned to the editor. Never change the effective key without migrating saved connections; otherwise reconnect after safely removing the unusable record.

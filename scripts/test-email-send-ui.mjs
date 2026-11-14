@@ -12,10 +12,10 @@ function setup(){
 }
 let ui=setup();ui.setConnected(false);await ui.node('direct-send').onclick();assert(ui.node('direct-dialog').open);assert.match(ui.node('send-result').textContent,/Not sent/);assert.equal(ui.calls(),0);
 ui=setup();ui.setValid(false);await ui.node('direct-send').onclick();assert.match(ui.node('send-result').textContent,/Please add product images/);assert(ui.node('confirm-direct').hidden);assert.equal(ui.calls(),0);
-ui=setup();await ui.node('direct-send').onclick();assert.match(ui.node('send-result').textContent,/Nothing sent yet/);assert.equal(ui.calls(),0);await ui.node('confirm-direct').onclick();assert.match(ui.node('direct-title').textContent,/Email sent successfully/);assert.match(ui.node('send-result').textContent,/handed to Gmail successfully/);assert.match(ui.node('delivery-status').textContent,/track replies/);assert.equal(ui.node('done-direct').hidden,false);await ui.node('confirm-direct').onclick();assert.equal(ui.calls(),1);
+ui=setup();await ui.node('direct-send').onclick();assert.match(ui.node('send-result').textContent,/Nothing sent yet/);assert.equal(ui.calls(),0);await ui.node('confirm-direct').onclick();assert.match(ui.node('direct-title').textContent,/Email sent successfully/);assert.match(ui.node('send-result').textContent,/Gmail accepted/);assert.match(ui.node('delivery-status').textContent,/delivery is not confirmed/);assert.equal(ui.node('done-direct').hidden,false);await ui.node('confirm-direct').onclick();assert.equal(ui.calls(),1);
 ui=setup();ui.context.officeMailAction=async()=>{throw Error('Connection interrupted');};await ui.node('direct-send').onclick();await ui.node('confirm-direct').onclick();assert.match(ui.node('delivery-status').textContent,/Check Gmail Sent/);
 ui=setup();await vm.runInContext('refreshSendHistory()',ui.context);const historySummary=ui.node('send-history-list').children[0].children[0];assert.equal(historySummary.querySelector('.tracker-subject').textContent.includes('<img onerror=alert(1)>'),true);assert(!historySummary.innerHTML.includes('<img onerror=alert(1)>'));
-assert.equal(historySummary.querySelector('.history-state').textContent,'Not checked');
+assert.equal(historySummary.querySelector('.history-state').textContent,'Sync needed');
 assert.equal(ui.node('history-count').textContent,'1 of 1 emails');
 assert.equal(ui.node('refresh-history').disabled,false);
 await vm.runInContext('refreshSendHistory()',ui.context);
@@ -24,3 +24,9 @@ assert.equal(vm.runInContext("historyState({status:'accepted',thread_id:'t',repl
 assert.equal(vm.runInContext("historyState({status:'accepted',thread_id:'t',reply_count:0,tracking_error:'timeout',created_at:new Date().toISOString()})",ui.context),'sent');
 assert.equal(vm.runInContext("historyState({status:'accepted',stage:'completed',reply_count:2})",ui.context),'completed');
 console.log('Send UI tests passed: immediate modal, validation feedback, disconnected state, explicit confirmation, duplicate-click guard, success, uncertain failure, safe history text. All sends mocked.');
+ui=setup();ui.context.selectedMailProvider='hostinger';ui.context.refreshSelectedMail=async()=>({connected:true,email:'hello@mrgraphar.com',daily_limit:20});
+let hostPayload;ui.context.officeMailAction=async(path,data)=>{hostPayload=data;return {status:'accepted',message_id:'smtp-id'};};
+await ui.node('direct-send').onclick();assert.match(ui.node('send-summary').textContent,/hello@mrgraphar.com/);assert.equal(hostPayload,undefined);
+await ui.node('confirm-direct').onclick();assert.equal(hostPayload.provider,'hostinger');assert.equal(hostPayload.sender,'hello@mrgraphar.com');assert.match(ui.node('delivery-status').textContent,/Hostinger accepted/);
+ui=setup();ui.context.selectedMailProvider='hostinger';ui.context.refreshSelectedMail=async()=>({connected:false});await ui.node('direct-send').onclick();assert.match(ui.node('send-result').textContent,/Not sent/);assert.equal(ui.calls(),0);
+console.log('Hostinger send UI passed: selected provider/address, explicit confirmation and disconnected-state block. No real email sent.');
