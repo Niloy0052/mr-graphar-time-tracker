@@ -370,9 +370,11 @@ function personalHours(entry, includeActive = false) {
 
 function workEndTime(entry, includeActive = false) {
   if (entry.finalOut) return entry.finalOut;
-  // Afternoon leave must not keep accumulating work after the employee left.
+  // Morning half-day leave must not stop the worked afternoon's live timer.
+  // Afternoon leave still ends at the saved morning-shift boundary.
   if (entry.attendance === "Leave") {
-    return leaveDuration(entry) === "half" && leaveSession(entry) === "afternoon" ? entry.finalOut || entry.lunchOut || "" : "";
+    if (leaveDuration(entry) !== "half") return "";
+    if (leaveSession(entry) === "afternoon") return entry.lunchOut || "";
   }
   return includeActive && entry.date === localDate() ? currentTimeValue() : "";
 }

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
 const source = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
-const names = ['personalSessions', 'canUndoEntry', 'workEndTime', 'entryHours', 'workedIntervals'];
+const names = ['personalSessions', 'canUndoEntry', 'workEndTime', 'officeHours', 'entryHours', 'workedIntervals'];
 const context = vm.createContext({
   localDate: () => '2026-09-06', currentTimeValue: () => '19:00',
   leaveDuration: e => e.leaveDuration, leaveSession: e => e.leaveSession,
@@ -23,6 +23,18 @@ assert.equal(context.entryHours({...entry, leaveDuration:'full'}, true), 0);
 assert.equal(context.entryHours({...entry, lunchOut:''}, true), 0);
 assert.equal(context.entryHours({...entry, lunchOut:'', finalOut:'12:00'}, true), 2.5, 'afternoon half-day leave keeps the completed morning shift');
 assert.equal(context.entryHours({...entry, attendance:'Present', afternoonIn:'14:00',finalOut:'17:00'}, false), 6.5);
+const afternoonShift = {date:'2026-09-06', memberId:'008T',morningIn:'14:00',lunchOut:'14:00',afternoonIn:'14:00',finalOut:'',attendance:'Leave',leaveDuration:'half',leaveSession:'morning',personalBreaks:[]};
+assert.equal(context.entryHours(afternoonShift, true), 5, 'morning half-day leave counts the live afternoon shift before checkout');
+assert.equal(context.officeHours(afternoonShift, true), 5, 'office and effective work use the same live afternoon endpoint');
+assert.equal(context.entryHours(afternoonShift, false), 0, 'live time is not added when active calculation is disabled');
+assert.equal(context.entryHours({...afternoonShift,finalOut:'18:00'}, true), 4, 'checkout freezes actual worked time');
+assert.equal(context.entryHours({...afternoonShift,personalBreaks:[{start:'15:00',end:'15:30'}]}, true), 4.5, 'completed personal breaks are excluded from half-day work');
+assert.equal(context.entryHours({...afternoonShift,personalBreaks:[{start:'18:00',end:''}]}, true), 4, 'active personal break pauses half-day work');
+assert.equal(context.entryHours({...afternoonShift,lunchOut:'16:00',afternoonIn:''}, true), 2, 'active lunch pauses half-day work');
+assert.equal(context.entryHours({...afternoonShift,date:'2026-09-05'}, true), 0, 'unfinished historical shifts do not run into today');
+assert.equal(context.entryHours({...afternoonShift,morningIn:''}, true), 0, 'half-day leave never fabricates work without check-in');
+assert.equal(context.entryHours({...afternoonShift,leaveDuration:'full'}, true), 0, 'full-day leave remains excluded');
+assert.equal(context.entryHours({...afternoonShift,attendance:'Absent'}, true), 0, 'absence remains excluded');
 assert.equal(context.canUndoEntry({...entry,lastUndo:{before:{...entry,personalBreaks:[]}}}), false);
 assert.equal(context.canUndoEntry({...entry,lastUndo:{before:{...entry,personalBreaks:[{...session,end:''}]}}}), false);
 assert.equal(context.canUndoEntry({...entry,lastUndo:{before:entry}}), true);
@@ -43,7 +55,17 @@ const employeeSaveSource = worker.slice(worker.indexOf('async function saveEmplo
 assert.match(employeeSaveSource, /morningHalfLeave/, 'morning half-day leave permits the afternoon check-in flow');
 assert.match(employeeSaveSource, /entry\.lunchOut = dhakaNow\.time/, 'afternoon check-in creates a zero-length lunch boundary');
 const adminLeaveSource = worker.slice(worker.indexOf('async function saveAdminLeave('), worker.indexOf('async function deleteAdminLeave('));
-assert.match(adminLeaveSource, /afternoonHalfEnd/, 'saving afternoon half-day leave closes and preserves the morning shift');
+const leaveApplyStart=worker.indexOf('function applyLeaveToEntry(');
+const leaveApplyEnd=worker.indexOf('\n}',leaveApplyStart)+2;
+const applyLeaveToEntry=vm.runInNewContext('('+worker.slice(leaveApplyStart,leaveApplyEnd)+')');
+const leaveOptions={leaveType:'Casual Leave',leaveDuration:'half',leaveSession:'afternoon',leaveReason:'Half day',now:'2026-09-06T07:00:00Z',fallbackEnd:'13:00'};
+assert.equal(applyLeaveToEntry({...entry,lunchOut:'12:30'},leaveOptions).finalOut,'12:30','afternoon leave preserves the saved morning endpoint');
+assert.equal(applyLeaveToEntry({...entry,lunchOut:''},leaveOptions).finalOut,'13:00','afternoon leave closes at the recorded leave time when no lunch punch exists');
+assert.equal(applyLeaveToEntry({...entry,finalOut:'12:15'},leaveOptions).finalOut,'12:15','existing checkout is never replaced');
+const morningLeave=applyLeaveToEntry(afternoonShift,{...leaveOptions,leaveSession:'morning'});
+assert.equal(morningLeave.morningIn,'14:00','morning leave preserves the worked afternoon check-in');
+assert.equal(morningLeave.finalOut,'','morning leave does not close the active worked session');
+assert.equal(context.entryHours(morningLeave,true),5,'server half-day leave records count live in the client');
 
 const overtimeContext = vm.createContext({
   DAILY_OVERTIME_THRESHOLD_HOURS: 8,
