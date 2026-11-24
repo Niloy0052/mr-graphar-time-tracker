@@ -125,8 +125,8 @@ let activeLeaveMode = "overview";
 let selectedLeaveMemberId = null;
 let activeExpenseTab = "daily";
 let activeSubscriptionServiceKey = "";
-const checkinDrafts = { work: {}, personalReason: "", lateReason: "", lunchReturnReason: "" };
-const TYPING_FOCUS_IDS = new Set(["personalReason", "lateCheckInReason", "lateLunchReturnReason", "selfWorkReport"]);
+const checkinDrafts = { work: {}, personalReason: "", lunchReturnReason: "" };
+const TYPING_FOCUS_IDS = new Set(["personalReason", "lateLunchReturnReason", "selfWorkReport"]);
 
 const el = (id) => document.getElementById(id);
 function captureTypingFocus() {
@@ -986,7 +986,7 @@ function renderWorkHero(entry, action, schedule, controls = {}) {
       <aside class="hero-side-card lunch-card ${lunchTone}"><i data-lucide="coffee"></i><span>Lunch Break</span><strong id="heroLunchValue">${lunchStatus}</strong><small>Allowed: ${formatHeroDuration(metrics.lunchLimit)}</small></aside>
     </div>
     <div class="clock-secondary-actions">${controls.undoControl || ""}</div>
-    ${controls.lateRequest || ""}${controls.lateLunchReturnRequest || ""}${controls.personalControls || ""}
+    ${controls.lateLunchReturnRequest || ""}${controls.personalControls || ""}
     <div class="daily-time-statuses">
       <article class="daily-overtime-status"><span><i data-lucide="timer-reset"></i>Overtime Balance</span><strong id="dailyOvertimeLive">${formatHeroDuration(metrics.overtime)}</strong><small>Monthly short and extra hours adjusted</small></article>
     </div>
@@ -1066,14 +1066,11 @@ function renderSelfCheckin() {
   const canStartPersonal = entry.morningIn && !entry.finalOut && !lunchActive && !activePersonal && !blocked;
   const personalControls = canStartPersonal ? `<div class="break-action-row personal-action-row"><label><span>PERSONAL OUT REASON</span><input id="personalReason" type="text" maxlength="60" placeholder="e.g. Bank, doctor, personal work" required /></label><button class="break-button" data-personal-start><i data-lucide="briefcase-business"></i> Personal Out</button></div>` : activePersonal ? `<span class="away-chip">Personal out since ${formatPunchTime(activePersonal.start)} · ${activePersonal.reason || "Personal work"}</span>` : "";
   const undoControl = canUndoEntry(entry) ? `<button class="undo-action-button" data-undo-last><i data-lucide="rotate-ccw"></i> Undo ${escapeHtml(entry.lastUndo.label || "Last Action")}</button>` : "";
-  const pendingLateRequest = workflow.requests.some((item) => item.kind === "late_checkin" && item.date_from === date && item.status === "Pending" && item.employee_id === member.id);
-  const lateRequest = checkInClosed && !officeClosed ? (pendingLateRequest ? `<div class="late-request-pending"><i data-lucide="clock-3"></i><span>Late Check-In request pending Admin approval. Personal Out will be available after check-in is approved.</span></div>` : `<div class="late-request-box"><label><span>LATE CHECK-IN REASON</span><input id="lateCheckInReason" type="text" maxlength="500" placeholder="Why are you late?" /></label><button class="secondary-button" data-late-request><i data-lucide="send"></i> Request Late Check-In</button><small>Personal Out becomes available after Admin approves your check-in.</small></div>`) : "";
   const lateLunchReturnRequest = lunchReturnLocked ? `<div class="late-request-pending"><i data-lucide="clock-3"></i><span>Lunch return is blocked right now.</span></div>` : "";
   const complete = Boolean(entry.finalOut && !blocked);
   el("nextActionCard").classList.toggle("workday-complete", complete);
-  el("nextActionCard").innerHTML = renderWorkHero(entry, action, schedule, { undoControl, lateRequest, lateLunchReturnRequest, personalControls });
+  el("nextActionCard").innerHTML = renderWorkHero(entry, action, schedule, { undoControl, lateLunchReturnRequest, personalControls });
   if (el("personalReason")) el("personalReason").value = checkinDrafts.personalReason || "";
-  if (el("lateCheckInReason")) el("lateCheckInReason").value = checkinDrafts.lateReason || "";
   if (el("lateLunchReturnReason")) el("lateLunchReturnReason").value = checkinDrafts.lunchReturnReason || "";
   el("punchGrid").innerHTML = "";
   el("selfWorkReport").value = checkinDrafts.work[draftKey] ?? entry.work ?? "";
@@ -2755,7 +2752,6 @@ function bindEvents() {
   document.addEventListener("input", (event) => {
     if (event.target?.id === "selfWorkReport" && selectedSelfMemberId) checkinDrafts.work[`${localDate()}_${selectedSelfMemberId}`] = event.target.value;
     if (event.target?.id === "personalReason") checkinDrafts.personalReason = event.target.value;
-    if (event.target?.id === "lateCheckInReason") checkinDrafts.lateReason = event.target.value;
     if (event.target?.id === "lateLunchReturnReason") checkinDrafts.lunchReturnReason = event.target.value;
     if (event.target?.dataset?.workNoteProgress) {
       const noteId = event.target.dataset.workNoteProgress;
@@ -2994,12 +2990,6 @@ function bindEvents() {
     if (adminCheckout) {
       adminCheckOutMember(adminCheckout.dataset.adminCheckout, adminCheckout.dataset.date || localDate()).catch((error) => showToast(error.message));
       return;
-    }
-    const lateRequest = event.target.closest("[data-late-request]");
-    if (lateRequest) {
-      const reason = el("lateCheckInReason")?.value.trim();
-      if (!reason) showToast("Please add a late check-in reason");
-      else sendWorkflowRequest({ kind: "late_checkin", dateFrom: localDate(), dateTo: localDate(), reason }).then(() => { checkinDrafts.lateReason = ""; showToast("Late check-in request sent"); renderSelfCheckin(); }).catch((error) => showToast(error.message));
     }
     const lunchReturnRequest = event.target.closest("[data-lunch-return-request]");
     if (lunchReturnRequest) {

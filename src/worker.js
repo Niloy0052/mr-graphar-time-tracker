@@ -1352,7 +1352,8 @@ async function createWorkflowRequest(request, env, auth) {
   if (!auth.employeeId) throw new HttpError(403, "Employee access is required.");
   const body = await readJson(request);
   const kind = cleanString(body.kind, 30);
-  if (!["correction", "late_checkin", "leave"].includes(kind)) return json({ error: "Invalid request type." }, 400);
+  if (kind === "late_checkin") return json({ error: "Late check-in requests are no longer available. Contact the administrator for a manual entry." }, 400);
+  if (!["correction", "leave"].includes(kind)) return json({ error: "Invalid request type." }, 400);
   const today = dhakaDateTime().date;
   let dateFrom = validDate(body.dateFrom) ? body.dateFrom : today;
   let dateTo = validDate(body.dateTo) ? body.dateTo : dateFrom;
@@ -1366,9 +1367,6 @@ async function createWorkflowRequest(request, env, auth) {
     if (!["morningIn", "lunchOut", "afternoonIn", "finalOut"].includes(requestType)) return json({ error: "Select the time that needs correction." }, 400);
     requestedTime = validTime(body.requestedTime) ? body.requestedTime : "";
     if (!requestedTime) return json({ error: "Enter the correct time." }, 400);
-  }
-  if (kind === "late_checkin") {
-    dateFrom = today; dateTo = today; requestType = "morningIn"; requestedTime = dhakaDateTime().time;
   }
   if (kind === "leave") {
     leaveType = cleanString(body.leaveType, 60) || "Casual Leave";
