@@ -13,6 +13,7 @@ const types = {
   ".svg": "image/svg+xml",
   ".ttf": "font/ttf",
   ".webp": "image/webp",
+  ".woff2": "font/woff2",
 };
 
 export function createStaticAssets() {

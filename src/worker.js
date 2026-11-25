@@ -75,7 +75,7 @@ export default {
       }
       if (url.pathname.startsWith("/api/")) return await handleApi(request, env, url);
       const response = await env.ASSETS.fetch(request);
-      return withSecurityHeaders(response);
+      return withSecurityHeaders(response, url);
     } catch (error) {
       console.error("Unhandled request error", error);
       return json({ error: error instanceof HttpError ? error.message : "The secure service could not complete this request." }, error instanceof HttpError ? error.status : 500);
@@ -2177,11 +2177,26 @@ function securityHeaders(extra = {}) {
     ...extra,
   };
 }
-function withSecurityHeaders(response) {
+// Static files may be cached by the browser and CDN. The HTML page is never cached,
+// so a deploy is picked up on the next load; CSS/JS carry a ?v= version that must be
+// bumped in index.html whenever they change.
+function staticCacheControl(response, url) {
+  const type = response.headers.get("Content-Type") || "";
+  if (response.status !== 200 || !url || type.startsWith("text/html")) return "";
+  if (url.searchParams.has("v")) return "public, max-age=31536000, immutable";
+  if (url.pathname.startsWith("/assets/")) return "public, max-age=604800";
+  return "public, max-age=3600";
+}
+function withSecurityHeaders(response, url) {
   const headers = new Headers(response.headers);
   Object.entries(securityHeaders()).forEach(([key, value]) => headers.set(key, value));
-  headers.set("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
-  headers.set("Pragma", "no-cache");
-  headers.set("Expires", "0");
+  const cacheControl = staticCacheControl(response, url);
+  if (cacheControl) {
+    headers.set("Cache-Control", cacheControl);
+  } else {
+    headers.set("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+    headers.set("Pragma", "no-cache");
+    headers.set("Expires", "0");
+  }
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }

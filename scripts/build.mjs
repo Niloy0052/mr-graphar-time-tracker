@@ -20,9 +20,14 @@ await Promise.all([
   cp("assets/employee-checked-out.png", "public/assets/employee-checked-out.png"),
   cp("assets/employee-personal-out.png", "public/assets/employee-personal-out.png"),
   cp("assets/poppins-400.ttf", "public/assets/poppins-400.ttf"),
+  cp("assets/poppins-400.woff2", "public/assets/poppins-400.woff2"),
   cp("assets/poppins-500.ttf", "public/assets/poppins-500.ttf"),
+  cp("assets/poppins-500.woff2", "public/assets/poppins-500.woff2"),
   cp("assets/poppins-600.ttf", "public/assets/poppins-600.ttf"),
+  cp("assets/poppins-600.woff2", "public/assets/poppins-600.woff2"),
   cp("assets/poppins-700.ttf", "public/assets/poppins-700.ttf"),
+  cp("assets/poppins-700.woff2", "public/assets/poppins-700.woff2"),
   cp("assets/poppins-800.ttf", "public/assets/poppins-800.ttf"),
+  cp("assets/poppins-800.woff2", "public/assets/poppins-800.woff2"),
 ]);
 console.log("Production assets prepared in public/");

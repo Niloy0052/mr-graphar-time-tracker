@@ -1283,7 +1283,7 @@ function renderCoverage() {
   const percent = Math.round((counts.Present / Math.max(list.length, 1)) * 100);
   el("coveragePercent").textContent = `${percent}%`;
   el("coverageDonut").style.setProperty("--coverage-angle", `${percent * 3.6}deg`);
-  const legends = [["Present", "#177447"], ["Absent", "#b33b32"], ["Leave", "#a46100"]];
+  const legends = [["Present", "#177417"], ["Absent", "#b33b32"], ["Leave", "#a46100"]];
   el("coverageLegend").innerHTML = legends.map(([name, color]) => `<div class="legend-row"><span class="legend-label"><i class="legend-dot" style="background:${color}"></i>${name}</span><strong>${counts[name]}</strong></div>`).join("");
 }
 
@@ -2453,7 +2453,7 @@ function renderComplaints() {
   el("complaintSummary").innerHTML = [["Total", complaintData.length, "messages-square"], ["Open", open, "circle-dot"], ["Urgent", urgent, "triangle-alert"], ["Solved", solved, "circle-check-big"]].map(([label, value, icon]) => `<article><i data-lucide="${icon}"></i><span>${label}</span><strong>${value}</strong></article>`).join("");
   el("complaintList").innerHTML = complaintData.length ? complaintData.map((item) => {
     const hiddenIdentity = isAdmin() && item.anonymous;
-    const member = hiddenIdentity ? { id: "", name: "Anonymous", color: "#7b8794", photo: "" } : (memberById(item.employeeId) || { id: item.employeeId, name: item.employeeName || item.employeeId, color: "#087cf7", photo: "" });
+    const member = hiddenIdentity ? { id: "", name: "Anonymous", color: "#7b8794", photo: "" } : (memberById(item.employeeId) || { id: item.employeeId, name: item.employeeName || item.employeeId, color: "#0080ff", photo: "" });
     const personName = hiddenIdentity ? "Anonymous Employee" : (isAdmin() ? (item.employeeName || member.name) : "You");
     const personCode = hiddenIdentity ? "Identity protected" : (accountCode(member) || member.id || "Employee");
     const attachment = item.hasAttachment ? `<a class="complaint-attachment-link" href="/api/complaints/${item.id}/attachment" target="_blank" rel="noopener"><i data-lucide="paperclip"></i><span><strong>${escapeHtml(item.attachmentName || "Attached file")}</strong><small>Open private attachment</small></span><i data-lucide="arrow-up-right"></i></a>` : "";
