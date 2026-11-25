@@ -491,7 +491,6 @@ function liveStatus(entry) {
   const lunch = lunchSession(entry);
   if (lunch?.start && !lunch.end) return "Lunch Break";
   if (entry.morningIn) return "Working";
-  if (checkInWindowClosed(entry)) return "Check-In Closed";
   return "Not Arrived";
 }
 
@@ -621,12 +620,6 @@ function isLateLunchReturn(entry) {
 
 function isLunchReturnLockedNow(entry) {
   return false;
-}
-
-function checkInWindowClosed(entry) {
-  const schedule = officeDay(entry?.date || localDate());
-  if (entry?.attendance === "Leave" && leaveDuration(entry) === "half" && leaveSession(entry) === "morning") return false;
-  return Boolean(entry?.date === localDate() && !entry.morningIn && (schedule.closed || minutesAt(currentTimeValue()) > minutesAt(schedule.cutoff)));
 }
 
 function punctualityStatus(entry) {
@@ -952,7 +945,7 @@ function renderWorkPolicyGrid(schedule, requiredHours) {
   return `<div class="work-policy-grid employee-policy-grid">
     <div><i data-lucide="building-2"></i><span>Office Hours</span><strong>${formatPunchTime(schedule.start)} – ${formatPunchTime(schedule.end)}</strong></div>
     <div><i data-lucide="clock-3"></i><span>Office Starts</span><strong>${formatPunchTime(schedule.start)}</strong></div>
-    <div><i data-lucide="lock-keyhole"></i><span>Check-in Closes</span><strong>${formatPunchTime(schedule.cutoff)}</strong></div>
+    <div><i data-lucide="log-in"></i><span>Check-in Access</span><strong>Any time</strong></div>
     <div><i data-lucide="briefcase-business"></i><span>Required Work</span><strong>${pad(requiredHours)} Effective Hours</strong></div>
   </div>`;
 }
@@ -1051,7 +1044,6 @@ function renderSelfCheckin() {
   const personalBreaks = personalSessions(entry);
   const activePersonal = personalBreaks.findLast((item) => !item.end);
   const blocked = entry.attendance === "Absent" || (entry.attendance === "Leave" && leaveDuration(entry) !== "half");
-  const checkInClosed = checkInWindowClosed(entry);
   let action = { label: "Check In", detail: "Start your shift", attr: 'data-punch="morningIn"', icon: "log-in" };
   if (!entry.morningIn && entry.attendance === "Leave" && leaveDuration(entry) === "half" && leaveSession(entry) === "morning") action = { label: "Check In (Afternoon)", detail: "Start after morning half-day leave", attr: 'data-punch="morningIn"', icon: "log-in" };
   if (entry.morningIn && !entry.finalOut && activePersonal) action = { label: "Return", detail: "Return from personal work", attr: "data-personal-end", icon: "corner-up-left" };
@@ -1062,7 +1054,6 @@ function renderSelfCheckin() {
   else if (entry.finalOut) action = { label: "Complete", detail: "Workday completed", attr: "disabled", icon: "circle-check" };
   if (blocked) action = { label: entry.attendance, detail: "No time tracking today", attr: "disabled", icon: "ban" };
   else if (officeClosed) action = { label: "Office Closed", detail: schedule.name, attr: "disabled", icon: "calendar-off" };
-  else if (checkInClosed) action = { label: "Check-In Closed", detail: "Ask admin for a manual entry", attr: "disabled", icon: "lock-keyhole" };
   const canStartPersonal = entry.morningIn && !entry.finalOut && !lunchActive && !activePersonal && !blocked;
   const personalControls = canStartPersonal ? `<div class="break-action-row personal-action-row"><label><span>PERSONAL OUT REASON</span><input id="personalReason" type="text" maxlength="60" placeholder="e.g. Bank, doctor, personal work" required /></label><button class="break-button" data-personal-start><i data-lucide="briefcase-business"></i> Personal Out</button></div>` : activePersonal ? `<span class="away-chip">Personal out since ${formatPunchTime(activePersonal.start)} · ${activePersonal.reason || "Personal work"}</span>` : "";
   const undoControl = canUndoEntry(entry) ? `<button class="undo-action-button" data-undo-last><i data-lucide="rotate-ccw"></i> Undo ${escapeHtml(entry.lastUndo.label || "Last Action")}</button>` : "";
@@ -1092,11 +1083,6 @@ async function markPunch(key) {
   const morningHalfLeave = entry.attendance === "Leave" && leaveDuration(entry) === "half" && leaveSession(entry) === "morning";
   if (key === "morningIn" && schedule.closed && !morningHalfLeave) {
     showToast(`${schedule.name}. Time tracking is closed today.`);
-    renderSelfCheckin();
-    return;
-  }
-  if (key === "morningIn" && !morningHalfLeave && minutesAt(currentTimeValue()) > minutesAt(schedule.cutoff)) {
-    showToast(`Check In closed at ${formatPunchTime(schedule.cutoff)}. Please contact the administrator.`);
     renderSelfCheckin();
     return;
   }

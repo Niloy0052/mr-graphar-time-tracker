@@ -394,7 +394,7 @@
               <div><h2>Office Team & Accounts</h2><p>Manage employee names, joining dates, birth dates, profile photos and individual passwords.</p></div>
               <div class="settings-row"><div class="normal-hours"><span>Normal daily hours</span><input type="number" id="normalHours" min="1" max="24" step="0.5" /><b>hours</b></div><div class="normal-hours"><span>Office start</span><input type="time" id="officeStart" /></div><div class="normal-hours"><span>Office end</span><input type="time" id="officeEnd" /></div></div>
             </div>
-            <section class="panel attendance-policy"><i data-lucide="clock-alert"></i><div><strong>Attendance timing rules</strong><p>Office hours are 9:00 AM to 7:00 PM, and employee Check In closes at 9:20 AM. Work time starts from the employee's actual Check In time. Lunch break is 1 hour 20 minutes and work time remains paused during the break.</p></div></section>
+            <section class="panel attendance-policy"><i data-lucide="clock-alert"></i><div><strong>Attendance timing rules</strong><p>Employees can Check In at any time on an open office day. Work time starts from the actual Check In time, and late arrival is recorded separately. Lunch break is 1 hour 20 minutes and work time remains paused during the break.</p></div></section>
             <section class="panel admin-security-panel">
               <div><p class="eyebrow">ADMIN SECURITY</p><h3>Change Admin Password</h3><p>Use at least 8 characters and keep it private.</p></div>
               <label class="field"><span>Admin password</span><input type="password" id="adminPasswordInput" minlength="8" autocomplete="new-password" /></label>
@@ -674,6 +674,6 @@
     </div>
     <div class="toast" id="toast" role="status"></div>
     <script src="lucide.min.js?v=20260720-25"></script>
-    <script src="app.js?v=20261124-remove-late-request"></script>
+    <script src="app.js?v=20261125-anytime-checkin"></script>
   </body>
 </html>

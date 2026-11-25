@@ -671,7 +671,6 @@ async function saveState(request, env, auth) {
     if (auth.role === "employee" && entry.date === dhakaNow.date && entry.morningIn && !existingTodayEntry?.morningIn) {
       const officeDay = await resolveOfficeDay(env, dhakaNow.date);
       if (officeDay.closed) throw new HttpError(403, `${officeDay.name}. Time tracking is closed today.`);
-      if (timeToMinutes(dhakaNow.time) > timeToMinutes(officeDay.checkInCutoff)) throw new HttpError(403, `Employee Check In closed at ${formatTimeLabel(officeDay.checkInCutoff)}. Please contact the administrator for a manual entry.`);
       entry.morningIn = dhakaNow.time;
     }
     statements.push(env.DB.prepare(`INSERT INTO entries (date, member_id, data_json, updated_at) VALUES (?, ?, ?, ?)
@@ -705,7 +704,6 @@ async function saveEmployeeEntry(request, env, auth) {
     const officeDay = await resolveOfficeDay(env, dhakaNow.date);
     const morningHalfLeave = previous.attendance === "Leave" && previous.leaveDuration === "half" && previous.leaveSession === "morning";
     if (officeDay.closed && !morningHalfLeave) throw new HttpError(403, `${officeDay.name}. Time tracking is closed today.`);
-    if (!morningHalfLeave && timeToMinutes(dhakaNow.time) > timeToMinutes(officeDay.checkInCutoff)) throw new HttpError(403, `Employee Check In closed at ${formatTimeLabel(officeDay.checkInCutoff)}. Please contact the administrator for a manual entry.`);
     entry.morningIn = dhakaNow.time;
     if (morningHalfLeave) {
       entry.attendance = "Leave";
