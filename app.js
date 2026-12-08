@@ -3663,4 +3663,24 @@ async function initializeApp() {
   setInterval(pollAttendanceAutomation, 10000);
 }
 
-initializeApp();
+function showStartupFailure(error) {
+  console.error("Office workspace startup failed", error);
+  const loading = el("appLoading");
+  if (!loading) return;
+  loading.hidden = false;
+  const spinner = loading.querySelector("i");
+  if (spinner) spinner.hidden = true;
+  const message = loading.querySelector("span");
+  if (message) message.textContent = "The workspace could not start. Please retry. Your saved attendance has not been deleted.";
+  if (!el("startupRetry")) {
+    const retry = document.createElement("button");
+    retry.id = "startupRetry";
+    retry.type = "button";
+    retry.className = "primary-button";
+    retry.textContent = "Retry loading";
+    retry.addEventListener("click", () => window.location.reload());
+    loading.append(retry);
+  }
+}
+
+initializeApp().catch(showStartupFailure);
