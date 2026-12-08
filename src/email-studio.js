@@ -41,6 +41,7 @@ async function tables(env) {
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS email_studio_oauth_states (state_hash VARCHAR(64) PRIMARY KEY, owner_id VARCHAR(64) NOT NULL, cookie_hash VARCHAR(64) NOT NULL, verifier_cipher TEXT NOT NULL, expires_at VARCHAR(32) NOT NULL)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS email_studio_sends (owner_id VARCHAR(64) NOT NULL, request_id VARCHAR(80) NOT NULL, fingerprint VARCHAR(64) NOT NULL, status VARCHAR(20) NOT NULL, outcome_json TEXT, created_at VARCHAR(32) NOT NULL, PRIMARY KEY (owner_id, request_id))').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS email_studio_tracking (owner_id VARCHAR(64) NOT NULL, request_id VARCHAR(80) NOT NULL, stage VARCHAR(20) NOT NULL, followup_at VARCHAR(32), updated_at VARCHAR(32) NOT NULL, PRIMARY KEY (owner_id, request_id))').run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS email_studio_leads (owner_id VARCHAR(64) NOT NULL, lead_id VARCHAR(40) NOT NULL, email VARCHAR(254) NOT NULL, position INT NOT NULL DEFAULT 0, status VARCHAR(16) NOT NULL, request_id VARCHAR(80), data_json TEXT NOT NULL, updated_at VARCHAR(32) NOT NULL, PRIMARY KEY (owner_id, lead_id))').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS email_studio_replies (owner_id VARCHAR(64) NOT NULL, request_id VARCHAR(80) NOT NULL, parent_request_id VARCHAR(80) NOT NULL, outcome_json TEXT, created_at VARCHAR(32) NOT NULL, PRIMARY KEY (owner_id, request_id))').run();
   prepared.add(env);
 }
@@ -159,7 +160,7 @@ export async function handleEmailStudio(request,env,auth) {
     await tables(env);
     if(url.pathname===BASE+'/status'&&request.method==='GET')return json({gmail:await status(env,owner),hostinger:await smtpStatus(env,owner)});
     if(url.pathname===BASE+'/history'&&request.method==='GET'){
-      const rows=await env.DB.prepare('SELECT request_id, status, outcome_json, created_at FROM email_studio_sends WHERE owner_id = ? ORDER BY created_at DESC LIMIT 30').bind(owner).all();
+      const rows=await env.DB.prepare('SELECT request_id, status, outcome_json, created_at FROM email_studio_sends WHERE owner_id = ? ORDER BY created_at DESC LIMIT 500').bind(owner).all();
       const trackingRows=await env.DB.prepare('SELECT request_id, stage, followup_at FROM email_studio_tracking WHERE owner_id = ?').bind(owner).all();
       const trackingById=new Map(trackingRows.results.map(row=>[row.request_id,row]));
       const history=rows.results.map(row=>historyItem(row,trackingById.get(row.request_id)||{}));
@@ -179,7 +180,7 @@ export async function handleEmailStudio(request,env,auth) {
             }catch{row.tracking_error=true;}
           }));
         }
-        const hostRows=history.filter(row=>row.provider==='hostinger');
+        const hostRows=history.filter(row=>row.provider==='hostinger').slice(0,60);
         if(hostRows.length){
           try{
             const results=await hostingerReplies(env,owner,hostRows);tracking=true;
@@ -193,6 +194,7 @@ export async function handleEmailStudio(request,env,auth) {
       }
       return json({history,tracking,hostinger_error:hostingerError});
     }
+    if(url.pathname===BASE+'/leads'&&request.method==='GET')return json({leads:await listLeads(env,owner)});
     if(url.pathname===BASE+'/thread'&&request.method==='GET'){
       const requestId=url.searchParams.get('request_id')||'';
       if(!/^[a-f0-9-]{36}$/i.test(requestId))throw new MailError(400,'Invalid history item.');
@@ -215,7 +217,8 @@ export async function handleEmailStudio(request,env,auth) {
       return json({thread_id:threadId,messages,replies:messages.filter(message=>message.is_reply)});
     }
     if(request.method!=='POST')return json({error:'Method not allowed.'},405);
-    const data=await bodyJson(request,url.pathname===BASE+'/send'?16*1024*1024:50000);
+    const data=await bodyJson(request,url.pathname===BASE+'/send'?16*1024*1024:url.pathname===BASE+'/leads/import'?2*1024*1024:50000);
+    if(url.pathname.startsWith(BASE+'/leads/'))return await leadAction(env,owner,url.pathname.slice((BASE+'/leads/').length),data);
     material(env);
     if(url.pathname===BASE+'/hostinger/connect') {
       if(!validEmail(data.email)||!data.email.toLowerCase().endsWith('@mrgraphar.com')||typeof data.password!=='string'||data.password.length<1||data.password.length>1000||/[\r\n\0]/.test(data.password))throw new MailError(400,'Enter a valid @mrgraphar.com mailbox and its mailbox password.');
@@ -350,5 +353,67 @@ async function send(request,env,owner,data) {
     }
   }catch(error){code=error instanceof MailError?error.status:502;sendStatus='unknown';result={status:'unknown',error:provider==='hostinger'?'Hostinger sending status is unknown. Check Sending history and with the recipient before retrying; SMTP may not save a Webmail Sent copy.':error instanceof MailError?error.message:'Sending status is unknown. Check Gmail Sent before retrying.'};}
   await env.DB.prepare('UPDATE email_studio_sends SET status = ?, outcome_json = ? WHERE owner_id = ? AND request_id = ?').bind(sendStatus,JSON.stringify({code,body:result,details}),owner,data.request_id).run();
+  if(LEAD_ID.test(data.lead_id||'')){
+    try{await env.DB.prepare('UPDATE email_studio_leads SET status = ?, request_id = ?, updated_at = ? WHERE owner_id = ? AND lead_id = ?').bind(sendStatus==='accepted'?'sent':'uncertain',data.request_id,new Date().toISOString(),owner,data.lead_id).run();}catch{}
+  }
   return json(result,code);
+}
+
+/* Lead list: imported rows that pre-fill Compose. Stored per administrator. */
+const LEAD_ID=/^[a-f0-9-]{36}$/i;
+const LEAD_FIELDS=['email','brand','first_name','product','category','country','score','website','phone','note','observation'];
+const LEAD_STATUSES=['new','sent','skipped','replied','uncertain'];
+function cleanLead(input={}){
+  const lead={};
+  for(const key of LEAD_FIELDS){
+    const value=input[key];
+    const text=typeof value==='string'||typeof value==='number'?String(value).replace(/[\0\r]/g,'').trim():'';
+    lead[key]=text.slice(0,['note','observation'].includes(key)?2000:300);
+  }
+  lead.email=lead.email.toLowerCase();
+  return lead;
+}
+function leadRow(row){
+  let data={};try{data=JSON.parse(row.data_json||'{}');}catch{}
+  return {...cleanLead(data),email:row.email,lead_id:row.lead_id,status:row.status,request_id:row.request_id||'',position:Number(row.position)||0,updated_at:row.updated_at};
+}
+async function listLeads(env,owner){
+  const rows=await env.DB.prepare('SELECT lead_id, email, position, status, request_id, data_json, updated_at FROM email_studio_leads WHERE owner_id = ? ORDER BY position ASC LIMIT 2000').bind(owner).all();
+  return rows.results.map(leadRow);
+}
+async function leadAction(env,owner,action,data){
+  const now=new Date().toISOString();
+  if(action==='import'){
+    if(!Array.isArray(data.leads)||!data.leads.length)throw new MailError(400,'No leads found in this file.');
+    if(data.leads.length>1000)throw new MailError(400,'Import up to 1,000 leads at a time.');
+    const existing=await listLeads(env,owner);
+    if(existing.length+data.leads.length>2000)throw new MailError(400,'The lead list is limited to 2,000 leads. Delete old leads first.');
+    const seen=new Set(existing.map(lead=>lead.email));
+    let position=existing.reduce((max,lead)=>Math.max(max,lead.position),0),added=0,duplicates=0,invalid=0;
+    for(const input of data.leads){
+      const lead=cleanLead(input);
+      if(!validEmail(lead.email)){invalid++;continue;}
+      if(seen.has(lead.email)){duplicates++;continue;}
+      seen.add(lead.email);position++;added++;
+      await env.DB.prepare('INSERT INTO email_studio_leads (owner_id, lead_id, email, position, status, request_id, data_json, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(owner,crypto.randomUUID(),lead.email,position,'new','',JSON.stringify(lead),now).run();
+    }
+    return json({added,duplicates,invalid,leads:await listLeads(env,owner)});
+  }
+  if(action==='update'){
+    if(!LEAD_ID.test(data.lead_id||''))throw new MailError(400,'Invalid lead.');
+    const row=await env.DB.prepare('SELECT lead_id, email, position, status, request_id, data_json, updated_at FROM email_studio_leads WHERE owner_id = ? AND lead_id = ?').bind(owner,data.lead_id).first();
+    if(!row)throw new MailError(404,'Lead was not found.');
+    const current=leadRow(row);
+    const next=cleanLead({...current,...(data.fields&&typeof data.fields==='object'?data.fields:{}),email:current.email});
+    const status=LEAD_STATUSES.includes(data.status)?data.status:current.status;
+    await env.DB.prepare('UPDATE email_studio_leads SET status = ?, data_json = ?, updated_at = ? WHERE owner_id = ? AND lead_id = ?').bind(status,JSON.stringify(next),now,owner,data.lead_id).run();
+    return json({lead:{...current,...next,status,updated_at:now}});
+  }
+  if(action==='delete'){
+    if(data.all===true){await env.DB.prepare('DELETE FROM email_studio_leads WHERE owner_id = ?').bind(owner).run();return json({leads:[]});}
+    if(!LEAD_ID.test(data.lead_id||''))throw new MailError(400,'Invalid lead.');
+    await env.DB.prepare('DELETE FROM email_studio_leads WHERE owner_id = ? AND lead_id = ?').bind(owner,data.lead_id).run();
+    return json({leads:await listLeads(env,owner)});
+  }
+  throw new MailError(404,'Not found.');
 }

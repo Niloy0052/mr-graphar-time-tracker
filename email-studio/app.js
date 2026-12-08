@@ -6,6 +6,7 @@ const defaults={recipient:'',subject:'A visual suggestion for your Amazon listin
 defaults.intro_text='Hi {{first_name}}, I’m {{sender_name}} from {{studio_name}}. I reviewed the {{product_name}} listing and wanted to share one concise visual suggestion.';
 defaults.sample_mode=false;
 defaults.personalized_opportunity='';
+defaults.no_visuals=false;
 let state={...defaults},active='client',dirty=false,toastTimer;
 const bundledImages=['assets/logo.png','assets/demo-before.png','assets/demo-after.png'];
 const groups={
@@ -24,13 +25,14 @@ function template(){let html=window.EMAIL_TEMPLATE;
  // Relative demo images are trusted bundled assets, not arbitrary project URLs.
  for(const key of ['logo_png_url','before_image_url','after_image_url'])if(bundledImages.includes(state[key]))output=output.replace(`src="" data-image="${key}"`,`src="${EmailStudio.escape(new URL(state[key],location.href).href)}" data-image="${key}"`);
  const parsed=new DOMParser().parseFromString(output,'text/html');
+ if(state.no_visuals){const img=parsed.querySelector('img[data-image="before_image_url"]');img?.closest('td.mobile-pad')?.closest('tr')?.remove();}
  if(!state.personalized_opportunity.trim())for(const paragraph of parsed.querySelectorAll('p')){if(paragraph.querySelector('strong')?.textContent.trim()==='Specific opportunity:')paragraph.remove();}
  for(const a of parsed.querySelectorAll('a'))if(!a.getAttribute('href'))a.closest('[data-optional]')?.remove();
  return '<!doctype html>\n'+parsed.documentElement.outerHTML;
 }
 function render(){const html=template();$('preview').srcdoc=html;$('subject-preview').textContent=state.subject||'(no subject)';$('demo-label').textContent=state.demo||state.sample_mode?'DEMO CONTENT':'CUSTOM CONTENT';$('save-state').textContent=dirty?'Unsaved changes':'Session only';updateWorkflow();}
-function edited(key,value){state[key]=value;state.demo=['logo_png_url','before_image_url','after_image_url'].some(k=>bundledImages.includes(state[k]));dirty=true;render();}
-function updateWorkflow(){const steps=document.querySelectorAll('.workflow-steps li');if(!steps.length)return;const readyToWrite=Boolean(window.SelectedMailConnection?.connected||(!window.SelectedMailConnection&&window.GmailConnection?.connected));const written=emailOk(state.recipient)&&Boolean(state.subject.trim()&&state.intro_text.trim());const visuals=!state.demo&&['before_image_url','after_image_url'].every(key=>EmailStudio.url(state[key],true));[readyToWrite,written,visuals,false].forEach((done,index)=>{steps[index].classList.toggle('done',done);steps[index].classList.toggle('active',!done&&(index===0||[readyToWrite,written,visuals].slice(0,index).every(Boolean)));});}
+function edited(key,value){state[key]=value;state.demo=state.no_visuals?false:['logo_png_url','before_image_url','after_image_url'].some(k=>bundledImages.includes(state[k]));dirty=true;render();}
+function updateWorkflow(){const steps=document.querySelectorAll('.workflow-steps li');if(!steps.length)return;const readyToWrite=Boolean(window.SelectedMailConnection?.connected||(!window.SelectedMailConnection&&window.GmailConnection?.connected));const written=emailOk(state.recipient)&&Boolean(state.subject.trim()&&state.intro_text.trim());const visuals=state.no_visuals||(!state.demo&&['before_image_url','after_image_url'].every(key=>EmailStudio.url(state[key],true)));[readyToWrite,written,visuals,false].forEach((done,index)=>{steps[index].classList.toggle('done',done);steps[index].classList.toggle('active',!done&&(index===0||[readyToWrite,written,visuals].slice(0,index).every(Boolean)));});}
 const placeholders={recipient:'client@company.com',subject:'A visual idea for your Amazon listing',brand_name:'Company or brand name',first_name:'Contact name',product_name:'Product name',category:'Product category',intro_text:'Write a short, personal opening for this client…',personalized_opportunity:'Add one specific observation from the real listing…'};
 function field(key,label,type='text'){const wrap=document.createElement('label');wrap.className='field';const title=document.createElement('span');title.className='field-label';title.textContent=label;wrap.append(title);const input=document.createElement(type==='textarea'?'textarea':'input');if(type!=='textarea')input.type=type;input.name=key;input.value=state[key]||'';if(placeholders[key])input.placeholder=placeholders[key];if(['recipient','subject','intro_text'].includes(key)){input.required=true;title.append(Object.assign(document.createElement('em'),{textContent:'Required'}));}input.addEventListener('input',()=>edited(key,input.value));wrap.append(input);if(key==='free_sample_url'){const help=document.createElement('small');help.className='hint';help.textContent='Leave blank to use a reply-to email link.';wrap.append(help);}return wrap;}
 function imageEditor(key,label){
@@ -53,16 +55,17 @@ function imageEditor(key,label){
 function draw(){
  const nav=$('tabs');nav.replaceChildren();nav.hidden=true;
  const form=$('fields');form.replaceChildren();
+ const leadSection=typeof leadFocusSection==='function'?leadFocusSection():null;if(leadSection)form.append(leadSection);
  const recipientSection=document.createElement('section');recipientSection.className='form-section';recipientSection.innerHTML='<div class="form-section-heading"><span>1</span><div><strong>Client & subject</strong><small>Who will receive this email?</small></div></div>';
  const clientRow=document.createElement('div');clientRow.className='field-grid';clientRow.append(field('brand_name','Client / brand (optional)'),field('recipient','Recipient email','email'));recipientSection.append(clientRow,field('subject','Email subject'));form.append(recipientSection);
  const messageSection=document.createElement('section');messageSection.className='form-section';messageSection.innerHTML='<div class="form-section-heading"><span>2</span><div><strong>Personal message</strong><small>Keep it relevant, clear and factual.</small></div></div>';messageSection.append(field('intro_text','Opening message','textarea'));form.append(messageSection);
  const visualSection=document.createElement('section');visualSection.className='form-section';visualSection.innerHTML='<div class="form-section-heading"><span>3</span><div><strong>Before & after visuals</strong><small>Replace both demo images before sending.</small></div></div>';
- const row=document.createElement('div');row.className='essential-images';row.append(imageEditor('before_image_url','Before image'),imageEditor('after_image_url','After concept'));visualSection.append(row);form.append(visualSection);
+ const row=document.createElement('div');row.className='essential-images';row.append(imageEditor('before_image_url','Before image'),imageEditor('after_image_url','After concept'));visualSection.append(row);if(!state.no_visuals)form.append(visualSection);
  const sender=document.createElement('p');sender.className='sender-summary';sender.id='sender-summary';sender.textContent='From: '+state.sender_email;form.append(sender);
  const advanced=document.createElement('details');advanced.className='advanced-settings';
  const summary=document.createElement('summary');summary.textContent='Sender & template settings';advanced.append(summary);
  const content=document.createElement('div');content.className='advanced-content';
- const hiddenKeys=new Set(['brand_name','recipient','subject','intro_text']);
+ const hiddenKeys=new Set(['brand_name','recipient','subject','intro_text',...(leadSection?['first_name','product_name','personalized_opportunity']:[])]);
  for(const [groupKey,group]of Object.entries(groups)){
    if(groupKey==='images')continue;
    const heading=document.createElement('h3');heading.textContent=groupKey==='brand'?'Sender, links & colors':groupKey==='message'?'Template text':'Optional personalization';content.append(heading);
@@ -79,10 +82,10 @@ function verify(mode){if(!emailOk(state.recipient)||!emailOk(state.sender_email)
  if(mode==='send'&&!demoTest&&(state.product_name==='Your product'||state.brand_name==='Your brand')){toast('Replace the placeholder brand and product details before sending.');return false;}
  if(mode==='send'&&!demoTest&&(!state.personalized_opportunity.trim()||state.personalized_opportunity.startsWith('Add one specific'))){toast('Add one specific, factual observation about this client’s listing before sending. For an internal test, click Load demo test above.');return false;}
  if(state.subject.length>78){toast('Shorten the subject to 78 characters or fewer.');return false;}
- for(const key of ['logo_png_url','before_image_url','after_image_url']){if(mode==='send'&&key==='logo_png_url'&&state[key]==='assets/logo.png')continue;if(!EmailStudio.url(state[key],true)){toast('Replace demo product images with HTTPS links or uploads.');return false;}}
+ for(const key of ['logo_png_url','before_image_url','after_image_url']){if(mode==='send'&&key==='logo_png_url'&&state[key]==='assets/logo.png')continue;if(state.no_visuals&&key!=='logo_png_url')continue;if(!EmailStudio.url(state[key],true)){toast('Replace demo product images with HTTPS links or uploads.');return false;}}
  for(const key of ['website_url','portfolio_url','linkedin_url','free_sample_url'])if(state[key]&&!EmailStudio.url(state[key])){toast('Use HTTPS links (or mailto for the sample CTA). Check Sender links.');return false;}
  if(!state.intro_text.trim()){toast('Write your email in Your message before continuing.');return false;}
- if(mode==='copy'&&['logo_png_url','before_image_url','after_image_url'].some(k=>state[k].startsWith('data:'))){toast('For Gmail copy, use public HTTPS image links. For uploaded images, download .eml instead.');return false;}
+ if(mode==='copy'&&['logo_png_url',...(state.no_visuals?[]:['before_image_url','after_image_url'])].some(k=>state[k].startsWith('data:'))){toast('For Gmail copy, use public HTTPS image links. For uploaded images, download .eml instead.');return false;}
  if(mode==='send')return true;
  return confirm('Have you checked the company, recipient, product images, claims and all links? This prepares an email only. Nothing will be sent.');
 }

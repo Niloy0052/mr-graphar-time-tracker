@@ -10,6 +10,12 @@ The exported client email template is not restyled. `workspace-crm.css` affects 
 
 Office Admin → Marketing → Email Studio opens the editor inside the existing Office website. Attendance, tracking, subscriptions and other sections are unchanged. The old lead-generation interface remains removed.
 
+## Leads (CSV import → one lead at a time)
+
+Marketing → Email Studio → **Leads** imports a CSV (first row = column names; Email required; Company, First name, Product, Business type, Country, Score, Website, Phone, Note recognised). Rows are stored per administrator in `email_studio_leads` (max 2,000; 1,000 per import; re-importing skips emails already in the list). **Start next lead** opens Compose with recipient, brand, greeting name, product and subject pre-filled from the row; the only required manual field is the one-line observation, which is saved back to the lead as you type. A first name is guessed only from personal-looking mailbox names (never info@/hello@ and similar); otherwise the email opens with “Hi {Company} team”.
+
+Lead mode sends text-only by default (no Before/After block); tick **Include Before / After images** to add them. After a confirmed send the server marks the lead `sent` (or `uncertain` when the outcome is unknown) and the dialog's button becomes **Next lead →**. The existing per-day safety cap, duplicate-recipient warning and explicit confirmation are unchanged; nothing is sent automatically. Templates → **Book cover outreach** and **Product image outreach** are text-only templates for publishers and brands. Conversations without a reply offer **Draft a follow-up**, which only fills the reply box. Sending history now keeps the latest 500 sends (reply sync still checks the most recent ones). Tests: `node scripts/test-email-leads.mjs`.
+
 ## Hosted architecture
 
 The editor is under `/email-studio/`. Office session authentication and administrator authorization protect HTML, scripts and image assets, including encoded paths. The iframe is loaded only after an administrator opens the section and is cleared on logout/employee login. Email APIs live at `/api/admin/email-studio/` and reject non-admin accounts and non-same-origin writes. This is not a link to localhost: the Office Node.js backend performs OAuth and Gmail API calls over HTTPS.
