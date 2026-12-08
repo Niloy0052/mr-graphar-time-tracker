@@ -2608,18 +2608,6 @@ function updateHoursPreview() {
 function closeDialog() { el("entryDialog").close(); }
 function closeDrawer() { el("sidebar").classList.remove("open"); el("drawerBackdrop").classList.remove("show"); }
 
-function setSidebarCollapsed(collapsed) {
-  const shell = el("appShell");
-  const button = el("sidebarCollapseButton");
-  if (!shell || !button) return;
-  shell.classList.toggle("sidebar-collapsed", collapsed);
-  button.setAttribute("aria-pressed", String(collapsed));
-  button.title = collapsed ? "Expand sidebar" : "Collapse sidebar";
-  button.innerHTML = `<i data-lucide="${collapsed ? "panel-left-open" : "panel-left-close"}"></i><span>${collapsed ? "Expand sidebar" : "Collapse sidebar"}</span>`;
-  localStorage.setItem("mr-graphar-sidebar-collapsed", collapsed ? "1" : "0");
-  refreshIcons();
-}
-
 function populateLoginAccounts() {
   el("loginAccount").innerHTML = `<option value="">Select an account</option><option value="admin">Office Admin</option>`;
 }
@@ -2706,7 +2694,6 @@ function bindEvents() {
   el("closeDialogButton").addEventListener("click", closeDialog);
   el("cancelDialogButton").addEventListener("click", closeDialog);
   el("menuButton").addEventListener("click", () => { el("sidebar").classList.add("open"); el("drawerBackdrop").classList.add("show"); });
-  el("sidebarCollapseButton").addEventListener("click", () => setSidebarCollapsed(!el("appShell").classList.contains("sidebar-collapsed")));
   el("drawerBackdrop").addEventListener("click", closeDrawer);
   el("logoutButton").addEventListener("click", async () => {
     if (API_MODE) await apiFetch("/api/logout", { method: "POST", body: "{}" }).catch(() => {});
@@ -3664,7 +3651,7 @@ async function initializeApp() {
   }
   populateLoginAccounts();
   bindEvents();
-  setSidebarCollapsed(localStorage.getItem("mr-graphar-sidebar-collapsed") === "1");
+  try { localStorage.removeItem("mr-graphar-sidebar-collapsed"); } catch {}
   applySession();
   refreshIcons();
   el("appLoading").hidden = true;
