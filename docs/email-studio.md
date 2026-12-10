@@ -16,6 +16,13 @@ Marketing → Email Studio → **Leads** imports a CSV (first row = column names
 
 Lead mode sends text-only by default (no Before/After block); tick **Include Before / After images** to add them. After a confirmed send the server marks the lead `sent` (or `uncertain` when the outcome is unknown) and the dialog's button becomes **Next lead →**. The existing per-day safety cap, duplicate-recipient warning and explicit confirmation are unchanged; nothing is sent automatically. Templates → **Book cover outreach** and **Product image outreach** are text-only templates for publishers and brands. Conversations without a reply offer **Draft a follow-up**, which only fills the reply box. Sending history now keeps the latest 500 sends (reply sync still checks the most recent ones). Tests: `node scripts/test-email-leads.mjs`.
 
+## Overview dashboard, templates and packages (v3)
+
+- **Overview** shows who you emailed (client, subject, date, status), the latest client replies with a preview of what they wrote, reply rate, and a Today box (sent today vs daily limit, leads ready, follow-ups due, replies to answer). Company names come from the lead list when the email matches. Everything is computed from the existing history and lead APIs — no new server routes.
+- **Templates**: Amazon listing makeover, product images for online shops, brand identity, book covers & KDP, social content, video editing, before/after comparison, last friendly note, and reply in the same thread.
+- **Services & packages** (Compose → "Services & packages"): toggle a services grid and a three-package table into any email. Names, descriptions, prices and the note are edited once and saved in this browser (localStorage key `mrg-email-studio-profile-v1`). An empty price shows "Quote on request".
+- Conversations mark each message as "You sent" or "Client reply".
+
 ## Hosted architecture
 
 The editor is under `/email-studio/`. Office session authentication and administrator authorization protect HTML, scripts and image assets, including encoded paths. The iframe is loaded only after an administrator opens the section and is cleared on logout/employee login. Email APIs live at `/api/admin/email-studio/` and reject non-admin accounts and non-same-origin writes. This is not a link to localhost: the Office Node.js backend performs OAuth and Gmail API calls over HTTPS.

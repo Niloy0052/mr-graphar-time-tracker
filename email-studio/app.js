@@ -26,6 +26,7 @@ function template(){let html=window.EMAIL_TEMPLATE;
  for(const key of ['logo_png_url','before_image_url','after_image_url'])if(bundledImages.includes(state[key]))output=output.replace(`src="" data-image="${key}"`,`src="${EmailStudio.escape(new URL(state[key],location.href).href)}" data-image="${key}"`);
  const parsed=new DOMParser().parseFromString(output,'text/html');
  if(state.no_visuals){const img=parsed.querySelector('img[data-image="before_image_url"]');img?.closest('td.mobile-pad')?.closest('tr')?.remove();}
+ if(typeof addServicesAndPlans==='function')addServicesAndPlans(parsed);
  if(!state.personalized_opportunity.trim())for(const paragraph of parsed.querySelectorAll('p')){if(paragraph.querySelector('strong')?.textContent.trim()==='Specific opportunity:')paragraph.remove();}
  for(const a of parsed.querySelectorAll('a'))if(!a.getAttribute('href'))a.closest('[data-optional]')?.remove();
  return '<!doctype html>\n'+parsed.documentElement.outerHTML;
@@ -59,6 +60,7 @@ function draw(){
  const recipientSection=document.createElement('section');recipientSection.className='form-section';recipientSection.innerHTML='<div class="form-section-heading"><span>1</span><div><strong>Client & subject</strong><small>Who will receive this email?</small></div></div>';
  const clientRow=document.createElement('div');clientRow.className='field-grid';clientRow.append(field('brand_name','Client / brand (optional)'),field('recipient','Recipient email','email'));recipientSection.append(clientRow,field('subject','Email subject'));form.append(recipientSection);
  const messageSection=document.createElement('section');messageSection.className='form-section';messageSection.innerHTML='<div class="form-section-heading"><span>2</span><div><strong>Personal message</strong><small>Keep it relevant, clear and factual.</small></div></div>';messageSection.append(field('intro_text','Opening message','textarea'));form.append(messageSection);
+ if(typeof servicesSection==='function')form.append(servicesSection());
  const visualSection=document.createElement('section');visualSection.className='form-section';visualSection.innerHTML='<div class="form-section-heading"><span>3</span><div><strong>Before & after visuals</strong><small>Replace both demo images before sending.</small></div></div>';
  const row=document.createElement('div');row.className='essential-images';row.append(imageEditor('before_image_url','Before image'),imageEditor('after_image_url','After concept'));visualSection.append(row);if(!state.no_visuals)form.append(visualSection);
  const sender=document.createElement('p');sender.className='sender-summary';sender.id='sender-summary';sender.textContent='From: '+state.sender_email;form.append(sender);
