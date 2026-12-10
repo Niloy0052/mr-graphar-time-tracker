@@ -13,7 +13,7 @@
     "test:attendance": "node scripts/test-attendance-automation.mjs",
     "test:captures": "node scripts/test-capture-store.mjs",
     "test:subscription-links": "node scripts/test-subscription-links.mjs",
-    "test:email-studio": "node scripts/test-email-studio.mjs && node scripts/test-email-send-ui.mjs && node scripts/test-hostinger-ui.mjs && node scripts/test-email-demo.mjs && node scripts/test-hostinger-imap.mjs && node scripts/test-crm-redesign.mjs && node scripts/test-email-leads.mjs",
+    "test:email-studio": "node scripts/test-email-studio.mjs && node scripts/test-email-send-ui.mjs && node scripts/test-hostinger-ui.mjs && node scripts/test-email-demo.mjs && node scripts/test-hostinger-imap.mjs && node scripts/test-crm-redesign.mjs && node scripts/test-email-leads.mjs && node scripts/test-email-clear.mjs",
     "data:convert": "node scripts/convert-d1-export.mjs"
   },
   "dependencies": {

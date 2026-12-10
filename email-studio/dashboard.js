@@ -95,3 +95,16 @@ renderLeads=function(...args){const result=baseRenderLeads.apply(this,args);try{
 for(const button of document.querySelectorAll('[data-dash-leads]'))button.onclick=startNextFromDashboard;
 for(const button of document.querySelectorAll('[data-dash-leads-list]'))button.onclick=()=>{showCrmView('leads');loadLeads?.();};
 renderDashboard();
+/* Delete all data: leads, sending history, replies and saved services/prices. */
+const clearButton=document.getElementById('clear-all-data');
+if(clearButton)clearButton.onclick=async()=>{
+  const typed=prompt('This permanently deletes every lead, the sending history, client replies and your saved services and prices in Email Studio. It cannot be undone.\n\nEmails already in your Gmail or Hostinger mailbox are not touched, and your connected mailboxes stay connected.\n\nType DELETE to continue.');
+  if(typed===null)return;
+  if(typed.trim()!=='DELETE'){toast('Nothing was deleted. Type DELETE exactly to confirm.');return;}
+  clearButton.disabled=true;
+  try{
+    await officeMailAction('/clear-data',{confirm:'DELETE'});
+    try{for(const key of Object.keys(localStorage))if(key.startsWith('mrg-email-studio'))localStorage.removeItem(key);}catch{}
+    toast('All Email Studio data deleted.');setTimeout(()=>location.reload(),900);
+  }catch(error){toast(error.message||'Could not delete the data. Nothing may have been removed — try again.');clearButton.disabled=false;}
+};

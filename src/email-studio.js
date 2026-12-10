@@ -163,7 +163,7 @@ export async function handleEmailStudio(request,env,auth) {
       const rows=await env.DB.prepare('SELECT request_id, status, outcome_json, created_at FROM email_studio_sends WHERE owner_id = ? ORDER BY created_at DESC LIMIT 500').bind(owner).all();
       const trackingRows=await env.DB.prepare('SELECT request_id, stage, followup_at FROM email_studio_tracking WHERE owner_id = ?').bind(owner).all();
       const trackingById=new Map(trackingRows.results.map(row=>[row.request_id,row]));
-      const history=rows.results.map(row=>historyItem(row,trackingById.get(row.request_id)||{}));
+      const history=rows.results.filter(row=>!String(row.outcome_json||'').startsWith('{"cleared":true')).map(row=>historyItem(row,trackingById.get(row.request_id)||{}));
       let tracking=false;
       let hostingerError='';
       if(url.searchParams.get('sync')==='1'){
@@ -219,6 +219,7 @@ export async function handleEmailStudio(request,env,auth) {
     if(request.method!=='POST')return json({error:'Method not allowed.'},405);
     const data=await bodyJson(request,url.pathname===BASE+'/send'?16*1024*1024:url.pathname===BASE+'/leads/import'?2*1024*1024:50000);
     if(url.pathname.startsWith(BASE+'/leads/'))return await leadAction(env,owner,url.pathname.slice((BASE+'/leads/').length),data);
+    if(url.pathname===BASE+'/clear-data')return await clearData(env,owner,data);
     material(env);
     if(url.pathname===BASE+'/hostinger/connect') {
       if(!validEmail(data.email)||!data.email.toLowerCase().endsWith('@mrgraphar.com')||typeof data.password!=='string'||data.password.length<1||data.password.length>1000||/[\r\n\0]/.test(data.password))throw new MailError(400,'Enter a valid @mrgraphar.com mailbox and its mailbox password.');
@@ -416,4 +417,18 @@ async function leadAction(env,owner,action,data){
     return json({leads:await listLeads(env,owner)});
   }
   throw new MailError(404,'Not found.');
+}
+
+/* Deletes this owner's leads, sending history, tracking and stored replies.
+   Today's sends keep a blank counting row so the daily safety limit still holds;
+   mailbox connections are kept. Emails already in Gmail/Hostinger are not touched. */
+async function clearData(env,owner,data){
+  if(data.confirm!=='DELETE')throw new MailError(400,'Type DELETE to confirm.');
+  const since=new Date();since.setUTCHours(0,0,0,0);
+  await env.DB.prepare('DELETE FROM email_studio_leads WHERE owner_id = ?').bind(owner).run();
+  await env.DB.prepare('DELETE FROM email_studio_replies WHERE owner_id = ?').bind(owner).run();
+  await env.DB.prepare('DELETE FROM email_studio_tracking WHERE owner_id = ?').bind(owner).run();
+  await env.DB.prepare('DELETE FROM email_studio_sends WHERE owner_id = ? AND created_at < ?').bind(owner,since.toISOString()).run();
+  await env.DB.prepare('UPDATE email_studio_sends SET outcome_json = ? WHERE owner_id = ? AND created_at >= ?').bind('{"cleared":true}',owner,since.toISOString()).run();
+  return json({cleared:true});
 }
