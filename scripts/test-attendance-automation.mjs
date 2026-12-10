@@ -31,6 +31,8 @@ const lateShift = { ...entry, morningIn: "14:05" };
 assert.equal(applyDueAttendanceAutomation(lateShift, at("14:06")), null);
 
 const worker = readFileSync(new URL("../src/worker.js", import.meta.url), "utf8");
+const desktopOfflineQuery = worker.slice(worker.indexOf("async function applyDesktopOfflinePauses("), worker.indexOf("async function applyDesktopOfflinePauses(") + 600);
+assert.match(desktopOfflineQuery, /p\.employee_id COLLATE utf8mb4_unicode_ci = e\.member_id COLLATE utf8mb4_unicode_ci/, "desktop presence join explicitly matches collations across legacy and newer tables without altering attendance data");
 const adminPauseCleanup = worker.slice(worker.indexOf("async function closeStaleAdminPauses("), worker.indexOf("async function applyDesktopOfflinePauses("));
 assert.match(adminPauseCleanup, /row\.date < now\.date/, "forgotten admin pauses are closed after the day ends");
 assert.match(adminPauseCleanup, /active\.autoResumeAt/, "admin pauses support a selected auto-resume time");

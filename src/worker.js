@@ -1079,7 +1079,8 @@ async function closeStaleAdminPauses(env, now) {
 
 async function applyDesktopOfflinePauses(env, now) {
   const rows = await env.DB.prepare(`SELECT e.member_id, e.data_json, p.last_seen_at
-    FROM entries e LEFT JOIN desktop_presence p ON p.employee_id = e.member_id
+    FROM entries e LEFT JOIN desktop_presence p
+      ON p.employee_id COLLATE utf8mb4_unicode_ci = e.member_id COLLATE utf8mb4_unicode_ci
     WHERE e.date = ?`).bind(now.date).all();
   for (const row of rows.results) {
     if (!row.last_seen_at) continue;
