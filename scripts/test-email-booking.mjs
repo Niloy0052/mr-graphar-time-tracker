@@ -9,8 +9,8 @@ const state={sender_email:'hello@mrgraphar.com',cta_label:'Reply to discuss →'
 const html=api.render(context.window.EMAIL_TEMPLATE,state);
 assert(html.includes(`href="${api.defaultBookingUrl}"`));
 assert(html.includes('Book a Call →'));
-assert(html.includes('30-minute Google Meet'));
-assert(html.includes('Saturday–Thursday, 9 AM–7 PM Bangladesh time (UTC+6)'));
+assert(!html.includes('Free 30-minute Google Meet consultation'));
+assert(!html.includes('Saturday–Thursday, 9 AM–7 PM Bangladesh time (UTC+6)'));
 assert(html.includes('mailto:hello@mrgraphar.com'),'Reply option remains');
 assert(!api.render(context.window.EMAIL_TEMPLATE,{...state,booking_url:''}).includes('booking-cta'));
 assert(!api.render(context.window.EMAIL_TEMPLATE,{...state,booking_url:'javascript:alert(1)'}).includes('booking-cta'));
