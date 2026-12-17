@@ -2,6 +2,23 @@ import { ImapFlow } from 'imapflow';
 import { simpleParser } from 'mailparser';
 
 const ids = value => (Array.isArray(value)?value.join(' '):String(value||'')).match(/<[^<>\s]+@[^<>\s]+>/g)||[];
+// Download only a displayable MIME text part, never inline images or attachments.
+export function replyTextPart(node) {
+  if(!node||String(node.disposition||'').toLowerCase()==='attachment')return null;
+  const candidates=[node,...(node.childNodes||[]).flatMap(child=>{const part=replyTextPart(child);return part?[part]:[];})];
+  return candidates.find(part=>part.type==='text/plain')||candidates.find(part=>part.type==='text/html')||null;
+}
+export async function largeReplyText(client,uid,structure) {
+  const part=replyTextPart(structure);
+  if(!part)return '[No readable text part. Open Hostinger Webmail to view attachments.]';
+  const {meta,content}=await client.download(uid,part.part||'1',{uid:true,maxBytes:256*1024});
+  const chunks=[];let size=0;
+  for await(const chunk of content){const bytes=Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk);size+=bytes.length;if(size>256*1024){content.destroy?.();break;}chunks.push(bytes);}
+  const type=part.type==='text/html'?'text/html':'text/plain';
+  const charset=String(meta?.charset||part.parameters?.charset||'utf-8').replace(/[^a-zA-Z0-9_-]/g,'')||'utf-8';
+  const parsed=await simpleParser(Buffer.concat([Buffer.from(`Content-Type: ${type}; charset=${charset}\r\n\r\n`),...chunks]),{skipTextToHtml:true,skipImageLinks:true});
+  return String(parsed.text||'[No readable text content]').slice(0,12000);
+}
 export function matchHostingerReplies(rows,messages) {
   const results=Object.fromEntries(rows.map(row=>[row.request_id,{replies:[],checked:true}]));
   for(const message of messages) {
@@ -36,7 +53,7 @@ export function createHostingerImap(Client=ImapFlow) {
       const found=await client.search(recipients.length===1?{since,from:recipients[0]}:{since,or:recipients.map(from=>({from}))},{uid:true});
       const all=Array.isArray(found)?found:[],uids=all.slice(-200),messages=[];
       for(let start=0;start<uids.length;start+=25){
-        const batch=await client.fetchAll(uids.slice(start,start+25).join(','),{envelope:true,headers:['in-reply-to','references','auto-submitted','content-type'],size:true,internalDate:true},{uid:true});
+        const batch=await client.fetchAll(uids.slice(start,start+25).join(','),{envelope:true,headers:['in-reply-to','references','auto-submitted','content-type'],size:true,bodyStructure:true,internalDate:true},{uid:true});
         for(const item of batch){
           const header=await simpleParser(item.headers||Buffer.alloc(0));
           const envelope=item.envelope||{};
@@ -47,7 +64,7 @@ export function createHostingerImap(Client=ImapFlow) {
             if(!body?.source)throw Error('Reply body unavailable');
             const parsed=await simpleParser(body.source,{skipHtmlToText:false,skipTextToHtml:true,skipImageLinks:true});
             message.text=String(parsed.text||'[No plain text content]').slice(0,12000);
-          }else message.text='[Reply exceeds the 1 MB preview limit. Read it in Hostinger Webmail.]';
+          }else message.text=await largeReplyText(client,item.uid,item.bodyStructure);
           messages.push(message);
         }
       }

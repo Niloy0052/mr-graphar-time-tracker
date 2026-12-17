@@ -1,5 +1,12 @@
 import assert from 'node:assert/strict';
-import {createHostingerImap,matchHostingerReplies} from '../src/hostinger-imap.js';
+import {createHostingerImap,matchHostingerReplies,replyTextPart,largeReplyText} from '../src/hostinger-imap.js';
+import {Readable} from 'node:stream';
+const structure={type:'multipart/mixed',childNodes:[{type:'image/png',part:'1'},{type:'text/plain',part:'2',disposition:'attachment'},{type:'multipart/alternative',childNodes:[{type:'text/html',part:'3.1'},{type:'text/plain',part:'3.2'}]}]};
+assert.equal(replyTextPart(structure).part,'3.2');
+assert.equal(replyTextPart({type:'multipart/mixed',childNodes:[{type:'image/png'}]}),null);
+const largeClient={async download(uid,part,options){assert.equal(part,'3.2');assert.equal(options.maxBytes,262144);return {meta:{charset:'utf-8'},content:Readable.from([Buffer.from('Thanks — interested!')])};}};
+assert.equal(await largeReplyText(largeClient,1,structure),'Thanks — interested!');
+assert.equal(await largeReplyText({async download(){return {content:Readable.from(['<p>Hello <b>there</b></p>'])};}},1,{type:'text/html',part:'1'}),'Hello there');
 const row={request_id:'send-1',sender:'hello@mrgraphar.com',recipient:'client@example.com',message_id:'<original@mrgraphar.com>',created_at:'2026-10-27T10:00:00Z'};
 const reply={id:'reply1',inReplyTo:row.message_id,references:[],from_addresses:['client@example.com'],to_addresses:['hello@mrgraphar.com'],from:'Client <client@example.com>',to:'hello@mrgraphar.com',date:'2026-10-27T10:05:00Z',subject:'Re: Test',text:'<script>unsafe</script> is plain text'};
 assert.equal(matchHostingerReplies([row],[reply])['send-1'].replies.length,1);
