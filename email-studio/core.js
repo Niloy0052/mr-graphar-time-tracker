@@ -13,8 +13,8 @@
    const ctaIndex=out.indexOf('<a class="cta"');
    const tableIndex=ctaIndex<0?-1:out.lastIndexOf('<table role="presentation">',ctaIndex);
    if(bookingUrl.startsWith('https:')&&tableIndex>=0){
-     const booking=`<p style="margin:0 0 12px;"><a class="cta booking-cta" href="${escape(bookingUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:15px 22px;border-radius:10px;background:#2f6bff;color:#ffffff;font-size:14px;font-weight:800;">Book a Call →</a></p>`;
-     out=out.slice(0,tableIndex)+booking+out.slice(tableIndex);
+     const booking=`<td valign="top" style="padding:0 10px 10px 0;white-space:nowrap;"><a class="cta booking-cta" href="${escape(bookingUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;white-space:nowrap;padding:15px 22px;border-radius:10px;background:#2f6bff;color:#ffffff;font-size:14px;font-weight:800;">Book a Call →</a></td>`;
+     out=out.slice(0,tableIndex)+out.slice(tableIndex).replace(/(<table role="presentation">\s*<tr>)/,`$1${booking}`);
    }
    for(const [original,key]of [['#2f6bff','accent'],['#b8ff44','highlight'],['#061a33','navy']]){const color=/^#[a-fA-F0-9]{6}$/.test(state[key])?state[key]:original;out=out.replaceAll(original,color);}
    return out;
