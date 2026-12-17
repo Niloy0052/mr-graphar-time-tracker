@@ -7,6 +7,7 @@ defaults.intro_text='Hi {{first_name}}, I’m {{sender_name}} from {{studio_name
 defaults.sample_mode=false;
 defaults.personalized_opportunity='';
 defaults.no_visuals=false;
+defaults.booking_url=EmailStudio.defaultBookingUrl;
 let state={...defaults},active='client',dirty=false,toastTimer;
 const bundledImages=['assets/logo.png','assets/demo-before.png','assets/demo-after.png'];
 const groups={
@@ -15,6 +16,7 @@ const groups={
  images:{title:'Images',note:'Upload PNG, JPEG or WebP (up to 5 MB each), or paste a public HTTPS image URL. Uploads are embedded in .eml. Gmail copy requires HTTPS image links.',images:[['logo_png_url','Header logo'],['before_image_url','Before — actual product image'],['after_image_url','After — your concept']]},
  brand:{title:'Sender',note:'Update your identity and working links. A blank LinkedIn or portfolio link hides that link from the exported email.',fields:[['sender_name','Sender name'],['sender_email','Sender email','email'],['studio_name','Studio / company'],['sender_role','Role / job title'],['website_url','Website URL','url'],['portfolio_url','Portfolio URL','url'],['linkedin_url','LinkedIn URL (optional)','url'],['free_sample_url','Free sample link (optional)','url'],['accent','Button / accent color','color'],['highlight','Highlight color','color'],['navy','Header color','color']]}
 };
+groups.brand.fields.splice(8,0,['booking_url','Call booking URL (blank to hide)','url']);
 function toast(text){$('status').textContent=text;$('status').style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('status').style.display='none',9000);}
 function template(){let html=window.EMAIL_TEMPLATE;
  if(state.footer_text?.startsWith('DEMO ONLY'))state.sample_mode=true;
