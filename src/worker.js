@@ -40,8 +40,14 @@ const EMPLOYEE_LOGIN_ALIASES = {
 };
 const COLORS = ["#0080ff", "#32cd32", "#006fdc", "#22b82a", "#3499ff", "#189b21", "#0064c8", "#51d751", "#228dde", "#26ad2c"];
 const encoder = new TextEncoder();
-const DESKTOP_ACTIVE_WINDOW_MS = 2 * 60 * 1000;
+// Use one grace period for the presence badge and automatic attendance pause.
+// The desktop client sends a heartbeat every 30 seconds.
 const DESKTOP_AUTO_PAUSE_MS = 5 * 60 * 1000;
+
+function desktopPresenceIsActive(lastSeenAt, now = Date.now()) {
+  const seen = new Date(lastSeenAt).getTime();
+  return Boolean(lastSeenAt) && Number.isFinite(seen) && now - seen < DESKTOP_AUTO_PAUSE_MS;
+}
 const SITE_MAINTENANCE = false;
 const TRACKING_RESET_MARKER = "tracking_reset_2026_07_26_fresh_start_v1";
 const EXPENSES_RESET_MARKER = "expenses_reset_2026_07_26_fresh_start_v1";
@@ -532,8 +538,7 @@ async function loadState(env, auth, publicOnly = false) {
       const presenceRows = await env.DB.prepare("SELECT employee_id, last_seen_at FROM desktop_presence").all();
       const now = Date.now();
       for (const row of presenceRows.results) {
-        const lastSeen = new Date(row.last_seen_at).getTime();
-        appPresence[row.employee_id] = Number.isFinite(lastSeen) && now - lastSeen <= DESKTOP_ACTIVE_WINDOW_MS;
+        appPresence[row.employee_id] = desktopPresenceIsActive(row.last_seen_at, now);
       }
     }
   }
@@ -791,14 +796,13 @@ async function loadWorkflow(env, auth) {
 
 async function desktopStatus(env, auth) {
   if (!auth.employeeId) throw new HttpError(403, "Employee access is required.");
-  await runAttendanceAutomation(env);
-  const seenAt = new Date().toISOString();
+  // Save the authenticated heartbeat immediately. The scheduled automation
+  // already runs separately; doing a whole-team scan here delays active devices.
+  const now = automationNow();
+  const seenAt = now.iso;
   await env.DB.prepare(`INSERT INTO desktop_presence (employee_id, last_seen_at, updated_at) VALUES (?, ?, ?)
-    ON DUPLICATE KEY UPDATE last_seen_at = VALUES(last_seen_at), updated_at = VALUES(updated_at)`).bind(auth.employeeId, seenAt, seenAt).run();
-  const now = dhakaDateTime();
-  const closedOfflineEntry = await closeDesktopOfflineBreak(env, auth.employeeId, { ...now, iso: seenAt });
-  const stored = closedOfflineEntry ? null : await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(now.date, auth.employeeId).first();
-  const entry = closedOfflineEntry || (stored?.data_json ? JSON.parse(stored.data_json) : null);
+    ON DUPLICATE KEY UPDATE last_seen_at = GREATEST(last_seen_at, VALUES(last_seen_at)), updated_at = GREATEST(updated_at, VALUES(updated_at))`).bind(auth.employeeId, seenAt, seenAt).run();
+  const entry = await closeDesktopOfflineBreak(env, auth.employeeId, now);
   return json({
     active: entryIsActivelyWorking(entry),
     status: desktopTrackingStatus(entry),
@@ -970,6 +974,7 @@ function desktopTrackingStatus(entry) {
   if (!entry?.morningIn) return "Not Checked In";
   if (entry.finalOut) return "Checked Out";
   if (entry.lunchOut && !entry.afternoonIn) return "Lunch Break";
+  if ((entry.offlineBreaks || []).some((item) => item?.start && !item?.end && item.reason === "Admin Pause")) return "Paused by Admin";
   if ((entry.offlineBreaks || []).some((item) => item?.start && !item?.end)) return "App Offline";
   const breaks = [...(entry.breaks || []), ...(entry.personalBreaks || [])];
   if (breaks.some((item) => item?.start && !item?.end)) return "Personal Out";
@@ -1085,7 +1090,7 @@ async function applyDesktopOfflinePauses(env, now) {
   for (const row of rows.results) {
     if (!row.last_seen_at) continue;
     const lastSeen = new Date(row.last_seen_at);
-    if (!Number.isFinite(lastSeen.getTime()) || new Date(now.iso).getTime() - lastSeen.getTime() < DESKTOP_AUTO_PAUSE_MS) continue;
+    if (!Number.isFinite(lastSeen.getTime()) || desktopPresenceIsActive(row.last_seen_at, new Date(now.iso).getTime())) continue;
     if (dhakaDateTime(lastSeen).date !== now.date) continue;
     try {
       const before = JSON.parse(row.data_json);
@@ -1096,7 +1101,9 @@ async function applyDesktopOfflinePauses(env, now) {
       if (entry.offlineBreaks.some((item) => item.start && !item.end)) continue;
       entry.offlineBreaks.push({ start: pauseAt, end: "", reason: "App Offline", type: "offline" });
       entry.updatedAt = new Date().toISOString();
-      await persistAutomatedEntry(env, row.member_id, now.date, before, { entry, action: "Automatic App Offline Pause", reason: `Desktop app stopped sending signal after ${formatTimeLabel(pauseAt)}` });
+      // A heartbeat can arrive after the scan reads the stale timestamp. Only
+      // pause if that exact timestamp is still current when saving the entry.
+      await persistAutomatedEntry(env, row.member_id, now.date, before, { entry, action: "Automatic App Offline Pause", reason: `Desktop app stopped sending signal after ${formatTimeLabel(pauseAt)}`, expectedDesktopLastSeenAt: row.last_seen_at });
     } catch (error) {
       console.error("Offline pause skipped for employee", row.member_id, error);
     }
@@ -1104,16 +1111,26 @@ async function applyDesktopOfflinePauses(env, now) {
 }
 
 async function closeDesktopOfflineBreak(env, employeeId, now) {
-  const row = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(now.date, employeeId).first();
-  if (!row?.data_json) return null;
-  const before = JSON.parse(row.data_json);
-  const offlineBreaks = Array.isArray(before.offlineBreaks) ? [...before.offlineBreaks] : [];
-  const active = offlineBreaks.findLast((item) => item.start && !item.end);
-  if (!active) return before;
-  active.end = now.time;
-  const entry = { ...before, offlineBreaks, updatedAt: new Date().toISOString() };
-  await persistAutomatedEntry(env, employeeId, now.date, before, { entry, action: "App Online Again", reason: "Desktop app signal returned" });
-  return entry;
+  // Keep "before" unchanged for the optimistic database update. A shallow
+  // array copy used to mutate its break object and make that update fail.
+  const readEntry = async () => {
+    const row = await env.DB.prepare("SELECT data_json FROM entries WHERE date = ? AND member_id = ?").bind(now.date, employeeId).first();
+    return row?.data_json ? JSON.parse(row.data_json) : null;
+  };
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const before = await readEntry();
+    if (!before) return null;
+    const offlineBreaks = Array.isArray(before.offlineBreaks) ? before.offlineBreaks.map((item) => ({ ...item })) : [];
+    const active = offlineBreaks.findLast((item) => item.start && !item.end && item.reason === "App Offline");
+    // A heartbeat is not permission to end an intentional admin pause.
+    if (!active) return before;
+    active.end = now.time < active.start ? active.start : now.time;
+    const entry = { ...before, offlineBreaks, updatedAt: new Date().toISOString() };
+    if (await persistAutomatedEntry(env, employeeId, now.date, before, { entry, action: "App Online Again", reason: "Desktop app signal returned" })) return entry;
+  }
+  // Another request may have edited attendance. Report the actual saved entry
+  // rather than claiming that a failed update resumed work.
+  return readEntry();
 }
 
 async function getAutomationStatus(env, auth) {
@@ -1127,8 +1144,12 @@ async function respondToAutomation(request, env, auth) {
 async function persistAutomatedEntry(env, employeeId, date, before, result, userId = null) {
   const updated = { ...sanitizeEntry(result.entry), updatedAt: new Date().toISOString() };
   const now = new Date().toISOString();
-  const write = await env.DB.prepare("UPDATE entries SET data_json = ?, updated_at = ? WHERE date = ? AND member_id = ? AND data_json = ?")
-    .bind(JSON.stringify(updated), now, date, employeeId, JSON.stringify(before)).run();
+  const guard = result.expectedDesktopLastSeenAt === undefined ? "" :
+    " AND EXISTS (SELECT 1 FROM desktop_presence WHERE employee_id = ? AND last_seen_at = ?)";
+  const values = [JSON.stringify(updated), now, date, employeeId, JSON.stringify(before)];
+  if (guard) values.push(employeeId, result.expectedDesktopLastSeenAt);
+  const write = await env.DB.prepare("UPDATE entries SET data_json = ?, updated_at = ? WHERE date = ? AND member_id = ? AND data_json = ?" + guard)
+    .bind(...values).run();
   if (!Number(write.meta?.changes || 0)) return false;
   await env.DB.batch([
     historyStatement(env, employeeId, date, result.action, before, updated, result.reason, userId, now),
