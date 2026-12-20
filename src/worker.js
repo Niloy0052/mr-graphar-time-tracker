@@ -2057,13 +2057,25 @@ async function changeOwnBirthday(request, env, auth) {
 }
 
 async function authenticate(request, env) {
-  const token = bearerToken(request) || getCookie(request, COOKIE_NAME);
+  const desktopToken = bearerToken(request);
+  const token = desktopToken || getCookie(request, COOKIE_NAME);
   if (!token) return null;
   const tokenHash = await sha256(token);
   const now = Math.floor(Date.now() / 1000);
-  const user = await env.DB.prepare(`SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
+  const user = await env.DB.prepare(`SELECT u.*, s.expires_at AS session_expires_at FROM sessions s JOIN users u ON u.id = s.user_id
     WHERE s.token_hash = ? AND s.expires_at > ? AND u.active = 1`).bind(tokenHash, now).first();
-  return user ? userAuth(user) : null;
+  if (!user) return null;
+  // Desktop app sessions slide forward while the app keeps checking in, so an
+  // employee who uses the app every day is never signed out mid-shift by a
+  // fixed 30-day expiry. Renew at most once a day to keep writes light.
+  if (desktopToken && user.role === "employee" && Number(user.session_expires_at) - now < DESKTOP_SESSION_SECONDS - 86400) {
+    try {
+      await env.DB.prepare("UPDATE sessions SET expires_at = ?, last_seen_at = ? WHERE token_hash = ?").bind(now + DESKTOP_SESSION_SECONDS, new Date().toISOString(), tokenHash).run();
+    } catch (error) {
+      console.error("Desktop session renewal skipped", error);
+    }
+  }
+  return userAuth(user);
 }
 
 function bearerToken(request) {
