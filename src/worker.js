@@ -500,8 +500,8 @@ async function runOptionalMigration(statement, ignoreDuplicateColumn = false) {
   }
 }
 
-// Website visibility only. Remove E01 from this set to restore all historical views.
-const hiddenOfficeIds = new Set(["E01"]);
+// Website visibility only. Remove an employee ID from this set to restore all historical views.
+const hiddenOfficeIds = new Set(["E01", "E05", "E07", "E08", "E09"]);
 const officeRowVisible = row => !hiddenOfficeIds.has(row.employee_id);
 
 async function loadState(env, auth, publicOnly = false) {
