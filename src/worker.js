@@ -200,6 +200,7 @@ async function listEntryHistory(env, auth, url) {
   const employeeId = cleanString(url.searchParams.get("employee"), 10);
   const date = cleanString(url.searchParams.get("date"), 10);
   if (!/^E\d{2}$/.test(employeeId) || !validDate(date)) throw new HttpError(400, "A valid employee and date are required.");
+  if (hiddenOfficeIds.has(employeeId)) return json({ records: [] });
   const result = await env.DB.prepare("SELECT id, action, before_json, after_json, reason, changed_by, created_at FROM change_history WHERE employee_id = ? AND entry_date = ? ORDER BY id DESC LIMIT 100").bind(employeeId, date).all();
   const parseSnapshot = (value) => {
     try { return JSON.parse(value || "{}"); } catch { return {}; }
@@ -499,10 +500,15 @@ async function runOptionalMigration(statement, ignoreDuplicateColumn = false) {
   }
 }
 
+// Website visibility only. Remove E01 from this set to restore all historical views.
+const hiddenOfficeIds = new Set(["E01"]);
+const officeRowVisible = row => !hiddenOfficeIds.has(row.employee_id);
+
 async function loadState(env, auth, publicOnly = false) {
   const users = await env.DB.prepare(publicOnly
     ? "SELECT employee_id, display_name, color, avatar_data FROM users WHERE role = 'employee' AND active = 1 ORDER BY employee_id"
     : "SELECT employee_id, display_name, color, avatar_data, birth_date, join_date FROM users WHERE role = 'employee' AND active = 1 ORDER BY employee_id").all();
+  users.results = users.results.filter(officeRowVisible);
   const settings = await env.DB.prepare("SELECT normal_hours, office_start, office_end, weekly_off_days FROM settings WHERE id = 1").first();
   const members = users.results
     .filter((user) => !auth || auth.role === "admin" || user.employee_id === auth.employeeId || publicOnly)
@@ -515,6 +521,7 @@ async function loadState(env, auth, publicOnly = false) {
       : await env.DB.prepare("SELECT data_json FROM entries WHERE member_id = ? ORDER BY date").bind(auth.employeeId).all();
     for (const row of result.results) {
       const entry = JSON.parse(row.data_json);
+      if (hiddenOfficeIds.has(entry.memberId)) continue;
       entries[`${entry.date}_${entry.memberId}`] = entry;
     }
     {
@@ -531,7 +538,7 @@ async function loadState(env, auth, publicOnly = false) {
     if (auth.role === "admin") {
       const presenceRows = await env.DB.prepare("SELECT employee_id, last_seen_at FROM desktop_presence").all();
       const now = Date.now();
-      for (const row of presenceRows.results) {
+      for (const row of presenceRows.results.filter(officeRowVisible)) {
         const lastSeen = new Date(row.last_seen_at).getTime();
         appPresence[row.employee_id] = Number.isFinite(lastSeen) && now - lastSeen <= DESKTOP_ACTIVE_WINDOW_MS;
       }
@@ -772,7 +779,7 @@ async function loadWorkflow(env, auth) {
     ? await env.DB.prepare(`SELECT employee_id, entry_date, before_json, changed_by, created_at
         FROM change_history WHERE action = 'Admin Removed Leave' ORDER BY id DESC LIMIT 500`).all()
     : { results: [] };
-  const deletedLeaves = (deletedLeaveRows.results || []).map((row) => {
+  const deletedLeaves = (deletedLeaveRows.results || []).filter(officeRowVisible).map((row) => {
     let before = {};
     try { before = JSON.parse(row.before_json || "{}"); } catch {}
     return {
@@ -786,7 +793,7 @@ async function loadWorkflow(env, auth) {
       removedAt: row.created_at,
     };
   });
-  return { requests: requestRows.results, holidays: scheduleRows.results, deletedLeaves, officeNotice: notice?.meta_value || "", officeNoticeUpdatedAt: notice?.updated_at || "", weeklyOffDays: String(settings?.weekly_off_days || "5").split(",").filter(Boolean) };
+  return { requests: requestRows.results.filter(officeRowVisible), holidays: scheduleRows.results, deletedLeaves, officeNotice: notice?.meta_value || "", officeNoticeUpdatedAt: notice?.updated_at || "", weeklyOffDays: String(settings?.weekly_off_days || "5").split(",").filter(Boolean) };
 }
 
 async function desktopStatus(env, auth) {
@@ -893,7 +900,7 @@ async function reportScreenshotImage(env, auth, screenshotId) {
   if (!env.WORK_CAPTURES) throw new HttpError(503, "Private screenshot storage is not connected.");
   if (!Number.isInteger(screenshotId) || screenshotId <= 0) throw new HttpError(400, "Invalid report screenshot.");
   const row = await env.DB.prepare("SELECT employee_id, object_key, file_name, content_type FROM report_screenshots WHERE id = ?").bind(screenshotId).first();
-  if (!row?.object_key) return json({ error: "Report screenshot was not found." }, 404);
+  if (!row?.object_key || !officeRowVisible(row)) return json({ error: "Report screenshot was not found." }, 404);
   if (auth.role !== "admin" && row.employee_id !== auth.employeeId) throw new HttpError(403, "You cannot open this report screenshot.");
   const object = await env.WORK_CAPTURES.get(row.object_key);
   if (!object) return json({ error: "Report screenshot file is unavailable." }, 404);
@@ -963,7 +970,7 @@ async function listInputActivity(env, auth, url) {
     FROM desktop_input_activity a
     WHERE a.recorded_date >= ? AND a.recorded_date < ? ${employeeClause}
     GROUP BY a.employee_id, a.recorded_date ORDER BY a.recorded_date`).bind(...values).all();
-  return json({ month, records: rows.results, daily: daily.results });
+  return json({ month, records: rows.results.filter(officeRowVisible), daily: daily.results.filter(officeRowVisible) });
 }
 
 function desktopTrackingStatus(entry) {
@@ -1017,7 +1024,7 @@ async function listActivity(env, auth, url) {
   const devices = await env.DB.prepare(`SELECT a.employee_id, u.display_name AS employee_name, MAX(a.recorded_at) AS last_seen
     FROM activity_events a LEFT JOIN users u ON u.employee_id = a.employee_id
     WHERE a.recorded_date = ? ${employeeClause} GROUP BY a.employee_id ORDER BY a.employee_id`).bind(...values).all();
-  return json({ date, events: events.results, summary: summary.results, devices: devices.results });
+  return json({ date, events: events.results.filter(officeRowVisible), summary: summary.results.filter(officeRowVisible), devices: devices.results.filter(officeRowVisible) });
 }
 
 async function cleanupStoredData(env) {
@@ -1250,6 +1257,7 @@ async function listVerifications(env, auth, url) {
     v.resolved_at, v.app_name, v.reason, v.size_bytes, CASE WHEN v.object_key IS NULL THEN 0 ELSE 1 END AS has_image
     FROM work_verifications v LEFT JOIN users u ON u.employee_id = v.employee_id
     WHERE ${conditions.join(" AND ")} ORDER BY v.requested_at DESC LIMIT 300`).bind(...values).all();
+  rows.results = rows.results.filter(officeRowVisible);
   const counts = { completed: 0, missed: 0, secure: 0, pending: 0 };
   rows.results.forEach((item) => { if (Object.hasOwn(counts, item.status)) counts[item.status] += 1; });
   return json({ date, counts, records: rows.results });
@@ -1258,8 +1266,8 @@ async function listVerifications(env, auth, url) {
 async function verificationImage(env, auth, verificationId) {
   requireAdmin(auth);
   if (!env.WORK_CAPTURES) throw new HttpError(503, "Work capture storage is not connected.");
-  const row = await env.DB.prepare("SELECT object_key, content_type FROM work_verifications WHERE id = ? AND status = 'completed'").bind(verificationId).first();
-  if (!row?.object_key) return json({ error: "Capture not found." }, 404);
+  const row = await env.DB.prepare("SELECT employee_id, object_key, content_type FROM work_verifications WHERE id = ? AND status = 'completed'").bind(verificationId).first();
+  if (!row?.object_key || !officeRowVisible(row)) return json({ error: "Capture not found." }, 404);
   const object = await env.WORK_CAPTURES.get(row.object_key);
   if (!object) return json({ error: "Capture file has expired." }, 404);
   await env.DB.prepare("INSERT INTO audit_events (user_id, action, target, created_at) VALUES (?, 'view_work_capture', ?, ?)").bind(auth.userId, String(verificationId), new Date().toISOString()).run();
@@ -1633,7 +1641,7 @@ async function listComplaints(env, auth, url) {
   if (auth.role !== "admin") { requireEmployee(auth); statement = statement.bind(auth.employeeId); }
   const rows = await statement.all();
   const rank = { Submitted: 1, Reviewing: 2, "In Progress": 3, Solved: 4, Archived: 5 };
-  const records = (rows.results || []).map((row) => {
+  const records = (rows.results || []).filter(officeRowVisible).map((row) => {
     let item = {};
     try { item = JSON.parse(row.reason || "{}"); } catch {}
     return {
@@ -1711,7 +1719,7 @@ async function complaintAttachment(env, auth, complaintId) {
   const row = await env.DB.prepare("SELECT employee_id, reason FROM workflow_requests WHERE id = ? AND kind = 'complaint'").bind(complaintId).first();
   let payload = {};
   try { payload = JSON.parse(row?.reason || "{}"); } catch {}
-  if (!payload.attachmentKey) throw new HttpError(404, "Complaint attachment was not found.");
+  if (!payload.attachmentKey || !officeRowVisible(row)) throw new HttpError(404, "Complaint attachment was not found.");
   if (auth.role !== "admin" && row.employee_id !== auth.employeeId) throw new HttpError(403, "You cannot open this complaint attachment.");
   if (!env.WORK_CAPTURES) throw new HttpError(503, "Private attachment storage is not connected.");
   const object = await env.WORK_CAPTURES.get(payload.attachmentKey);
