@@ -388,6 +388,11 @@
           </section>
 
           <section class="view" id="teamView">
+            <section id="officeVisibility" hidden style="background:white;border:1px solid #e3e8ef;border-radius:16px;padding:20px;margin-bottom:20px">
+              <h2>Employee visibility</h2>
+              <p style="margin:6px 0 14px">Hide removes an employee from office views. Unhide restores their history. No records are deleted.</p>
+              <div id="visibilityList" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));column-gap:24px" aria-live="polite"></div>
+            </section>
             <div class="team-intro">
               <div><h2>Office Team & Accounts</h2><p>Manage employee names, joining dates, birth dates, profile photos and individual passwords.</p></div>
               <div class="settings-row"><div class="normal-hours"><span>Normal daily hours</span><input type="number" id="normalHours" min="1" max="24" step="0.5" /><b>hours</b></div><div class="normal-hours"><span>Office start</span><input type="time" id="officeStart" /></div><div class="normal-hours"><span>Office end</span><input type="time" id="officeEnd" /></div></div>
@@ -672,6 +677,6 @@
     </div>
     <div class="toast" id="toast" role="status"></div>
     <script src="lucide.min.js?v=20260720-25"></script>
-    <script src="app.js?v=20261208-startup-recovery"></script>
+    <script src="app.js?v=20261220-visibility"></script>
   </body>
 </html>

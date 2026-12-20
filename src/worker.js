@@ -116,6 +116,9 @@ async function handleApi(request, env, url) {
   const auth = await authenticate(request, env);
   if (!auth) return json({ error: "Please log in again." }, 401, { "Set-Cookie": clearCookie() });
 
+  if (url.pathname === "/api/admin/visibility" && ["GET", "POST"].includes(request.method))
+    return manageVisibility(request, env, auth);
+
   if(url.pathname==='/api/admin/email-studio'||url.pathname.startsWith('/api/admin/email-studio/')) {
     requireAdmin(auth);
     return handleEmailStudio(request,env,auth);
@@ -196,6 +199,7 @@ async function handleApi(request, env, url) {
 }
 
 async function listEntryHistory(env, auth, url) {
+  const { hiddenOfficeIds } = await officeVisibility(env);
   requireAdmin(auth);
   const employeeId = cleanString(url.searchParams.get("employee"), 10);
   const date = cleanString(url.searchParams.get("date"), 10);
@@ -500,11 +504,39 @@ async function runOptionalMigration(statement, ignoreDuplicateColumn = false) {
   }
 }
 
-// Website visibility only. Remove an employee ID from this set to restore all historical views.
-const hiddenOfficeIds = new Set(["E01", "E05", "E07", "E08", "E09"]);
-const officeRowVisible = row => !hiddenOfficeIds.has(row.employee_id);
+// Existing offices retain their previous visibility until an admin overrides it.
+const initiallyHidden = new Set(["E01", "E05", "E07", "E08", "E09"]);
+async function officeVisibility(env) {
+  const hiddenOfficeIds = new Set(initiallyHidden);
+  const rows = await env.DB.prepare("SELECT meta_key, meta_value FROM app_meta WHERE meta_key LIKE 'visibility:%'").all();
+  for (const row of rows.results) {
+    const id = row.meta_key.slice("visibility:".length);
+    if (row.meta_value === "hidden") hiddenOfficeIds.add(id);
+    if (row.meta_value === "visible") hiddenOfficeIds.delete(id);
+  }
+  return { hiddenOfficeIds, officeRowVisible: row => !hiddenOfficeIds.has(row.employee_id) };
+}
+
+async function manageVisibility(request, env, auth) {
+  requireAdmin(auth);
+  const users = await env.DB.prepare("SELECT employee_id, display_name FROM users WHERE role = 'employee' AND active = 1 ORDER BY employee_id").all();
+  if (request.method === "POST") {
+    const { id, hidden } = await readJson(request);
+    if (typeof hidden !== "boolean" || !users.results.some(row => row.employee_id === id))
+      throw new HttpError(400, "Select a valid employee and visibility.");
+    await env.DB.prepare("INSERT INTO app_meta (meta_key, meta_value, updated_at) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE meta_value = VALUES(meta_value), updated_at = VALUES(updated_at)")
+      .bind("visibility:" + id, hidden ? "hidden" : "visible", new Date().toISOString()).run();
+  }
+  const { hiddenOfficeIds } = await officeVisibility(env);
+  return json({ employees: users.results.map(row => ({
+    id: row.employee_id, name: displayNameFor(row.employee_id, row.display_name),
+    code: accountCodeFor(row.employee_id), hidden: hiddenOfficeIds.has(row.employee_id)
+  })) });
+}
 
 async function loadState(env, auth, publicOnly = false) {
+  if (publicOnly) await ensureFeatureTables(env);
+  const { hiddenOfficeIds, officeRowVisible } = await officeVisibility(env);
   const users = await env.DB.prepare(publicOnly
     ? "SELECT employee_id, display_name, color, avatar_data FROM users WHERE role = 'employee' AND active = 1 ORDER BY employee_id"
     : "SELECT employee_id, display_name, color, avatar_data, birth_date, join_date FROM users WHERE role = 'employee' AND active = 1 ORDER BY employee_id").all();
@@ -766,6 +798,7 @@ async function saveAdminEntry(request, env, auth) {
 }
 
 async function loadWorkflow(env, auth) {
+  const { officeRowVisible } = await officeVisibility(env);
   const requestRows = auth.role === "admin"
     ? await env.DB.prepare(`SELECT r.*, u.display_name AS employee_name FROM workflow_requests r
         LEFT JOIN users u ON u.employee_id = r.employee_id WHERE r.kind <> 'complaint' ORDER BY r.created_at DESC LIMIT 300`).all()
@@ -897,6 +930,7 @@ async function uploadReportScreenshots(request, env, auth) {
 }
 
 async function reportScreenshotImage(env, auth, screenshotId) {
+  const { officeRowVisible } = await officeVisibility(env);
   if (!env.WORK_CAPTURES) throw new HttpError(503, "Private screenshot storage is not connected.");
   if (!Number.isInteger(screenshotId) || screenshotId <= 0) throw new HttpError(400, "Invalid report screenshot.");
   const row = await env.DB.prepare("SELECT employee_id, object_key, file_name, content_type FROM report_screenshots WHERE id = ?").bind(screenshotId).first();
@@ -948,6 +982,7 @@ async function saveInputActivity(request, env, auth) {
 }
 
 async function listInputActivity(env, auth, url) {
+  const { officeRowVisible } = await officeVisibility(env);
   requireAdmin(auth);
   const requestedMonth = String(url.searchParams.get("month") || "");
   const month = /^\d{4}-\d{2}$/.test(requestedMonth) ? requestedMonth : dhakaDateTime().date.slice(0, 7);
@@ -1010,6 +1045,7 @@ async function saveActivity(request, env, auth) {
 }
 
 async function listActivity(env, auth, url) {
+  const { officeRowVisible } = await officeVisibility(env);
   requireAdmin(auth);
   const date = validDate(url.searchParams.get("date")) ? url.searchParams.get("date") : dhakaDateTime().date;
   const employeeId = /^E\d{2}$/.test(url.searchParams.get("employee") || "") ? url.searchParams.get("employee") : "";
@@ -1244,6 +1280,7 @@ async function uploadVerification(request, env, auth, verificationId) {
 }
 
 async function listVerifications(env, auth, url) {
+  const { officeRowVisible } = await officeVisibility(env);
   requireAdmin(auth);
   const date = validDate(url.searchParams.get("date")) ? url.searchParams.get("date") : dhakaDateTime().date;
   const employeeId = /^E\d{2}$/.test(url.searchParams.get("employee") || "") ? url.searchParams.get("employee") : "";
@@ -1264,6 +1301,7 @@ async function listVerifications(env, auth, url) {
 }
 
 async function verificationImage(env, auth, verificationId) {
+  const { officeRowVisible } = await officeVisibility(env);
   requireAdmin(auth);
   if (!env.WORK_CAPTURES) throw new HttpError(503, "Work capture storage is not connected.");
   const row = await env.DB.prepare("SELECT employee_id, object_key, content_type FROM work_verifications WHERE id = ? AND status = 'completed'").bind(verificationId).first();
@@ -1633,6 +1671,7 @@ const COMPLAINT_CATEGORIES = ["App / Website", "Attendance", "Salary / Expense",
 const COMPLAINT_STATUSES = ["Submitted", "Reviewing", "In Progress", "Solved", "Archived"];
 
 async function listComplaints(env, auth, url) {
+  const { officeRowVisible } = await officeVisibility(env);
   const status = COMPLAINT_STATUSES.includes(url.searchParams.get("status")) ? url.searchParams.get("status") : "";
   const category = COMPLAINT_CATEGORIES.includes(url.searchParams.get("category")) ? url.searchParams.get("category") : "";
   let statement = env.DB.prepare(`SELECT r.*, u.display_name AS employee_name FROM workflow_requests r
@@ -1716,6 +1755,7 @@ async function updateComplaint(request, env, auth, complaintId) {
 }
 
 async function complaintAttachment(env, auth, complaintId) {
+  const { officeRowVisible } = await officeVisibility(env);
   const row = await env.DB.prepare("SELECT employee_id, reason FROM workflow_requests WHERE id = ? AND kind = 'complaint'").bind(complaintId).first();
   let payload = {};
   try { payload = JSON.parse(row?.reason || "{}"); } catch {}

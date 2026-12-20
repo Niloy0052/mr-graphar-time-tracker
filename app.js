@@ -2499,7 +2499,52 @@ function populateMemberSelect() { el("entryMember").innerHTML = state.members.ma
 
 function renderAll() { renderSelfCheckin(); renderStats(); renderBirthdays(); renderOverviewMembers(); renderCoverage(); renderActivities(); renderAttendance(); renderReports(); renderLateOverview(); renderOverall(); renderWorkReports(); renderLeave(); renderSchedule(); renderTeam(); renderAccount(); renderNotices(); renderNoticeNotification(); renderRequests(); renderRequestNotification(); renderComplaints(); renderComplaintNotification(); renderExpenses(); renderSubscriptions(); populateMemberSelect(); populateCaptureMembers(); populateActivityMembers(); refreshIcons(); }
 
+async function showEmployeeVisibility() {
+  const panel = el("officeVisibility");
+  if (!panel || !isAdmin() || !API_MODE) return;
+  panel.hidden = false;
+  const list = el("visibilityList");
+  list.textContent = "Loading employees…";
+  try {
+    const { employees } = await apiFetch("/api/admin/visibility");
+    if (!isAdmin()) return;
+    list.replaceChildren();
+    for (const employee of employees) {
+      const row = document.createElement("div");
+      row.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid #e3e8ef;padding:10px 0";
+      const label = document.createElement("strong");
+      label.textContent = employee.name + " · " + (employee.code || employee.id);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = employee.hidden ? "primary-button" : "secondary-button";
+      button.textContent = employee.hidden ? "Unhide" : "Hide";
+      button.setAttribute("aria-label", button.textContent + " " + employee.name);
+      button.onclick = async () => {
+        const buttons = list.querySelectorAll("button");
+        buttons.forEach(item => item.disabled = true);
+        button.textContent = "Saving…";
+        try {
+          await apiFetch("/api/admin/visibility", { method: "POST", body: JSON.stringify({ id: employee.id, hidden: !employee.hidden }) });
+          try { sessionStorage.setItem("returnToVisibility", "yes"); } catch {}
+          location.reload();
+        } catch (error) {
+          buttons.forEach(item => item.disabled = false);
+          button.textContent = employee.hidden ? "Unhide" : "Hide";
+          showToast(error.message);
+        }
+      };
+      row.append(label, button);
+      list.append(row);
+    }
+  } catch (error) { list.textContent = error.message; }
+}
+
 function switchView(view) {
+  if (view === "team" && isAdmin()) showEmployeeVisibility();
+  else if (el("officeVisibility")) {
+    el("officeVisibility").hidden = true;
+    el("visibilityList").replaceChildren();
+  }
   if(view === "emailstudio" && !isAdmin()) view = "checkin";
   if (view === "leadgeneration") view = isAdmin() ? "overview" : "checkin";
   if (view === "worknotes") view = isAdmin() ? "overview" : "checkin";
@@ -2558,7 +2603,8 @@ function adminPauseCorrectionDraft() {
   return [...el("entryAdminPauseSessions").querySelectorAll(".personal-correction-row")].map((row) => ({ start: row.querySelector("[data-admin-pause-start]").value, end: row.querySelector("[data-admin-pause-end]").value, reason: row.querySelector("[data-admin-pause-reason]").value.trim() || "Admin Pause", type: "offline" }));
 }
 
-function openEntry(memberId = state.members[0].id, date = localDate()) {
+function openEntry(memberId = state.members[0]?.id, date = localDate()) {
+  if (!memberId) return showToast("Unhide an employee in Manage dates first.");
   const entry = clone(getEntry(date, memberId));
   el("entryDate").value = entry.date;
   el("entryMember").value = entry.memberId;
@@ -2580,7 +2626,8 @@ function openEntry(memberId = state.members[0].id, date = localDate()) {
 
 function loadSelectedAdminEntry() {
   const date = el("entryDate").value || localDate();
-  const memberId = el("entryMember").value || state.members[0].id;
+  const memberId = el("entryMember").value || state.members[0]?.id;
+  if (!memberId) return;
   const entry = clone(getEntry(date, memberId));
   el("morningIn").value = entry.morningIn;
   el("lunchOut").value = entry.lunchOut;
@@ -2630,7 +2677,12 @@ function applySession() {
   el("workReportMember").closest("label").hidden = !isAdmin();
   el("addEntryButton").hidden = !isAdmin();
   renderAll();
-  switchView(isAdmin() ? "overview" : "checkin");
+  let returnToVisibility = false;
+  try {
+    returnToVisibility = sessionStorage.getItem("returnToVisibility") === "yes";
+    sessionStorage.removeItem("returnToVisibility");
+  } catch {}
+  switchView(isAdmin() ? (returnToVisibility ? "team" : "overview") : "checkin");
   if (!isAdmin()) setTimeout(pollAttendanceAutomation, 0);
 }
 
