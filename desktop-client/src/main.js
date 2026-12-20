@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, Notification, Tray, desktopCapturer, ipcMain, nativeImage, powerMonitor, safeStorage, screen, session, shell, systemPreferences } from "electron";
+import { app, BrowserWindow, Menu, Notification, Tray, desktopCapturer, ipcMain, nativeImage, powerMonitor, powerSaveBlocker, safeStorage, screen, session, shell, systemPreferences } from "electron";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -21,6 +21,11 @@ let captureTimer;
 let inputActivityTimer;
 let inputHookRunning = false;
 let inputPermissionPrompted = false;
+let sleepBlockerId = null;
+let connectionFailures = 0;
+let offlineNotified = false;
+let sessionExpiredNotified = false;
+const OFFLINE_NOTICE_AFTER_FAILURES = 4;
 const inputActivity = createInputActivityCounter();
 let config = { token: "", deviceId: "", member: null, consentAt: "" };
 let runtime = { status: "Signed Out", active: false, nextCaptureAt: null, lastCaptureAt: null, error: "", permission: "unknown" };
@@ -43,7 +48,7 @@ app.on("window-all-closed", () => {
   if (process.platform !== "darwin" && !config.token) app.quit();
 });
 app.on("before-quit", () => {
-  quitting = true; clearInterval(statusTimer); clearTimeout(captureTimer); clearInterval(inputActivityTimer); stopInputMonitoring();
+  quitting = true; clearInterval(statusTimer); clearTimeout(captureTimer); clearInterval(inputActivityTimer); stopInputMonitoring(); allowSleep();
 });
 app.on("activate", () => showWindow());
 
@@ -128,6 +133,7 @@ ipcMain.handle("monitor:logout", async () => {
   await saveConfig();
   await syncWebSession();
   if (workspaceContents && !workspaceContents.isDestroyed()) await workspaceContents.loadURL(APP_URL);
+  allowSleep();
   pauseCapture("Signed Out");
   return publicState();
 });
@@ -144,12 +150,17 @@ ipcMain.handle("monitor:open-input-permission", () => {
 });
 
 async function syncStatus() {
-  if (!config.token) { pauseCapture("Signed Out"); return publicState(); }
+  if (!config.token) { allowSleep(); pauseCapture("Signed Out"); return publicState(); }
   try {
     const value = await api("/api/desktop/status");
     runtime.active = Boolean(value.active);
     runtime.status = value.status;
     runtime.error = "";
+    connectionFailures = 0;
+    offlineNotified = false;
+    sessionExpiredNotified = false;
+    if (runtime.active) preventSleep();
+    else allowSleep();
     updateInputPermission();
     if (runtime.active) startInputMonitoring();
     else stopInputMonitoring();
@@ -159,7 +170,21 @@ async function syncStatus() {
     runtime.active = false;
     runtime.status = error.status === 401 ? "Session Expired" : "Connection Offline";
     runtime.error = error.message;
-    if (error.status === 401) { config.token = ""; config.member = null; await saveConfig(); }
+    if (error.status === 401) {
+      config.token = ""; config.member = null; await saveConfig();
+      allowSleep();
+      if (!sessionExpiredNotified) {
+        sessionExpiredNotified = true;
+        notify("MR Graphar: please sign in again", "Your Work Monitor session ended. Sign in again so your time keeps running.");
+        showWindow();
+      }
+    } else {
+      connectionFailures += 1;
+      if (connectionFailures >= OFFLINE_NOTICE_AFTER_FAILURES && !offlineNotified) {
+        offlineNotified = true;
+        notify("MR Graphar can't reach the office server", "Check your internet connection. Your time pauses as App Offline after 5 minutes without a signal.");
+      }
+    }
     clearScheduledCapture();
     stopInputMonitoring();
   }
@@ -240,6 +265,22 @@ function scheduleCapture() {
 }
 
 function clearScheduledCapture() { clearTimeout(captureTimer); captureTimer = null; runtime.nextCaptureAt = null; }
+// While the employee is checked in and working, stop the computer from going
+// to sleep on its own so the app keeps sending its signal. The display can
+// still turn off and the screen can still lock.
+function preventSleep() {
+  if (sleepBlockerId !== null && powerSaveBlocker.isStarted(sleepBlockerId)) return;
+  try { sleepBlockerId = powerSaveBlocker.start("prevent-app-suspension"); } catch { sleepBlockerId = null; }
+}
+function allowSleep() {
+  if (sleepBlockerId === null) return;
+  try { if (powerSaveBlocker.isStarted(sleepBlockerId)) powerSaveBlocker.stop(sleepBlockerId); } catch {}
+  sleepBlockerId = null;
+}
+function notify(title, body) {
+  try { if (Notification.isSupported()) new Notification({ title, body, icon: assetPath }).show(); } catch {}
+}
+
 function pauseCapture(status) { runtime.active = false; runtime.status = status; clearScheduledCapture(); broadcast(); }
 async function captureNow(manual) {
   await syncStatus();
